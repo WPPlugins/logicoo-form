@@ -1,0 +1,1783 @@
+/*
+ * Costruttore di Formulario — layout a 3 colonne.
+ * Nessuna dipendenza da framework CSS esterni (docs/ARCHITECTURE.md §4.21).
+ *
+ * Le variabili `--lf-*` qui sotto puntano ai token condivisi di
+ * `logicoo-form-admin.css` (`--lfa-*`, caricato come dipendenza): ogni
+ * regola che consuma `var(--lf-*)` segue il sistema di design comune. In
+ * fondo al file il blocco "Icone" cambia solo l'aspetto (mai il
+ * comportamento/testo accessibile) di alcuni controlli — dettaglio nel
+ * commento di quel blocco.
+ */
+
+.logicoo-form-builder {
+	--lf-border: var(--lfa-border, #dcdcde);
+	--lf-border-strong: var(--lfa-border-strong, #8c8f94);
+	--lf-bg: var(--lfa-surface, #fff);
+	--lf-bg-muted: var(--lfa-surface-muted, #f6f7f7);
+	--lf-accent: var(--lfa-accent, #2271b1);
+	--lf-danger: var(--lfa-danger, #b32d2e);
+	--lf-success: var(--lfa-success, #22c55e);
+	--lf-radius: var(--lfa-radius-control, 4px);
+	--lf-radius-card: var(--lfa-radius-card, 10px);
+	--lf-gap: var(--lfa-space-3, 12px);
+	font-family: var(--lfa-font, inherit);
+	margin-top: 8px;
+}
+
+.logicoo-form-builder-export {
+	margin: 0 0 var(--lf-gap);
+}
+
+/*
+ * `line-height: 1.923077` per i pulsanti testuali standard del builder
+ * ("Esporta form (JSON)", "− comprimi tutto"/"+ espandi tutto", ...),
+ * nella stessa regola che imposta `min-height`: i pulsanti a sola
+ * icona del builder (sposta/elimina/attiva-disattiva) hanno già un proprio
+ * `line-height: 1 !important`/di specificità maggiore dichiarato altrove in
+ * questo file e restano quindi invariati.
+ */
+.wp-core-ui .button,
+.wp-core-ui .button-primary,
+.wp-core-ui .button-secondary {
+	min-height: 30px;
+	line-height: 1.923077;
+}
+
+/*
+ * Margine a destra delle frecce di ordinamento nell'intestazione dei meta
+ * box (`.handle-actions`, classe
+ * nativa di WordPress, presente su ogni meta box di ogni schermata admin)
+ * — dichiarato qui, non in un foglio di stile globale, perché `builder.css`
+ * è già condizionato alla sola schermata di modifica di un formulario
+ * (`docs/ARCHITECTURE.md` §4.15): non tocca altre schermate/plugin.
+ */
+.handle-actions.hide-if-no-js {
+	margin-right: 15px;
+}
+
+/*
+ * Dopo un click del mouse sul pulsante nativo di espandi/comprimi di una
+ * meta box (`.handlediv`, dentro `.handle-actions`) o sulle frecce di
+ * riordino (`.handle-order-higher`/`.handle-order-lower`) l'anello di
+ * focus resterebbe visibile. `:not(:focus-visible)` rimuove l'anello solo quando il focus
+ * arriva da un click del mouse, non quando arriva da tastiera (Tab) — nessuna
+ * perdita di accessibilità (REQ-T-05), il focus da tastiera resta ben
+ * visibile come sempre.
+ */
+.handle-actions .handlediv:focus:not(:focus-visible),
+.handle-actions .handle-order-higher:focus:not(:focus-visible),
+.handle-actions .handle-order-lower:focus:not(:focus-visible) {
+	box-shadow: none;
+	outline: none;
+}
+
+/*
+ * Quarta colonna (`10px`, tra Canvas e Proprietà) per il divisore
+ * trascinabile — un vero track di grid, non un elemento posizionato
+ * `absolute` sopra il confine: si riallinea automaticamente ad ogni
+ * cambiamento di layout (minimizzazione palette, resize finestra) senza
+ * bisogno di ricalcoli JS. La larghezza di Proprietà vive nella custom
+ * property `--lf-builder-properties-width` (impostata inline da
+ * `assets/admin/js/builder/resize.js` dopo un trascinamento, o letta da
+ * `localStorage` al caricamento); il valore di ripiego (320px/380px) vale
+ * per chi non ha mai trascinato il divisore.
+ */
+.logicoo-form-builder-columns {
+	display: grid;
+	grid-template-columns: 220px 1fr 10px var(--lf-builder-properties-width, 320px);
+	gap: var(--lf-gap);
+	align-items: stretch;
+}
+
+/*
+ * Riquadro "Aggiungi campo" minimizzato: la colonna si riduce a una
+ * striscia stretta, lo spazio liberato va a Canvas (automatico, colonna
+ * `1fr`) e a Proprietà (larghezza fissa aumentata, o quella trascinata
+ * dall'utente se presente — stessa `--lf-builder-properties-width` di
+ * sopra, solo il fallback cambia). Regola volutamente prima del breakpoint
+ * sotto, cosi' sotto i 1100px lo stack a colonna singola resta sempre
+ * l'ultima parola, minimizzato o no.
+ */
+.logicoo-form-builder-columns--palette-collapsed {
+	grid-template-columns: 40px 1fr 10px var(--lf-builder-properties-width, 380px);
+}
+
+/*
+ * Schermi "piccoli" ma non ancora sotto la soglia di stack a colonna
+ * singola sotto (1100px): con i due pannelli liberamente ridimensionabili
+ * la colonna "Struttura campi" diventerebbe troppo stretta per badge tipo/
+ * larghezza + etichetta del campo + icone azione sulla stessa riga, con
+ * sovrapposizioni e testo tagliato (i fratelli non hanno un
+ * `flex-shrink: 0` esplicito e rubano spazio in proporzione). Quindi:
+ * etichetta del campo nascosta (badge tipo/
+ * larghezza restano sufficienti per identificare la riga) e i due pannelli
+ * "Struttura campi"/"Proprietà del campo" bloccati al 50% ciascuno dello
+ * spazio residuo — non più la larghezza eventualmente trascinata
+ * dall'utente in precedenza (resta comunque salvata in `localStorage`,
+ * torna a fare effetto appena la finestra esce da questo intervallo).
+ * Divisore lasciato nel DOM ma `display: none`: un elemento nascosto non
+ * riserva alcun track di griglia, i 3 pannelli visibili si posizionano
+ * quindi automaticamente nei 3 track qui sotto senza bisogno di toccare
+ * `resize.js`: in questo intervallo non si trascina.
+ *
+ * Limite superiore 1600px: copre i portatili con 1536px logici (Windows
+ * al 125% su pannelli da 1920px, o pannelli da 1536px nativi).
+ */
+@media (min-width: 1101px) and (max-width: 1600px) {
+	.logicoo-form-builder-columns {
+		grid-template-columns: 220px 1fr 1fr;
+	}
+
+	.logicoo-form-builder-columns--palette-collapsed {
+		grid-template-columns: 40px 1fr 1fr;
+	}
+
+	.logicoo-form-builder-divider {
+		display: none;
+	}
+
+}
+
+@media (max-width: 1100px) {
+	.logicoo-form-builder-columns {
+		grid-template-columns: 1fr;
+	}
+
+	/* Nessun confine orizzontale da trascinare nello stack a colonna singola. */
+	.logicoo-form-builder-divider {
+		display: none;
+	}
+}
+
+.logicoo-form-builder-palette,
+.logicoo-form-builder-canvas,
+.logicoo-form-builder-properties {
+	background: var(--lf-bg);
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius-card);
+	box-shadow: var(--lfa-shadow-card, none);
+	padding: 12px;
+	box-sizing: border-box;
+	/*
+	 * Senza `min-width: 0` una cella di grid non si restringe mai sotto la
+	 * larghezza "naturale" del proprio contenuto (default `min-width: auto`):
+	 * la riga di un campo contiene 5 pulsanti (↑/↓/↕ Sposta/Elimina) che non
+	 * si restringono, quindi la colonna centrale (`1fr`) non riusciva a
+	 * restringersi per adattarsi allo spazio reale disponibile e l'intera
+	 * griglia sfonderebbe fuori dal riquadro su schermi più stretti.
+	 */
+	min-width: 0;
+}
+
+/*
+ * Divisore trascinabile tra Canvas e Proprietà — vive nella propria colonna di
+ * grid da 10px (sopra), il segno visivo è una singola linea centrata da 2px
+ * via `::after` cosi' l'intera area da 10px resta comunque cliccabile/
+ * trascinabile (bersaglio più comodo di una linea sottile da sola).
+ */
+.logicoo-form-builder-divider {
+	position: relative;
+	cursor: col-resize;
+	touch-action: none;
+}
+
+.logicoo-form-builder-divider::after {
+	content: '';
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 50%;
+	width: 2px;
+	transform: translateX(-50%);
+	background: var(--lf-border);
+	border-radius: 1px;
+}
+
+.logicoo-form-builder-divider:hover::after,
+.logicoo-form-builder-divider:focus-visible::after,
+.logicoo-form-builder-divider--active::after {
+	background: var(--lf-accent);
+}
+
+.logicoo-form-builder-divider:focus-visible {
+	outline: 2px solid var(--lf-accent);
+	outline-offset: 2px;
+}
+
+/*
+ * Applicata a `<body>` mentre si trascina (JS) — disabilita la selezione di
+ * testo sul resto della pagina durante il drag, fastidio comune senza
+ * questa protezione quando il mouse si muove più veloce del previsto.
+ */
+body.logicoo-form-builder-resizing {
+	cursor: col-resize;
+	user-select: none;
+}
+
+.logicoo-form-builder-palette {
+	position: sticky;
+	top: 50px;
+}
+
+.logicoo-form-palette-title,
+.logicoo-form-properties-title {
+	margin: 0 0 8px;
+	font-size: 13px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--lfa-label, var(--lf-border-strong));
+}
+
+.logicoo-form-palette-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.logicoo-form-palette-header .logicoo-form-palette-title {
+	margin: 0;
+}
+
+.logicoo-form-palette-toggle {
+	flex-shrink: 0;
+	background: var(--lf-bg);
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 1;
+	padding: 5px 9px;
+}
+
+.logicoo-form-palette-toggle:hover,
+.logicoo-form-palette-toggle:focus-visible {
+	border-color: var(--lf-accent);
+	outline: 2px solid transparent;
+}
+
+.logicoo-form-builder-palette--collapsed {
+	padding-left: 4px;
+	padding-right: 4px;
+}
+
+.logicoo-form-builder-palette--collapsed .logicoo-form-palette-header {
+	justify-content: center;
+}
+
+.logicoo-form-builder-palette--collapsed .logicoo-form-palette-title {
+	display: none;
+}
+
+.logicoo-form-builder-palette--collapsed .logicoo-form-palette-body {
+	display: none;
+}
+
+.logicoo-form-palette-button {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	text-align: left;
+	margin: 0 0 5px;
+	padding: 6px 10px;
+	background: var(--lf-bg-muted);
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	cursor: pointer;
+	font-size: 13px;
+}
+
+.logicoo-form-palette-button:hover,
+.logicoo-form-palette-button:focus-visible {
+	border-color: var(--lf-accent);
+	outline: 2px solid transparent;
+}
+
+.logicoo-form-palette-add-page {
+	margin-top: 10px;
+	font-weight: 600;
+}
+
+.logicoo-form-canvas-toolbar {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.logicoo-form-canvas-toolbar .button {
+	background: var(--lf-bg);
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	box-shadow: none;
+	color: inherit;
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 1;
+	min-height: 0;
+	padding: 5px 9px;
+}
+
+.logicoo-form-canvas-toolbar .button:hover,
+.logicoo-form-canvas-toolbar .button:focus-visible {
+	border-color: var(--lf-accent);
+	box-shadow: none;
+	outline: 2px solid transparent;
+}
+
+.logicoo-form-page-card {
+	background: var(--lf-bg);
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius-card);
+	margin-bottom: 12px;
+}
+
+.logicoo-form-page-card--disabled {
+	opacity: 0.6;
+}
+
+/*
+ * Angoli arrotondati dichiarati su header (angoli superiori) e body
+ * (angoli inferiori, sotto), non con `overflow: hidden` sulla card:
+ * `overflow: hidden` taglierebbe anche il popover "Sposta"
+ * (`position: absolute`), che deve uscire dal riquadro della pagina.
+ */
+.logicoo-form-page-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	background: var(--lf-bg-muted);
+	border-bottom: 1px solid var(--lf-border);
+	border-top-left-radius: var(--lf-radius-card);
+	border-top-right-radius: var(--lf-radius-card);
+}
+
+/*
+ * Quando la pagina è compressa (`.logicoo-form-page-body` nascosto,
+ * regola sotto), l'header diventa l'ultimo elemento visibile della card:
+ * deve assumere anche gli angoli inferiori, altrimenti tornerebbero
+ * quadrati.
+ */
+.logicoo-form-page-card--collapsed .logicoo-form-page-header {
+	border-bottom-left-radius: var(--lf-radius-card);
+	border-bottom-right-radius: var(--lf-radius-card);
+}
+
+.logicoo-form-page-toggle-collapse {
+	background: none;
+	border: none;
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 1;
+	padding: 4px;
+}
+
+.logicoo-form-page-title-input {
+	flex: 1;
+	min-width: 0;
+	border: 1px solid transparent;
+	background: transparent;
+	font-weight: 600;
+	padding: 4px 6px;
+}
+
+.logicoo-form-page-title-input:hover,
+.logicoo-form-page-title-input:focus {
+	border-color: var(--lf-border);
+	background: var(--lf-bg);
+}
+
+.logicoo-form-page-badge {
+	font-size: 11px;
+	padding: 2px 6px;
+	border-radius: 10px;
+	background: #f0b849;
+	color: #1d2327;
+	white-space: nowrap;
+}
+
+.logicoo-form-page-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	white-space: nowrap;
+}
+
+.logicoo-form-page-actions button,
+.logicoo-form-page-actions a {
+	font-size: 12px;
+}
+
+.logicoo-form-page-body {
+	padding: 10px;
+	border-bottom-left-radius: var(--lf-radius-card);
+	border-bottom-right-radius: var(--lf-radius-card);
+}
+
+.logicoo-form-page-card--collapsed .logicoo-form-page-body {
+	display: none;
+}
+
+/*
+ * `flex-wrap: wrap` (qui e sulle icone azione più sotto): quando la colonna
+ * "Struttura campi" è più stretta di badge + icone (finestra tra 1101 e
+ * ~1400px con il riquadro "Aggiungi campo" aperto, o pannello Proprietà
+ * trascinato a una larghezza grande), le icone vanno a capo dentro la riga
+ * invece di uscirne e coprire il pannello accanto. Con lo spazio sufficiente
+ * la riga resta su una linea, identica a prima.
+ */
+.logicoo-form-field-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 8px;
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	margin-bottom: 6px;
+	background: var(--lf-bg);
+}
+
+.logicoo-form-field-row--active {
+	border-color: var(--lf-accent);
+	box-shadow: 0 0 0 1px var(--lf-accent);
+}
+
+.logicoo-form-field-row-type {
+	font-size: 11px;
+	text-transform: uppercase;
+	/*
+	 * Testo `#1e1e1e`: su `--lf-border-strong` (`#d6cfbf`, chiaro) il testo
+	 * bianco avrebbe un contrasto troppo basso.
+	 */
+	color: #1e1e1e;
+	background: var(--lf-border-strong);
+	border-radius: 3px;
+	padding: 2px 6px;
+	white-space: nowrap;
+}
+
+.logicoo-form-field-row-width {
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	/* Stesso colore di .logicoo-form-field-row-type. */
+	color: #1e1e1e;
+	background: var(--lf-bg-muted);
+	border: 1px solid var(--lf-border);
+	border-radius: 3px;
+	padding: 1px 5px;
+	white-space: nowrap;
+}
+
+.logicoo-form-field-row-label {
+	flex: 1;
+	min-width: 0;
+	text-align: left;
+	background: none;
+	border: none;
+	cursor: pointer;
+	padding: 4px;
+	font-size: 13px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.logicoo-form-field-row-label:hover,
+.logicoo-form-field-row-label:focus-visible {
+	text-decoration: underline;
+}
+
+/*
+ * Tra 1101 e 1600px l'etichetta è nascosta, ma porta
+ * `data-action="edit-field"` (`render.js::fieldRowHtml()`): un
+ * `display: none` la toglierebbe anche dall'albero di accessibilità e
+ * dall'ordine di tabulazione, e il campo non si potrebbe più selezionare
+ * da tastiera. Il click del mouse è coperto dalla riga stessa (stesso
+ * `data-action`, vedi `render.js`); qui
+ * l'etichetta resta nel DOM/raggiungibile da tastiera (Invio/Spazio attivano
+ * comunque lo stesso `<button>`) ma senza occupare spazio visivo/di layout —
+ * stesso pattern "nascosto ma focalizzabile" già in uso altrove nel plugin
+ * per `.screen-reader-text`.
+ *
+ * Blocco `@media` separato, dichiarato QUI (dopo la regola base sopra) e non
+ * dentro il blocco `@media` più in alto in questo file: a parità di
+ * specificità (un solo selettore di classe in entrambi i casi) vince l'ultima
+ * regola nell'ordine del file, indipendentemente dalla media query — messa
+ * prima della regola base, `flex: 1`/`min-width: 0`/`padding: 4px` di
+ * quest'ultima avrebbero comunque vinto sulle proprietà qui sotto che si
+ * sovrappongono (specialmente `flex`, che ignora `width` quando vince un
+ * `flex-basis` diverso), annullando silenziosamente l'effetto.
+ */
+@media (min-width: 1101px) and (max-width: 1600px) {
+	.logicoo-form-field-row-label {
+		width: 0;
+		min-width: 0;
+		padding: 0;
+		border: 0;
+		margin: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		flex: 0 0 auto;
+	}
+}
+
+/*
+ * `margin-left: auto` (non solo il `flex: 1` dell'etichetta accanto):
+ * quando l'etichetta è nascosta (schermi piccoli, sopra) le icone azione
+ * resterebbero incollate ai badge tipo/larghezza invece che allineate al
+ * bordo destro della riga. Un margine automatico sul
+ * proprio elemento assorbe da solo lo spazio residuo del flex container,
+ * indipendentemente dalla presenza dell'etichetta — nessun cambiamento
+ * visibile quando l'etichetta è visibile (il suo `flex: 1` ha già
+ * consumato tutto lo spazio disponibile in quel caso).
+ */
+.logicoo-form-field-row-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0;
+	margin-left: auto;
+	position: relative;
+}
+
+.logicoo-form-field-row-actions > button,
+.logicoo-form-field-row-actions > [data-action="drag-handle"] {
+	font-size: 12px;
+	padding: 3px 6px;
+}
+
+.logicoo-form-empty-page {
+	color: var(--lfa-text-muted, #646970);
+	font-style: italic;
+	padding: 8px 0;
+}
+
+/*
+ * Popover "Sposta": sezione con etichetta in stile "eyebrow" (maiuscolo,
+ * spaziato, stesso trattamento delle sezioni Impostazioni/Notifiche) e una
+ * piccola icona "pagina" prima di ogni voce — stessa tecnica `mask-image`
+ * usata altrove, un solo `::before` per voce, nessun markup nuovo (il
+ * pulsante resta `<button role="menuitem">testo</button>`, invariato in
+ * `move-menu.js`).
+ */
+/*
+ * Altezza massima: con molti campi nel form il popover si allungherebbe
+ * oltre lo schermo, senza modo di scorrere fino alle ultime voci.
+ * `600px` corrisponde a circa 20 righe voce (padding 7px sopra/sotto +
+ * testo 13px ≈ 30px per riga) — oltre
+ * quella soglia il popover stesso scorre (`overflow-y: auto`), stesso
+ * pattern già in uso per la modale di posizionamento
+ * (`.logicoo-form-modal`, `max-height: 80vh` + `overflow-y: auto`).
+ */
+.logicoo-form-move-menu {
+	position: absolute;
+	z-index: 10;
+	top: 100%;
+	right: 0;
+	margin-top: 4px;
+	min-width: 260px;
+	max-width: 320px;
+	max-height: 600px;
+	overflow-y: auto;
+	background: var(--lf-bg);
+	border: 1px solid var(--lf-border-strong);
+	border-radius: var(--lf-radius-card, var(--lf-radius));
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+	padding: 8px;
+}
+
+.logicoo-form-move-menu[hidden] {
+	display: none;
+}
+
+.logicoo-form-move-menu-section-title {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--lfa-label, var(--lf-border-strong));
+	margin: 10px 6px 4px;
+}
+
+.logicoo-form-move-menu-section-title:first-child {
+	margin-top: 2px;
+}
+
+.logicoo-form-move-menu button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	text-align: left;
+	background: none;
+	border: none;
+	padding: 7px 8px;
+	font-size: 13px;
+	cursor: pointer;
+	border-radius: var(--lf-radius);
+}
+
+.logicoo-form-move-menu button::before {
+	content: "";
+	flex-shrink: 0;
+	display: block;
+	width: 14px;
+	height: 14px;
+	background-color: var(--lf-border-strong);
+	mask-repeat: no-repeat;
+	mask-position: center;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	-webkit-mask-size: contain;
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h8l4 4v14a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1Z'/%3E%3Cpath d='M15 3v4h4'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h8l4 4v14a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1Z'/%3E%3Cpath d='M15 3v4h4'/%3E%3C/svg%3E");
+}
+
+/*
+ * Icona di tipo campo nel popover "Sposta": le voci "prima di…"/"dopo…" portano lo stesso
+ * `data-add-type` dei pulsanti del riquadro "Aggiungi campo"
+ * (`move-menu.js`), quindi ereditano automaticamente la stessa forma di
+ * icona dalle regole `.logicoo-form-builder [data-add-type="…"]::before`
+ * più sotto in questo file (nessuna icona duplicata da mantenere). Questa
+ * regola normalizza solo dimensione/margine/colore di base al formato già
+ * in uso in questo popover (14px, nessun margine proprio — lo spazio dalla
+ * scritta è già dato da `gap: 8px` sul pulsante) invece di quello, più
+ * grande, della palette (16px + margine proprio): la *forma* dell'icona
+ * arriva comunque dalle regole condivise, vince per specificità solo sulle
+ * proprietà qui elencate. Le voci "Fine pagina" (non un campo, nessun
+ * `data-add-type`) restano con l'icona generica qui sopra.
+ */
+.logicoo-form-move-menu button[data-add-type]::before {
+	width: 14px;
+	height: 14px;
+	margin-right: 0;
+	background-color: var(--lf-border-strong);
+}
+
+.logicoo-form-move-menu button:hover,
+.logicoo-form-move-menu button:focus-visible {
+	background: var(--lf-bg-muted);
+	outline: none;
+}
+
+.logicoo-form-move-menu button:hover::before,
+.logicoo-form-move-menu button:focus-visible::before {
+	background-color: var(--lf-accent);
+}
+
+/*
+ * Modale di posizionamento — appeso a `document.body` da `placement-modal.js`
+ * (non dentro `.logicoo-form-builder`), per stare sopra a tutta la pagina
+ * con un overlay a schermo intero: le custom property `--lf-*` sono
+ * dichiarate solo su `.logicoo-form-builder`, quindi qui non vengono
+ * ereditate — ogni `var(--lf-*)` ha un fallback esplicito, altrimenti il
+ * modale risulta senza sfondo/bordo (trasparente, canvas visibile
+ * attraverso di esso).
+ */
+.logicoo-form-modal-overlay {
+	position: fixed;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.5);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 100000;
+}
+
+.logicoo-form-modal-overlay[hidden] {
+	display: none;
+}
+
+.logicoo-form-modal {
+	background: var(--lfa-surface, #fff);
+	border-radius: var(--lfa-radius-card, 10px);
+	max-width: 480px;
+	width: 90%;
+	max-height: 80vh;
+	overflow-y: auto;
+	padding: 16px;
+}
+
+.logicoo-form-modal h2 {
+	margin-top: 0;
+}
+
+.logicoo-form-modal-option {
+	display: block;
+	width: 100%;
+	text-align: left;
+	padding: 8px 10px;
+	border: 1px solid var(--lf-border, #dcdcde);
+	border-radius: var(--lf-radius, 4px);
+	background: var(--lf-bg-muted, #f6f7f7);
+	margin-bottom: 6px;
+	cursor: pointer;
+}
+
+.logicoo-form-modal-actions {
+	margin-top: 10px;
+	text-align: right;
+}
+
+/*
+ * Il pulsante "Annulla" riceve il focus programmatico all'apertura della
+ * modale (`cancelButton.focus()` in placement-modal.js, per l'accessibilità
+ * da tastiera). Lo stile `:focus` nativo di WordPress su `.wp-core-ui
+ * .button` usa un `box-shadow` (non `outline`) per l'anello di focus, che si
+ * somma visivamente al bordo normale del pulsante risultando molto più
+ * spesso — neutralizzato qui col `box-shadow`, sostituito da un semplice
+ * cambio di colore del bordo (stesso spessore dello stato normale, ma
+ * comunque un indicatore di focus visibile, non solo per chi vede i colori).
+ */
+.logicoo-form-modal-actions .button:focus {
+	outline: none;
+	box-shadow: none;
+	border-color: var(--lf-accent, #2271b1);
+}
+
+/*
+ * Riga a 2 colonne per "Inizio"/"Fine" di una pagina senza campi (vedi
+ * placement-modal.js): stesso risultato pratico per entrambe le opzioni,
+ * affiancate invece di 2 righe piene consecutive.
+ */
+.logicoo-form-modal-option-pair {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.logicoo-form-modal-option-pair .logicoo-form-modal-option {
+	margin-bottom: 0;
+}
+
+/*
+ * Distinguere a colpo d'occhio le righe di confine pagina ("Inizio"/"Fine")
+ * dalle righe campo ("Dopo: …") nella modale di posizionamento: bordo
+ * superiore su "Inizio", bordo inferiore su "Fine" — insieme disegnano una
+ * parentesi visiva attorno al blocco di campi di ciascuna pagina.
+ */
+.logicoo-form-modal-option[data-boundary="start"] {
+	border-top: 3px solid var(--lf-accent, #2271b1);
+}
+
+.logicoo-form-modal-option[data-boundary="end"] {
+	border-bottom: 3px solid var(--lf-accent, #2271b1);
+}
+
+/*
+ * Pannello proprietà: le righe campo/etichetta riusano le stesse classi CSS
+ * di "Configurazione form" (`logicoo-form-settings-field`, dichiarate in
+ * `form-settings.css`, caricato sulla stessa schermata — vedi commento in
+ * `fields.js::renderPanel()`), senza uno stile proprio duplicato qui.
+ * `input[type="date"]` (limite data di `DateManualField`) resta l'unico caso
+ * non coperto da quel foglio (nessun campo di "Configurazione form" usa
+ * quel controllo): la regola sotto lo completa, scoperta al solo builder.
+ */
+.logicoo-form-builder-properties .logicoo-form-settings-field input[type="date"] {
+	width: 100%;
+	box-sizing: border-box;
+	border-radius: var(--lf-radius);
+	border-color: var(--lf-border-strong);
+}
+
+/*
+ * `conditions.js` applica questa classe direttamente al `<label>` delle 2
+ * opzioni AND/OR (mai a un `<div>` che lo contiene). `display: flex` genera
+ * comunque un box di livello blocco (a differenza di `inline-flex`), così le
+ * due opzioni vanno automaticamente una sotto l'altra invece di affiancarsi
+ * e andare a capo in modo disordinato. **Secondo uso
+ * (SC-001–SC-007, `options-editor.js`)**: il checkbox "Prezzo a scaglioni di
+ * quantità" per riga opzione, dentro `.logicoo-form-option-tiered-row`
+ * (`builder.css` più sotto, che azzera `margin-bottom` qui sopra per
+ * affiancarlo in riga invece che impilato — quel contesto non ha bisogno
+ * dello stacking verticale AND/OR).
+ */
+label.logicoo-form-property-row-checkbox {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: normal;
+	margin-bottom: 6px;
+}
+
+label.logicoo-form-property-row-checkbox:last-of-type {
+	margin-bottom: 10px;
+}
+
+.logicoo-form-property-subfield {
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	padding: 8px;
+	margin-bottom: 10px;
+}
+
+.logicoo-form-property-subfield-title {
+	font-size: 12px;
+	text-transform: uppercase;
+	color: var(--lfa-text-muted, #646970);
+	margin-bottom: 6px;
+}
+
+/*
+ * `align-items` esplicito: il pulsante "Rimuovi opzione" (30×30px fisso)
+ * va centrato verticalmente nella riga — `align-items` di default è
+ * `stretch`, e un figlio con altezza esplicita
+ * (il pulsante) non si allunga come gli `<input>` accanto (altezza
+ * intrinseca del controllo nativo, leggermente diversa dai 30px del
+ * pulsante); senza un `align-items` esplicito qui, un figlio a altezza
+ * fissa si allinea all'inizio dell'asse trasversale, non al centro.
+ */
+.logicoo-form-option-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 4px;
+}
+
+.logicoo-form-option-row input {
+	flex: 1;
+}
+
+/*
+ * LF-002: secondo input "Valore" per riga opzione, più stretto del testo
+ * etichetta (accetta solo un numero breve, mai testo libero).
+ */
+.logicoo-form-option-row .logicoo-form-option-value {
+	flex: 0 0 90px;
+}
+
+.logicoo-form-option-row input.logicoo-form-input-error {
+	border-color: var(--lf-danger);
+	outline-color: var(--lf-danger);
+}
+
+/*
+ * "Rimuovi opzione": stessa icona cestino di ogni altro pulsante elimina
+ * del builder (`[data-role="source-field-remove"]`), con il pattern
+ * icona-soltanto (`<span class="logicoo-form-icon">` +
+ * `<span class="screen-reader-text">`, markup in `fields.js`), così il
+ * pulsante ha anche un nome accessibile.
+ */
+.logicoo-form-option-row .button-link-delete {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	min-height: 0;
+	padding: 0;
+}
+
+.logicoo-form-option-row .button-link-delete .logicoo-form-icon {
+	display: block;
+	width: 14px;
+	height: 14px;
+	background-color: var(--lf-danger);
+	mask-repeat: no-repeat;
+	mask-position: center;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	-webkit-mask-size: contain;
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 5 6 21 6'/%3E%3Cpath d='M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6'/%3E%3Cpath d='M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 5 6 21 6'/%3E%3Cpath d='M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6'/%3E%3Cpath d='M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-condition-row {
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	padding: 8px;
+	margin-bottom: 8px;
+}
+
+.logicoo-form-condition-row-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 6px;
+}
+
+/*
+ * Senza `min-width: 0` una cella di grid non si restringe mai sotto la
+ * larghezza "naturale" del proprio contenuto (default `min-width: auto`):
+ * il `<select>` dell'operatore, con opzioni di testo lunghe (es. "non è
+ * compilato"), sfonderebbe la colonna 1fr e uscirebbe dal bordo del
+ * riquadro. `width: 100%` sul select stesso lo forza a riempire esattamente
+ * la colonna assegnata invece di seguire la propria larghezza intrinseca,
+ * allineandolo al select "Se il campo" accanto.
+ */
+.logicoo-form-condition-row-grid > div {
+	min-width: 0;
+}
+
+.logicoo-form-condition-row-grid select {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.logicoo-form-condition-row .button-link-delete {
+	margin-top: 8px;
+	/* Rosso del core (#d63638) sotto 4,5:1 sullo sfondo della riga: la tonalità scura del core. */
+	color: #b32d2e;
+}
+
+/*
+ * Il campo valore (`data-role="condition-value"`, mostrato solo per
+ * operatori diversi da "è compilato"/"non è compilato" — vedi
+ * `conditions.js::showValue`) occupa tutta la riga come i 2 `<select>`
+ * sopra di lui (`.logicoo-form-condition-row-grid select`, poco sopra),
+ * invece della larghezza nativa stretta del browser.
+ */
+.logicoo-form-condition-row input[data-role="condition-value"] {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	margin-top: 6px;
+}
+
+/*
+ * LF-003/LF-007: pannello "Campi sorgente" del campo Totale — pattern
+ * "riepilogo con editor a comparsa" (`docs/UX-SPECIFICATION.md` §3.7).
+ * La riga editor riusa direttamente
+ * `.logicoo-form-condition-row`/`.logicoo-form-condition-row-grid`
+ * (stessa griglia 2 colonne delle condizioni, nessun CSS di layout
+ * duplicato) — solo la riga di riepilogo e i suoi 2 pulsanti icona sono
+ * nuovi.
+ */
+.logicoo-form-source-field-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	padding: 6px 8px;
+	margin-bottom: 6px;
+}
+
+/* Icona tipo campo: riusa direttamente la regola generica `[data-add-type]::before`
+ * già definita più sotto in questo file (stessi 15 SVG della palette/del
+ * popover Sposta) — nessuna dimensione/colore/margine ridichiarati qui. */
+.logicoo-form-source-field-row [data-add-type] {
+	flex-shrink: 0;
+}
+
+.logicoo-form-source-field-row-info {
+	display: flex;
+	flex-direction: column;
+	flex-grow: 1;
+	min-width: 0;
+}
+
+.logicoo-form-source-field-row-label {
+	font-weight: 600;
+}
+
+.logicoo-form-source-field-row-mode {
+	font-size: 12px;
+	color: var(--lfa-text-muted, #646970);
+}
+
+.logicoo-form-source-field-row-actions {
+	display: flex;
+	gap: 4px;
+	flex-shrink: 0;
+}
+
+/*
+ * Stesse dimensioni (26×26px) dei pulsanti azione riga campo del canvas
+ * (`.logicoo-form-field-row-actions`), ma qui solo 2 pulsanti indipendenti
+ * — nessun "segmented control" unito, non necessario per solo 2 azioni.
+ *
+ * Il pulsante "Modifica" porta la classe nativa WordPress `class="button"`
+ * (`source-fields.js`): `.wp-core-ui .button { min-height: 30px; }` (cima
+ * del file) ha specificità maggiore di questo selettore e lo renderebbe
+ * più grande e disallineato rispetto a "Rimuovi" (`.button-link-delete`).
+ * Stesso `!important` di `.logicoo-form-field-row-actions > button`.
+ */
+.logicoo-form-source-field-row-actions > button {
+	box-sizing: border-box !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	width: 26px !important;
+	height: 26px !important;
+	min-height: 0 !important;
+	min-width: 0 !important;
+	padding: 0 !important;
+	line-height: 1 !important;
+	background: var(--lf-bg) !important;
+	border: 1px solid var(--lf-border) !important;
+	border-radius: var(--lf-radius);
+	box-shadow: none !important;
+}
+
+.logicoo-form-source-field-row-actions > button .logicoo-form-icon {
+	display: block;
+	width: 14px;
+	height: 14px;
+	background-color: var(--lfa-label, #646970);
+	mask-repeat: no-repeat;
+	mask-position: center;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	-webkit-mask-size: contain;
+}
+
+.logicoo-form-source-field-row-actions > [data-role="source-field-edit"] .logicoo-form-icon {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-source-field-row-actions > [data-role="source-field-remove"] .logicoo-form-icon {
+	background-color: var(--lf-danger);
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 5 6 21 6'/%3E%3Cpath d='M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6'/%3E%3Cpath d='M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 5 6 21 6'/%3E%3Cpath d='M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6'/%3E%3Cpath d='M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2'/%3E%3C/svg%3E");
+}
+
+/* Riga "+ Aggiungi campo sorgente" ancora vuota: bordo tratteggiato per
+ * distinguerla dalle righe già confermate (UX-SPECIFICATION §3.7). */
+.logicoo-form-source-field-editor--new {
+	border-style: dashed;
+}
+
+/*
+ * SC-004/§15.6: avviso "allinea qty_max" sotto la riga di riepilogo di un
+ * campo sorgente collegato a un'opzione a scaglioni con overflow bloccante —
+ * stesso trattamento tipografico/colore di `.logicoo-form-empty-page`
+ * (testo secondario, mai un errore: solo un suggerimento).
+ */
+.logicoo-form-source-field-tier-warning {
+	margin: 4px 0 0;
+	font-size: 12px;
+	color: var(--lfa-text-muted, #646970);
+}
+
+.logicoo-form-source-field-row-wrap {
+	margin-bottom: 6px;
+}
+
+.logicoo-form-source-field-row-wrap .logicoo-form-source-field-row {
+	margin-bottom: 0;
+}
+
+/*
+ * SC-001–SC-007/§15.6: editor delle fasce di prezzo a scaglioni per opzione
+ * — stesso pattern "riepilogo con editor a comparsa" di LF-007 e LI-XXX,
+ * qui per singola riga opzione invece che per l'intero
+ * campo. Riusa `.logicoo-form-condition-row-grid` sotto per i 2 menu a
+ * tendina (stessa griglia 2 colonne già in uso per le condizioni/i campi
+ * sorgente), nessun CSS di layout duplicato per quella parte.
+ */
+.logicoo-form-option-item {
+	margin-bottom: 10px;
+}
+
+.logicoo-form-option-tiered-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 2px 0 4px;
+}
+
+.logicoo-form-option-tiered-row label.logicoo-form-property-row-checkbox {
+	margin-bottom: 0;
+	flex-shrink: 0;
+}
+
+/*
+ * SC-005/§15.7: motivo del checkbox disabilitato — condivisa tra il
+ * controllo "Prezzo a scaglioni" (qui) e "Somma automaticamente tutti i
+ * campi" del pannello Totale (`form-settings.css`/`logicoo-form-settings-field`,
+ * classe applicata da `fields.js`). Stesso trattamento tipografico di
+ * `.logicoo-form-source-field-tier-warning`/`.logicoo-form-empty-page`
+ * (testo secondario, mai un errore: il blocco è comunque solo lato builder,
+ * §15.7 — mai bloccante server-side).
+ */
+.logicoo-form-cross-validation-hint {
+	margin: 2px 0 4px;
+	font-size: 12px;
+	color: var(--lfa-text-muted, #646970);
+}
+
+.logicoo-form-option-tiers-summary {
+	font-size: 12px;
+	color: var(--lfa-text-muted, #646970);
+	flex-grow: 1;
+}
+
+/*
+ * `.logicoo-form-option-row.is-tiered .logicoo-form-option-value`: il
+ * valore fisso resta nel DOM quando l'opzione passa a scaglioni
+ * (§15.1, mai cancellato — l'utente può disattivare la modalità a scaglioni
+ * e ritrovarlo intatto), ma diventa visivamente secondario per non suggerire
+ * che sia ancora il prezzo effettivo.
+ */
+.logicoo-form-option-row.is-tiered .logicoo-form-option-value {
+	/* Resta leggibile (testo a 4,5:1): 0.5 lo portava a 3,2:1. */
+	opacity: 0.7;
+}
+
+.logicoo-form-tiers-editor {
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	padding: 8px;
+	margin-bottom: 6px;
+}
+
+.logicoo-form-tier-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 4px;
+}
+
+/*
+ * I 3 campi si dividono in modo equo lo spazio della riga (`flex: 1 1 0`)
+ * — `min-width: 0` necessario perché un elemento flex non si restringe mai
+ * sotto la propria larghezza intrinseca di default. Il cestino resta a
+ * destra (`flex-shrink: 0` dichiarato sotto per `.button-link-delete`).
+ */
+.logicoo-form-tier-row input[type="number"],
+.logicoo-form-tier-row .logicoo-form-option-value {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+.logicoo-form-tier-row .button-link-delete {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	min-height: 0;
+	padding: 0;
+}
+
+.logicoo-form-tier-row .button-link-delete .logicoo-form-icon {
+	display: block;
+	width: 14px;
+	height: 14px;
+	background-color: var(--lf-danger);
+	mask-repeat: no-repeat;
+	mask-position: center;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	-webkit-mask-size: contain;
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 5 6 21 6'/%3E%3Cpath d='M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6'/%3E%3Cpath d='M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 5 6 21 6'/%3E%3Cpath d='M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6'/%3E%3Cpath d='M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2'/%3E%3C/svg%3E");
+}
+
+/*
+ * "Modalità di calcolo" e "Se la quantità supera l'ultima fascia" su due
+ * righe separate, ciascuna al 100% della larghezza disponibile
+ * (`tiersEditorHtml()` in `options-editor.js` genera 2 `<div>` distinti).
+ */
+.logicoo-form-tiers-editor-grid {
+	display: grid;
+	grid-template-columns: 1fr;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.logicoo-form-tiers-editor-grid select {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.logicoo-form-tiers-editor-error {
+	color: var(--lf-danger);
+	font-size: 12px;
+	margin: 6px 0 0;
+}
+
+.logicoo-form-tiers-editor .button-primary {
+	margin-top: 8px;
+}
+
+.logicoo-form-shortcode-field {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
+
+.logicoo-form-shortcode-field code {
+	flex: 1;
+	background: var(--lf-bg-muted);
+	padding: 4px 6px;
+	border-radius: 3px;
+	user-select: all;
+	overflow-wrap: anywhere;
+}
+
+/*
+ * Pulsante "Copia identificativo campo": icona-soltanto — icona "copia"
+ * classica (2 rettangoli sovrapposti), nessun testo visibile accanto.
+ * Selettore con specificità più alta di `.wp-core-ui .button` (regola
+ * generica in cima a questo file) per vincere su `min-height`/padding
+ * nativi di WordPress, senza bisogno di `!important`.
+ */
+.logicoo-form-shortcode-field button[data-role="copy-shortcode"] {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	min-height: 0;
+	padding: 0;
+}
+
+.logicoo-form-shortcode-field button[data-role="copy-shortcode"] .logicoo-form-icon {
+	display: block;
+	width: 16px;
+	height: 16px;
+	background-color: var(--lfa-label, #646970);
+	mask-repeat: no-repeat;
+	mask-position: center;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	-webkit-mask-size: contain;
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1'/%3E%3C/svg%3E");
+}
+
+/*
+ * Stato "copiato" (1.5s): l'icona diventa temporaneamente un segno di
+ * spunta verde, l'unico feedback visivo di un pulsante senza testo. Chi
+ * usa una tecnologia assistiva riceve la stessa
+ * conferma tramite `.screen-reader-text` (vedi `fields.js::copyToClipboard()`).
+ */
+.logicoo-form-shortcode-field button[data-role="copy-shortcode"].is-copied .logicoo-form-icon {
+	background-color: var(--lf-success);
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder-noscript {
+	color: var(--lf-danger);
+	font-weight: 600;
+}
+
+/*
+ * === Icone ===========================================================
+ *
+ * Tutte le regole qui sotto agganciano icone SVG inline (via `mask-image`,
+ * così ereditano il colore da `background-color` come farebbe un glifo di
+ * testo) a elementi/attributi già presenti nel DOM generato da `render.js`
+ * (`data-add-type`, `data-action`). Il testo originale dei pulsanti (es.
+ * "Elimina", "↑", "↓", i18n.move) resta nel DOM — nascosto solo visivamente
+ * con `font-size: 0` (tecnica che NON rimuove il testo dal nome accessibile
+ * calcolato da screen reader/tecnologie assistive, a differenza di
+ * `display:none`/`visibility:hidden`), quindi il comportamento e
+ * l'accessibilità non cambiano.
+ *
+ * Selettore `.logicoo-form-builder [data-add-type="…"]`: vale per la
+ * palette e per le voci "prima di…"/"dopo…" del popover "Sposta"
+ * (`move-menu.js`), che portano lo stesso attributo `data-add-type` sui
+ * propri `<button>`, mostrando così la stessa
+ * icona del tipo di campo già usata nella palette. Un'unica fonte di icone
+ * per entrambi i contesti, nessuna duplicazione degli SVG. Dimensione/
+ * margine/colore di base vengono poi normalizzati al formato del popover
+ * (più piccolo di quello della palette) da una regola più specifica appena
+ * sotto la definizione dell'icona generica del popover stesso.
+ */
+
+.logicoo-form-builder [data-add-type]::before {
+	content: "";
+	flex-shrink: 0;
+	display: inline-block;
+	width: 16px;
+	height: 16px;
+	margin-right: 8px;
+	background-color: var(--lfa-text-muted, var(--lf-border-strong));
+	mask-repeat: no-repeat;
+	mask-position: center;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	-webkit-mask-size: contain;
+}
+
+.logicoo-form-builder [data-add-type="text"]::before,
+.logicoo-form-builder [data-add-type="tel"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cline x1='4' y1='7' x2='20' y2='7'/%3E%3Cline x1='4' y1='12' x2='16' y2='12'/%3E%3Cline x1='4' y1='17' x2='20' y2='17'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cline x1='4' y1='7' x2='20' y2='7'/%3E%3Cline x1='4' y1='12' x2='16' y2='12'/%3E%3Cline x1='4' y1='17' x2='20' y2='17'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="email"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Cpath d='M3 7l9 6 9-6'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Cpath d='M3 7l9 6 9-6'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="textarea"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Cline x1='7' y1='9' x2='17' y2='9'/%3E%3Cline x1='7' y1='13' x2='17' y2='13'/%3E%3Cline x1='7' y1='17' x2='13' y2='17'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Cline x1='7' y1='9' x2='17' y2='9'/%3E%3Cline x1='7' y1='13' x2='17' y2='13'/%3E%3Cline x1='7' y1='17' x2='13' y2='17'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="select"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='6' width='18' height='12' rx='2'/%3E%3Cpath d='M9 12l3 3 3-3'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='6' width='18' height='12' rx='2'/%3E%3Cpath d='M9 12l3 3 3-3'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="checkbox"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='3'/%3E%3Cpath d='M8 12l3 3 5-6'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='3'/%3E%3Cpath d='M8 12l3 3 5-6'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="radio"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="text2col"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='8' height='16' rx='1'/%3E%3Crect x='13' y='4' width='8' height='16' rx='1'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='8' height='16' rx='1'/%3E%3Crect x='13' y='4' width='8' height='16' rx='1'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="section"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 6v6a6 6 0 0012 0V6'/%3E%3Cline x1='4' y1='18' x2='20' y2='18'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 6v6a6 6 0 0012 0V6'/%3E%3Cline x1='4' y1='18' x2='20' y2='18'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="html"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='8 6 2 12 8 18'/%3E%3Cpolyline points='16 6 22 12 16 18'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='8 6 2 12 8 18'/%3E%3Cpolyline points='16 6 22 12 16 18'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="file"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12.5l-7.5 7.5a4 4 0 01-5.7-5.7l8-8a2.7 2.7 0 013.8 3.8l-7.9 7.9a1.3 1.3 0 01-1.9-1.9l7.2-7.2'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12.5l-7.5 7.5a4 4 0 01-5.7-5.7l8-8a2.7 2.7 0 013.8 3.8l-7.9 7.9a1.3 1.3 0 01-1.9-1.9l7.2-7.2'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="datemanual"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3Cline x1='8' y1='3' x2='8' y2='7'/%3E%3Cline x1='16' y1='3' x2='16' y2='7'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3Cline x1='8' y1='3' x2='8' y2='7'/%3E%3Cline x1='16' y1='3' x2='16' y2='7'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-builder [data-add-type="quantity"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='2' y='9' width='20' height='6' rx='3'/%3E%3Cline x1='6' y1='12' x2='9' y2='12'/%3E%3Cline x1='15' y1='12' x2='18' y2='12'/%3E%3Cline x1='16.5' y1='10.5' x2='16.5' y2='13.5'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='2' y='9' width='20' height='6' rx='3'/%3E%3Cline x1='6' y1='12' x2='9' y2='12'/%3E%3Cline x1='15' y1='12' x2='18' y2='12'/%3E%3Cline x1='16.5' y1='10.5' x2='16.5' y2='13.5'/%3E%3C/svg%3E");
+}
+
+/* Icona a orologio (tipo "Ora") */
+.logicoo-form-builder [data-add-type="time"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3.5 2'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3.5 2'/%3E%3C/svg%3E");
+}
+
+/* Icona a "Σ" stilizzata (tipo "Totale", LF-003) */
+.logicoo-form-builder [data-add-type="total"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4h12l-6 8 6 8H6'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4h12l-6 8 6 8H6'/%3E%3C/svg%3E");
+}
+
+/* Icona "elenco + più" (tipo "Totale quantità"): 3 righe (i campi Quantità sommati) più un "+" — distinta dalla Σ del campo "Totale valore/i" sopra. */
+.logicoo-form-builder [data-add-type="total_quantity"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='3' y1='5' x2='14' y2='5'/%3E%3Cline x1='3' y1='11' x2='14' y2='11'/%3E%3Cline x1='3' y1='17' x2='10' y2='17'/%3E%3Cline x1='18' y1='13' x2='18' y2='21'/%3E%3Cline x1='14' y1='17' x2='22' y2='17'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='3' y1='5' x2='14' y2='5'/%3E%3Cline x1='3' y1='11' x2='14' y2='11'/%3E%3Cline x1='3' y1='17' x2='10' y2='17'/%3E%3Cline x1='18' y1='13' x2='18' y2='21'/%3E%3Cline x1='14' y1='17' x2='22' y2='17'/%3E%3C/svg%3E");
+}
+
+/* Icona a stella (tipo "Valutazione"): stessa stella a 5 punte usata nel rendering frontend del campo, qui come contorno per coerenza con le altre icone della palette (tutte outline, mai riempite). */
+.logicoo-form-builder [data-add-type="rating"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolygon points='12 2 15 9 22 9.5 16.5 14.2 18.2 21.5 12 17.8 5.8 21.5 7.5 14.2 2 9.5 9 9'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolygon points='12 2 15 9 22 9.5 16.5 14.2 18.2 21.5 12 17.8 5.8 21.5 7.5 14.2 2 9.5 9 9'/%3E%3C/svg%3E");
+}
+
+/* Icona a "firma" (tipo "Firma digitale", SG-XXX): uno scarabocchio ondulato sopra una riga di base, metafora visiva standard per le "firme elettroniche", coerente con lo stile outline delle altre icone della palette. */
+.logicoo-form-builder [data-add-type="signature"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 14c2-6 4-6 5-2s3 6 4 0s3-6 4 0s3 6 5 0'/%3E%3Cline x1='2' y1='19' x2='22' y2='19'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 14c2-6 4-6 5-2s3 6 4 0s3-6 4 0s3 6 5 0'/%3E%3Cline x1='2' y1='19' x2='22' y2='19'/%3E%3C/svg%3E");
+}
+
+/* Icona a "globo" (tipo "Sito web", UR-XXX, docs/ARCHITECTURE.md §22.7): cerchio più un meridiano/parallelo, metafora visiva standard per un indirizzo web, coerente con lo stile outline delle altre icone della palette. */
+.logicoo-form-builder [data-add-type="url"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cellipse cx='12' cy='12' rx='4' ry='9'/%3E%3Cline x1='3' y1='12' x2='21' y2='12'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cellipse cx='12' cy='12' rx='4' ry='9'/%3E%3Cline x1='3' y1='12' x2='21' y2='12'/%3E%3C/svg%3E");
+}
+
+/*
+ * Pulsanti azione riga campo (↑/↓/Sposta/Elimina) e "Elimina" pagina:
+ * icona-soltanto. Il testo del pulsante è nascosto con la classe nativa
+ * `screen-reader-text` di WordPress (posizionamento/clip assoluto), non
+ * con `font-size: 0`, che la dimensione minima del carattere di alcuni
+ * browser ignora lasciando il testo parzialmente visibile. L'icona è un
+ * elemento reale (`<span class="logicoo-form-icon" aria-hidden="true">`,
+ * markup in `render.js`), non uno pseudo-elemento `::before`.
+ */
+/*
+ * Bordo/dimensioni con `!important`: `move-up`/`move-down`/`move-menu`
+ * portano la classe nativa WordPress `class="button"`, che porta con sé
+ * più di una proprietà con specificità comparabile alla nostra (non solo
+ * `min-height`, annullato sotto), mentre il cestino
+ * (`.logicoo-form-page-actions .button-link-delete`) non la porta. Come
+ * per i pulsanti frontend contro le regole del tema
+ * (`assets/frontend/css/base.css`), le proprietà di forma/bordo di questi
+ * 4 pulsanti sono `!important`: stesso aspetto a prescindere dalla classe
+ * nativa del markup.
+ */
+.logicoo-form-field-row-actions > button,
+.logicoo-form-field-row-actions > [data-action="drag-handle"],
+.logicoo-form-page-actions .button-link-delete {
+	position: relative;
+	box-sizing: border-box !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	width: 26px !important;
+	height: 26px !important;
+	min-height: 0 !important;
+	min-width: 0 !important;
+	padding: 0 !important;
+	line-height: 1 !important;
+	background: var(--lf-bg) !important;
+	/*
+	 * Bordo sempre visibile a riposo, non solo in hover/focus.
+	 */
+	border: 1px solid var(--lf-border) !important;
+	border-radius: var(--lf-radius);
+	box-shadow: none !important;
+	text-shadow: none;
+}
+
+/*
+ * I 4 pulsanti (↑/↓/Sposta/Elimina) formano un unico gruppo con i
+ * bordi uniti ("segmented control"), non pulsanti separati con uno spazio
+ * tra loro. Dichiarato **dopo** la regola generica sopra (stessa
+ * specificità: `border-radius` qui deve vincere sull'arrotondamento su
+ * tutti e 4 i lati impostato lì). `margin-left: -1px` sovrappone il bordo
+ * sinistro di ogni pulsante su quello destro del precedente (un solo bordo
+ * visibile al confine); angoli arrotondati solo sul lato esterno del
+ * primo/ultimo pulsante del gruppo. Scoped esplicitamente a
+ * `.logicoo-form-field-row-actions` (mai a `.logicoo-form-page-actions
+ * .button-link-delete`, un pulsante isolato che deve restare arrotondato
+ * su tutti e 4 i lati).
+ *
+ * Solo **figli diretti** (combinatore `>`): `move-menu.js` inserisce il
+ * popover (`.logicoo-form-move-menu`, coi propri
+ * `<button role="menuitem">`) dentro `.logicoo-form-field-row-actions`
+ * (`host.appendChild(menu)`), e un selettore discendente vincolerebbe
+ * anche quei pulsanti a 26×26px, comprimendo il testo delle voci di menu.
+ */
+.logicoo-form-field-row-actions > button,
+.logicoo-form-field-row-actions > [data-action="drag-handle"] {
+	border-radius: 0;
+	margin-left: -1px;
+}
+
+.logicoo-form-field-row-actions > button:first-child,
+.logicoo-form-field-row-actions > [data-action="drag-handle"]:first-child {
+	margin-left: 0;
+	border-top-left-radius: var(--lf-radius);
+	border-bottom-left-radius: var(--lf-radius);
+}
+
+.logicoo-form-field-row-actions > button:last-child,
+.logicoo-form-field-row-actions > [data-action="drag-handle"]:last-child {
+	border-top-right-radius: var(--lf-radius);
+	border-bottom-right-radius: var(--lf-radius);
+}
+
+.logicoo-form-field-row-actions > button:hover,
+.logicoo-form-field-row-actions > button:focus-visible,
+.logicoo-form-field-row-actions > [data-action="drag-handle"]:hover,
+.logicoo-form-page-actions .button-link-delete:hover,
+.logicoo-form-page-actions .button-link-delete:focus-visible {
+	/*
+	 * `!important` qui perché il bordo a riposo (sopra) è `!important`:
+	 * senza, questa dichiarazione non `!important` non potrebbe mai vincere
+	 * sul bordo a riposo `!important`, a prescindere dalla specificità —
+	 * per il cascade CSS le dichiarazioni `!important` vincono sempre su
+	 * quelle non `!important`, indipendentemente da quale selettore è più
+	 * specifico.
+	 */
+	background: var(--lf-bg-muted) !important;
+	border-color: var(--lf-accent) !important;
+	outline: none;
+}
+
+/*
+ * Il bordo colorato di hover/focus deve comparire per intero sopra il
+ * bordo del vicino (altrimenti la sovrapposizione di `margin-left: -1px`
+ * lo taglierebbe a metà sul lato condiviso).
+ */
+.logicoo-form-field-row-actions > button:hover,
+.logicoo-form-field-row-actions > button:focus-visible,
+.logicoo-form-field-row-actions > [data-action="drag-handle"]:hover {
+	position: relative;
+	z-index: 1;
+}
+
+.logicoo-form-field-row-actions > button .logicoo-form-icon,
+.logicoo-form-field-row-actions > [data-action="drag-handle"] .logicoo-form-icon,
+.logicoo-form-page-actions .button-link-delete .logicoo-form-icon {
+	display: block;
+	width: 14px;
+	height: 14px;
+	/* L'icona è l'unica parte visibile del pulsante: almeno 3:1 sullo sfondo (WCAG 1.4.11), come le altre icone-pulsante del builder. */
+	background-color: var(--lfa-label, #646970);
+	mask-repeat: no-repeat;
+	mask-position: center;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	-webkit-mask-size: contain;
+}
+
+/*
+ * Maniglia di trascinamento: icona a 6 puntini (2×3), stessa famiglia mask-image
+ * delle altre icone di questa riga — `cursor: grab`/`grabbing` invece del
+ * puntatore standard, unico indizio visivo (oltre all'icona stessa) che il
+ * pulsante si comporta diversamente dagli altri tre accanto (trascina, non
+ * clicca).
+ */
+.logicoo-form-field-row-actions > [data-action="drag-handle"] {
+	cursor: grab;
+}
+
+.logicoo-form-field-row-actions > [data-action="drag-handle"]:active {
+	cursor: grabbing;
+}
+
+.logicoo-form-field-row-actions > [data-action="drag-handle"] .logicoo-form-icon {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='8' cy='5' r='1.8'/%3E%3Ccircle cx='16' cy='5' r='1.8'/%3E%3Ccircle cx='8' cy='12' r='1.8'/%3E%3Ccircle cx='16' cy='12' r='1.8'/%3E%3Ccircle cx='8' cy='19' r='1.8'/%3E%3Ccircle cx='16' cy='19' r='1.8'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='8' cy='5' r='1.8'/%3E%3Ccircle cx='16' cy='5' r='1.8'/%3E%3Ccircle cx='8' cy='12' r='1.8'/%3E%3Ccircle cx='16' cy='12' r='1.8'/%3E%3Ccircle cx='8' cy='19' r='1.8'/%3E%3Ccircle cx='16' cy='19' r='1.8'/%3E%3C/svg%3E");
+}
+
+/*
+ * Feedback visivo del trascinamento: la riga sorgente diventa semitrasparente
+ * mentre è trascinata, la riga bersaglio mostra un bordo colorato sul lato
+ * dove il campo verrebbe inserito (sopra/sotto a seconda della metà del
+ * bersaglio sorvolata) — stesso `--lf-accent` già usato per il bordo di
+ * fuoco/hover dei pulsanti di questa riga, nessun nuovo colore introdotto.
+ */
+.logicoo-form-field-row--dragging {
+	opacity: 0.5;
+}
+
+.logicoo-form-field-row--drag-over-before {
+	box-shadow: inset 0 2px 0 var(--lf-accent);
+}
+
+.logicoo-form-field-row--drag-over-after {
+	box-shadow: inset 0 -2px 0 var(--lf-accent);
+}
+
+.logicoo-form-field-row-actions > [data-action="move-up"] .logicoo-form-icon {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 15 12 9 18 15'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 15 12 9 18 15'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-field-row-actions > [data-action="move-down"] .logicoo-form-icon {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+
+/*
+ * Icona "Sposta" — freccia che entra in una barra verticale ("salta a
+ * posizione"), monocromatica via `mask-image` come `move-up`/`move-down`
+ * sopra, stesso stroke-width: il pulsante apre un menu di destinazioni
+ * puntuali (inizio/fine pagina, prima/dopo un campo, altra pagina), non un
+ * semplice spostamento su/giù. Eredita `background-color` dalla regola
+ * generica.
+ */
+.logicoo-form-field-row-actions > [data-action="move-menu"] .logicoo-form-icon {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h11'/%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3Cpath d='M20 5v14'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h11'/%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3Cpath d='M20 5v14'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-field-row-actions > [data-action="delete-field"] .logicoo-form-icon,
+.logicoo-form-page-actions .button-link-delete .logicoo-form-icon {
+	background-color: var(--lf-danger);
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 5 6 21 6'/%3E%3Cpath d='M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6'/%3E%3Cpath d='M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 5 6 21 6'/%3E%3Cpath d='M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6'/%3E%3Cpath d='M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2'/%3E%3C/svg%3E");
+}
+
+/*
+ * "Attiva/Disattiva" pagina → toggle a pillola. Il pulsante stesso
+ * (`data-action="toggle-disabled"`) diventa visivamente la "pista" del
+ * toggle, `::after` ne disegna il cursore. Lo stato mostrato (verde =
+ * attiva) è letto dalla classe già esistente `.logicoo-form-page-card--disabled`
+ * sull'antenato — nessun nuovo stato JS introdotto. Il testo "Attiva"/
+ * "Disattiva" resta il nome accessibile del pulsante, ora dentro uno
+ * `<span class="screen-reader-text">` (vedi `render.js` e la nota sopra su
+ * `.logicoo-form-field-row-actions button`).
+ */
+.logicoo-form-page-actions [data-action="toggle-disabled"] {
+	position: relative;
+	box-sizing: border-box;
+	width: 38px;
+	height: 20px;
+	/*
+	 * Il pulsante porta la classe nativa WordPress `.button` (markup di
+	 * `render.js`): la regola `.wp-core-ui .button { min-height: 30px; }`
+	 * sopra in questo file imporrebbe un'altezza minima di 30px, più del
+	 * doppio dei 20px della pillola (`min-height`/`height` sono proprietà
+	 * indipendenti: impostare solo
+	 * `height` non basta a battere un `min-height` più grande dichiarato
+	 * altrove). Annullato esplicitamente qui insieme a `line-height`/`min-width`
+	 * per lo stesso motivo.
+	 */
+	min-height: 0;
+	min-width: 0;
+	line-height: 1;
+	padding: 0;
+	border: none;
+	border-radius: var(--lfa-radius-pill, 999px);
+	background: var(--lf-border-strong);
+	/* Bordo della pista ad almeno 3:1 sullo sfondo (WCAG 1.4.11): il riempimento chiaro da solo è 1,55:1. */
+	box-shadow: inset 0 0 0 1px var(--lfa-label, #646970);
+	transition: background-color 0.15s ease;
+	flex-shrink: 0;
+}
+
+.logicoo-form-page-actions [data-action="toggle-disabled"]::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+	transition: left 0.15s ease;
+}
+
+.logicoo-form-page-card:not(.logicoo-form-page-card--disabled) .logicoo-form-page-actions [data-action="toggle-disabled"] {
+	background: var(--lf-success);
+	box-shadow: none;
+}
+
+.logicoo-form-page-card:not(.logicoo-form-page-card--disabled) .logicoo-form-page-actions [data-action="toggle-disabled"]::after {
+	left: 20px;
+}
+
+.logicoo-form-page-actions [data-action="toggle-disabled"]:focus-visible {
+	outline: 2px solid var(--lf-accent);
+	outline-offset: 2px;
+}
+
+/*
+ * === Riepilogo campi/condizioni/pagine/notifiche =====================
+ *
+ * Il markup vive nel titolo della meta box (`BuilderMetaBox::title()`),
+ * cioè in `<h2 class="hndle">` — un elemento FUORI da `.logicoo-form-builder`
+ * (quel div è solo `.inside`, un fratello successivo nel DOM del postbox),
+ * quindi le regole sotto usano direttamente i token globali `--lfa-*`
+ * (`:root`, `logicoo-form-admin.css`) invece degli alias locali `--lf-*`
+ * definiti su `.logicoo-form-builder`, che qui non sarebbero ereditati.
+ * Nessun markup/colore nuovo per il pulsante nativo di espandi/comprimi la
+ * meta box (freccia in alto a destra): è il controllo standard di
+ * WordPress (`.handle-actions .handlediv`),
+ * un fratello di `.hndle` dentro `.postbox-header` — non serve ricostruirlo.
+ */
+#logicoo_form_builder .hndle {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--lfa-space-4, 16px);
+	width: 100%;
+	overflow: visible;
+	white-space: normal;
+}
+
+/*
+ * Alcune versioni di WordPress (per esempio la 7.1) stampano i due
+ * `<span>` del titolo come figli diretti di `<h2 class="hndle">`, altre
+ * avvolgono l'intero titolo in un unico `<span>` generico. Un
+ * selettore `.hndle > span` universale avrebbe reso flex anche ciascuno dei
+ * due span singolarmente nel primo caso (non solo il loro contenitore
+ * comune), rompendo la spaziatura interna del riepilogo stesso — qui `.hndle`
+ * gestisce già direttamente il caso "nessun avvolgimento"; questa regola
+ * copre solo l'eventuale span-contenitore singolo (`:only-child`, mai vero
+ * quando i due span sono fratelli diretti).
+ */
+#logicoo_form_builder .hndle > span:only-child {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--lfa-space-4, 16px);
+	width: 100%;
+}
+
+.logicoo-form-builder-summary {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--lfa-space-3, 12px);
+	font-weight: 400;
+	font-size: 13px;
+	color: var(--lfa-text-muted, #6b6a63);
+}
+
+.logicoo-form-builder-summary-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.logicoo-form-builder-summary-separator {
+	color: var(--lfa-border-strong, #d6cfbf);
+}
+
+.logicoo-form-builder-summary-item::before {
+	content: "";
+	display: inline-block;
+	flex-shrink: 0;
+	width: 14px;
+	height: 14px;
+	background-color: var(--lfa-text-muted, #6b6a63);
+	mask-repeat: no-repeat;
+	mask-position: center;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	-webkit-mask-size: contain;
+}
+
+/* "Campi": stesse 3 righe orizzontali già usate per i tipi Testo/Telefono nella palette. */
+.logicoo-form-builder-summary-item[data-metric="fields"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cline x1='4' y1='7' x2='20' y2='7'/%3E%3Cline x1='4' y1='12' x2='16' y2='12'/%3E%3Cline x1='4' y1='17' x2='20' y2='17'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cline x1='4' y1='7' x2='20' y2='7'/%3E%3Cline x1='4' y1='12' x2='16' y2='12'/%3E%3Cline x1='4' y1='17' x2='20' y2='17'/%3E%3C/svg%3E");
+}
+
+/* "Condizioni": diramazione (git-branch) — nessun'altra icona del builder rappresenta un ramo logico. */
+.logicoo-form-builder-summary-item[data-metric="conditions"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='6' y1='3' x2='6' y2='15'/%3E%3Ccircle cx='18' cy='6' r='3'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Cpath d='M18 9a9 9 0 01-9 9'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='6' y1='3' x2='6' y2='15'/%3E%3Ccircle cx='18' cy='6' r='3'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Cpath d='M18 9a9 9 0 01-9 9'/%3E%3C/svg%3E");
+}
+
+/* "Pagine": stessa icona "pagina" già usata nel popover "Sposta" (`.logicoo-form-move-menu button::before`). */
+.logicoo-form-builder-summary-item[data-metric="pages"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h8l4 4v14a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1Z'/%3E%3Cpath d='M15 3v4h4'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h8l4 4v14a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1Z'/%3E%3Cpath d='M15 3v4h4'/%3E%3C/svg%3E");
+}
+
+/* "Notifiche email": stessa busta già usata per il tipo Email nella palette. */
+.logicoo-form-builder-summary-item[data-metric="notifications"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Cpath d='M3 7l9 6 9-6'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Cpath d='M3 7l9 6 9-6'/%3E%3C/svg%3E");
+}
+
+/* Sotto i 1100px la meta box passa già a colonna singola (vedi §10.3 di docs/ARCHITECTURE.md):
+ * il riepilogo va a capo sotto il titolo invece di restare sulla stessa riga, mai tagliato. */
+@media (max-width: 1100px) {
+	#logicoo_form_builder .hndle > span {
+		flex-wrap: wrap;
+	}
+
+	.logicoo-form-builder-summary {
+		flex-basis: 100%;
+	}
+}

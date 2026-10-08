@@ -1,0 +1,284 @@
+<?php
+/**
+ * Esportazione CSV delle risposte ricevute.
+ *
+ * @package LogicooForm
+ */
+
+namespace LogicooForm\ImportExport;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+use LogicooForm\Admin\Pages\EntriesPage;
+use LogicooForm\Database\EntryDataFormatter;
+use LogicooForm\Database\EntryRepository;
+use LogicooForm\Form\FormRepository;
+use LogicooForm\Plugin;
+use LogicooForm\PostType\FormPostType;
+use LogicooForm\Support\Capabilities;
+use LogicooForm\Support\Nonces;
+
+/**
+ * Export CSV: rispetta il filtro per formulario eventualmente attivo,
+ * colonne dinamiche basate sui campi effettivamente presenti nelle entry
+ * esportate, anti-CSV-injection (prefissatura `'` sui valori a rischio),
+ * header di sicurezza HTTP completi, delimitatore `;` e BOM UTF-8 (compatibili
+ * con i fogli di calcolo più diffusi in ambito europeo).
+ *
+ * **Non invocato da un proprio hook WordPress**: `maybe_handle()` è chiamato
+ * direttamente da `Admin\Pages\EntriesPage::handle_actions()`, già agganciato
+ * da `Admin\MenuManager` a `load-{hook}` della sotto-pagina "Risposte
+ * ricevute" — nessun meccanismo separato per un'azione che
+ * vive sulla stessa schermata.
+ *
+ * **Colonne dinamiche costruite con `Database\EntryDataFormatter`**, la
+ * stessa classe che risolve le etichette reali per la modale di dettaglio:
+ * un `text2col` genera una colonna per sotto-campo, un id
+ * orfano (campo eliminato dal builder dopo la submission) genera comunque
+ * una colonna, con l'id grezzo come intestazione — mai una colonna persa
+ * silenziosamente.
+ */
+final class CsvEntriesExporter {
+
+	/**
+	 * Nome del parametro GET che innesca l'export.
+	 *
+	 * @var string
+	 */
+	private const EXPORT_QUERY_ARG = 'logicoo_form_export_csv';
+
+	/**
+	 * Costruisce l'URL (già nonceato) del pulsante "Esporta CSV", che
+	 * rispetta il filtro per formulario eventualmente attivo.
+	 *
+	 * @param int $filter_form_id Filtro attivo (`0` = tutti i formulari).
+	 * @return string
+	 */
+	public static function export_url( int $filter_form_id ): string {
+		$args = array( self::EXPORT_QUERY_ARG => '1' );
+
+		if ( $filter_form_id > 0 ) {
+			$args[ EntriesPage::FILTER_FIELD ] = $filter_form_id;
+		}
+
+		$base = admin_url( 'edit.php?post_type=' . FormPostType::POST_TYPE . '&page=' . EntriesPage::MENU_SLUG );
+
+		return wp_nonce_url( add_query_arg( $args, $base ), Nonces::ENTRIES_EXPORT_CSV );
+	}
+
+	/**
+	 * Se il parametro dell'export è presente, verifica capability + nonce,
+	 * genera il CSV e termina l'esecuzione (`exit`) — altrimenti non fa
+	 * nulla, lasciando che `EntriesPage::handle_actions()` prosegua con le
+	 * altre azioni possibili sulla stessa schermata.
+	 *
+	 * @return void
+	 */
+	public static function maybe_handle(): void {
+		if ( ! isset( $_GET[ self::EXPORT_QUERY_ARG ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- solo marcatore di presenza, il nonce è verificato subito sotto prima di qualunque output.
+			return;
+		}
+
+		Capabilities::require_or_die();
+		check_admin_referer( Nonces::ENTRIES_EXPORT_CSV );
+
+		$filter_form_id = absint( $_GET[ EntriesPage::FILTER_FIELD ] ?? 0 ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce già verificato dalla riga precedente.
+
+		/** @var EntryRepository $entries_repository */
+		$entries_repository = Plugin::instance()->container()->get( 'entries.repository' );
+		/** @var FormRepository $forms */
+		$forms = Plugin::instance()->container()->get( 'form.repository' );
+
+		// AU-M5 — le risposte sono lette a lotti (mai tutte in memoria): due passate, la prima per le colonne, la seconda per le righe.
+		$entries = static function () use ( $entries_repository, $filter_form_id ) {
+			return $entries_repository->iterate( $filter_form_id );
+		};
+
+		self::stream( $entries, $forms );
+	}
+
+	/**
+	 * Una sola lettura delle risposte: ogni riga è elaborata una volta e messa in un buffer temporaneo (memoria fino a
+	 * 2 MB, poi file temporaneo di PHP), mentre si raccolgono le colonne; poi si scrivono intestazione e righe.
+	 * L'intestazione deve precedere le righe ma le colonne si conoscono solo a lettura finita.
+	 *
+	 * @param callable       $entries Restituisce lo scorrimento di `Database\EntryRepository::iterate()`.
+	 * @param FormRepository $forms   Repository della struttura dei formulari.
+	 * @return void
+	 */
+	private static function stream( callable $entries, FormRepository $forms ): void {
+		$buffer = fopen( 'php://temp/maxmemory:2097152', 'w+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- buffer temporaneo di PHP, non un file scelto da noi: `WP_Filesystem` non si applica.
+
+		$field_meta_cache = array();
+		$columns          = array();
+
+		foreach ( $entries() as $entry ) {
+			$row = self::build_row( $entry, $field_meta_cache, $forms );
+
+			foreach ( $row['labels'] as $column_id => $label ) {
+				if ( ! isset( $columns[ $column_id ] ) ) {
+					$columns[ $column_id ] = $label;
+				}
+			}
+
+			unset( $row['labels'] );
+
+			fwrite( $buffer, wp_json_encode( $row ) . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- buffer temporaneo di PHP.
+		}
+
+		rewind( $buffer );
+
+		self::send_headers();
+
+		$out = fopen( 'php://output', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- flusso diretto verso l'output HTTP (download), non un file su disco: `WP_Filesystem` non si applica.
+
+		// BOM UTF-8, così Excel (e simili) riconoscono la codifica invece di mostrare caratteri accentati corrotti.
+		fwrite( $out, chr( 0xEF ) . chr( 0xBB ) . chr( 0xBF ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- flusso diretto verso l'output HTTP (download), non un file su disco: WP_Filesystem non si applica (stesso motivo del fopen() sopra).
+
+		$column_ids = array_keys( $columns );
+
+		$header = array(
+			__( 'ID', 'logicoo-form' ),
+			__( 'Reference', 'logicoo-form' ),
+			__( 'Form', 'logicoo-form' ),
+			__( 'IP', 'logicoo-form' ),
+			__( 'Date', 'logicoo-form' ),
+		);
+
+		foreach ( $column_ids as $column_id ) {
+			$header[] = $columns[ $column_id ];
+		}
+
+		// B-05 — anche le etichette dei campi, scritte nel builder, possono sembrare formule.
+		self::write_row( $out, array_map( array( self::class, 'csv_escape' ), $header ) );
+
+		while ( ! feof( $buffer ) ) {
+			$line = fgets( $buffer );
+
+			if ( false === $line ) {
+				break;
+			}
+
+			$row = json_decode( $line, true );
+
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+
+			$csv_row = array(
+				$row['id'],
+				self::csv_escape( (string) $row['reference'] ),
+				self::csv_escape( (string) $row['form'] ),
+				self::csv_escape( (string) $row['ip'] ),
+				$row['date'],
+			);
+
+			foreach ( $column_ids as $column_id ) {
+				$csv_row[] = self::csv_escape( (string) ( $row['values'][ $column_id ] ?? '' ) );
+			}
+
+			self::write_row( $out, $csv_row );
+		}
+
+		fclose( $buffer ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- buffer temporaneo di PHP aperto con fopen() sopra.
+		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- flusso di output aperto con fopen() sopra.
+		exit;
+	}
+
+	/**
+	 * Una riga CSV separata da `;`. P-20: nessun carattere di escape, quindi ogni `"` è raddoppiato anche dopo un
+	 * backslash (`C:\Dati\"Prova"`); con l'escape predefinito `\` di `fputcsv()` la riga usciva malformata.
+	 *
+	 * @param resource               $handle Flusso di destinazione.
+	 * @param array<int, int|string> $fields Valori della riga.
+	 * @return void
+	 */
+	private static function write_row( $handle, array $fields ): void {
+		fputcsv( $handle, $fields, ';', '"', '' );
+	}
+
+	/**
+	 * @param object                           $entry            Riga grezza.
+	 * @param array<int, array<string, mixed>> $field_meta_cache Cache per formulario, passata per riferimento.
+	 * @param FormRepository                   $forms            Repository della struttura dei formulari.
+	 * @return array<string, mixed>
+	 */
+	private static function build_row( object $entry, array &$field_meta_cache, FormRepository $forms ): array {
+		$form_id = (int) $entry->form_id;
+
+		if ( ! isset( $field_meta_cache[ $form_id ] ) ) {
+			$field_meta_cache[ $form_id ] = EntryDataFormatter::build_field_meta_map( $form_id, $forms );
+		}
+
+		$data      = json_decode( (string) $entry->entry_data, true );
+		$data      = is_array( $data ) ? $data : array();
+		$reference = isset( $data['_reference'] ) ? (string) $data['_reference'] : '';
+		unset( $data['_reference'] );
+
+		$values = array();
+		$labels = array();
+
+		foreach ( EntryDataFormatter::build_detail_rows( $data, $field_meta_cache[ $form_id ] ) as $detail_row ) {
+			$values[ $detail_row['id'] ] = $detail_row['value'];
+			$labels[ $detail_row['id'] ] = '' !== $detail_row['label'] ? $detail_row['label'] : $detail_row['id'];
+		}
+
+		$form_title = FormRepository::plain_title( $form_id );
+
+		return array(
+			'id'        => (int) $entry->id,
+			'reference' => $reference,
+			'form'      => $form_title,
+			'ip'        => (string) $entry->user_ip,
+			'date'      => EntriesPage::format_date( (string) $entry->created_at ),
+			'values'    => $values,
+			'labels'    => $labels,
+		);
+	}
+
+	/**
+	 * @return void
+	 */
+	private static function send_headers(): void {
+		nocache_headers();
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="' . self::filename() . '"' );
+		header( 'X-Content-Type-Options: nosniff' );
+		header( 'X-Frame-Options: DENY' );
+		header( "Content-Security-Policy: default-src 'none'" );
+		header( 'Referrer-Policy: no-referrer' );
+	}
+
+	/**
+	 * @return string
+	 */
+	private static function filename(): string {
+		return sanitize_file_name( 'logicoo-form-entries-' . gmdate( 'Y-m-d' ) . '.csv' );
+	}
+
+	/**
+	 * Prefissa con un apice i valori che inizierebbero con un carattere
+	 * interpretabile come formula da un foglio di calcolo (`=`, `+`, `-`,
+	 * `@`, TAB, CR) — protezione anti-CSV-injection.
+	 *
+	 * B-05: un numero (anche negativo o con il segno `+`) e un numero di telefono (`+39 333 123 4567`,
+	 * `+33 (0)1 23 45 67 89`) restano come sono: contengono solo cifre, spazi e `.,()-`, quindi nessun
+	 * foglio di calcolo può eseguire una funzione o un comando da quel valore.
+	 *
+	 * @param string $value Valore grezzo.
+	 * @return string
+	 */
+	private static function csv_escape( string $value ): string {
+		if ( '' === $value || ! in_array( $value[0], array( '=', '+', '-', '@', "\t", "\r" ), true ) ) {
+			return $value;
+		}
+
+		if ( 1 === preg_match( '/^[+-]?[0-9]+(?:[.,][0-9]+)*$/', $value ) || 1 === preg_match( '/^\+(?=(?:\D*\d){6})[0-9 ().-]+$/', $value ) ) {
+			return $value;
+		}
+
+		return "'" . $value;
+	}
+}

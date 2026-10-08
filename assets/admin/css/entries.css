@@ -1,0 +1,289 @@
+/*
+ * Risposte ricevute — tabella nativa WordPress + modale di dettaglio.
+ * Stessi token (`--lf-*`) e stessa struttura di modale condivisa già
+ * introdotta in `builder.css` (§ modale di posizionamento), qui scoped su
+ * `.logicoo-form-entries` perché caricato su una schermata diversa. Le
+ * variabili `--lf-*` puntano ai token condivisi `--lfa-*` di
+ * `logicoo-form-admin.css` (caricato come dipendenza), come in `builder.css`.
+ */
+
+.logicoo-form-entries {
+	--lf-border: var(--lfa-border, #dcdcde);
+	--lf-bg: var(--lfa-surface, #fff);
+	--lf-bg-muted: var(--lfa-surface-muted, #f6f7f7);
+	--lf-accent: var(--lfa-accent, #2271b1);
+	--lf-danger: var(--lfa-danger, #b32d2e);
+	--lf-radius: var(--lfa-radius-control, 4px);
+	--lf-radius-card: var(--lfa-radius-card, 10px);
+	font-family: var(--lfa-font, inherit);
+}
+
+.logicoo-form-entries-filter {
+	margin: 12px 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.logicoo-form-entries-filter select {
+	border-radius: var(--lf-radius);
+}
+
+/*
+ * "Filtra"/"Esporta CSV"/"Elimina selezionate" formattati come "Esporta
+ * form (JSON)" del Costruttore: quel pulsante non ha alcun `border-radius` proprio in
+ * `builder.css` (usa quindi il valore nativo di WordPress, non il token
+ * `--lf-radius` di questo pannello) — a differenza di `select` sopra,
+ * questi 3 pulsanti restano perciò senza override qui, più lo stesso
+ * `line-height` che `builder.css` applica a "Esporta form (JSON)" per lo
+ * stesso motivo.
+ */
+.logicoo-form-entries-filter .button,
+.logicoo-form-entries-toolbar .button,
+.logicoo-form-entries-export .button {
+	line-height: 1.923077;
+}
+
+/*
+ * Centraggio verticale esplicito (`padding-top: 5px`) del testo più lungo
+ * di questo pannello ("Esporta CSV (rispetta il filtro attivo)"): il
+ * centraggio nativo di WordPress per `.button` è pensato per un
+ * `<button>` e non vale allo stesso modo per un `<a class="button">`, il
+ * cui testo resterebbe alto. Selettore ristretto a `a.button`: "Elimina
+ * selezionate", nello stesso paragrafo, è un `<button>` e non ne ha
+ * bisogno.
+ */
+.logicoo-form-entries-export a.button {
+	text-align: center;
+	padding-top: 5px;
+}
+
+/*
+ * Stesso identico squilibrio verticale di "Esporta CSV" sopra, stessa causa
+ * (`<a class="button">` non centrato nativamente come un `<button>`) — qui
+ * per "Reimposta" nella barra dei filtri, che vive in un contenitore
+ * diverso (`.logicoo-form-entries-filter`, non `.logicoo-form-entries-export`).
+ */
+.logicoo-form-entries-filter a.button {
+	text-align: center;
+	padding-top: 5px;
+}
+
+.logicoo-form-entries-toolbar {
+	margin: 10px 0;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.logicoo-form-entries-toolbar label {
+	display: inline-flex;
+	align-items: center;
+}
+
+/* Card che racchiude la tabella: bordo/angoli arrotondati coerenti col resto del pannello. */
+.logicoo-form-entries-table {
+	margin-top: 4px;
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius-card);
+	overflow: hidden;
+}
+
+.logicoo-form-entries-table thead th {
+	background: var(--lf-bg-muted);
+	color: var(--lfa-text-muted, #6b6a63);
+	font-weight: 600;
+	text-transform: uppercase;
+	font-size: 11px;
+	letter-spacing: 0.04em;
+	vertical-align: middle;
+}
+
+/*
+ * `padding` esplicito, identico su `<th>` e `<td>` (questo selettore
+ * copre entrambi): WordPress core applica un padding diverso a
+ * `.check-column` in `thead` rispetto a `tbody`, e i checkbox di
+ * intestazione e di riga non sarebbero allineati.
+ */
+.logicoo-form-entries-table .check-column {
+	width: 2.2em;
+	/*
+	 * `!important`: in uno dei due contesti WordPress core applica un padding
+	 * con specificità sufficiente a vincere questa regola.
+	 */
+	padding: 8px 0 8px 10px !important;
+	box-sizing: border-box;
+}
+
+/*
+ * Il checkbox "Seleziona tutto" dell'intestazione e i checkbox di riga
+ * condividono la stessa cella `.check-column` e la stessa regola di stile
+ * comune (`logicoo-form-admin.css`) — deliberatamente senza alcun
+ * override qui: un margine dedicato al solo checkbox di intestazione lo
+ * toglierebbe dall'allineamento verticale con quelli delle righe. Devono
+ * restare identici per essere allineati tra loro.
+ */
+
+/*
+ * "Elimina selezionate" sta accanto a "Esporta CSV", non nell'intestazione
+ * della tabella (dove allargherebbe la colonna "Azioni")
+ * (`EntriesPage::render_filter_bar()`, associato al form di eliminazione
+ * bulk tramite l'attributo HTML5 `form="…"` pur non essendone più un
+ * discendente nel markup). Solo un piccolo margine qui per lo spazio tra i
+ * due pulsanti nella stessa riga.
+ */
+.logicoo-form-entries-export [data-role="bulk-delete"] {
+	margin-left: 8px;
+}
+
+.logicoo-form-entries-row {
+	cursor: pointer;
+}
+
+.logicoo-form-entries-row:hover {
+	background: var(--lf-bg-muted);
+}
+
+.logicoo-form-entries-actions {
+	white-space: nowrap;
+}
+
+/*
+ * "Dettagli"/"Elimina" con lo stesso `border-radius` di "Esporta form
+ * (JSON)" del Costruttore — nessun override qui, stesso principio del blocco sopra: quel
+ * pulsante usa il border-radius nativo di WordPress, non `--lf-radius`.
+ */
+
+.logicoo-form-entries-delete {
+	color: var(--lf-danger);
+}
+
+/* Modale di dettaglio */
+.logicoo-form-entries-modal-overlay {
+	position: fixed;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.5);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 100000;
+}
+
+.logicoo-form-entries-modal-overlay[hidden] {
+	display: none;
+}
+
+.logicoo-form-entries-modal {
+	background: var(--lf-bg);
+	border-radius: var(--lf-radius-card);
+	width: 90%;
+	max-width: 640px;
+	max-height: 85vh;
+	display: flex;
+	flex-direction: column;
+	box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+}
+
+.logicoo-form-entries-modal-header {
+	padding: 16px 20px;
+	border-bottom: 1px solid var(--lf-border);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.logicoo-form-entries-modal-header h2 {
+	margin: 0;
+	font-size: 16px;
+	color: var(--lfa-text, #1d2327);
+}
+
+.logicoo-form-entries-modal-close {
+	background: none;
+	border: none;
+	border-radius: var(--lf-radius);
+	font-size: 22px;
+	line-height: 1;
+	cursor: pointer;
+	color: #646970;
+}
+
+.logicoo-form-entries-modal-close:hover,
+.logicoo-form-entries-modal-close:focus-visible {
+	color: var(--lf-danger);
+}
+
+.logicoo-form-entries-modal-body {
+	padding: 16px 20px;
+	overflow-y: auto;
+	flex: 1;
+}
+
+.logicoo-form-entries-modal-table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.logicoo-form-entries-modal-table th,
+.logicoo-form-entries-modal-table td {
+	text-align: left;
+	padding: 8px 10px;
+	border-bottom: 1px solid var(--lf-border);
+	vertical-align: top;
+	word-break: break-word;
+}
+
+/* Anteprima firma digitale (SG-006) nella modale di dettaglio. */
+.logicoo-form-entries-signature-preview {
+	max-width: 300px;
+	max-height: 100px;
+	border: 1px solid var(--lf-border);
+	background: #fff;
+}
+
+.logicoo-form-entries-modal-table th {
+	width: 35%;
+	font-weight: 600;
+	background: var(--lf-bg-muted);
+}
+
+/*
+ * Intestazione di gruppo per pagina (RD-003) — larghezza piena (non 35%
+ * come le altre celle th, che sono etichette di riga singola) e bordo di
+ * accento a sinistra per distinguerla a colpo d'occhio da una riga di
+ * campo normale, senza introdurre un colore nuovo (riuso di --lf-accent,
+ * già presente in questo pannello).
+ */
+.logicoo-form-entries-modal-table th.logicoo-form-entries-modal-group {
+	width: auto;
+	border-left: 3px solid var(--lf-accent);
+	text-transform: uppercase;
+	font-size: 11px;
+	letter-spacing: 0.04em;
+}
+
+.logicoo-form-entries-modal-footer {
+	padding: 12px 20px;
+	border-top: 1px solid var(--lf-border);
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.logicoo-form-entries-modal-footer .button {
+	border-radius: var(--lf-radius);
+}
+
+/*
+ * Il pulsante "Chiudi" riceve il focus programmaticamente all'apertura della
+ * modale (entries.js, gestione del focus per l'accessibilità da tastiera,
+ * REQ-T-05) — visibile quindi da subito, non solo dopo Tab. Sostituisce il
+ * box-shadow doppio più marcato di WordPress core per `.button-primary:focus`
+ * con un anello singolo più sottile, coerente con gli altri controlli del
+ * plugin: resta ben visibile (nessuna perdita di accessibilità), solo meno
+ * pesante otticamente.
+ */
+.logicoo-form-entries-modal-footer .button-primary:focus {
+	box-shadow: 0 0 0 1px var(--lf-accent);
+}

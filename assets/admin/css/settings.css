@@ -1,0 +1,302 @@
+/*
+ * Schermata "Impostazioni" — stile delle schede tematiche.
+ *
+ * Il CSS qui sotto interviene solo sulla spaziatura tra i pannelli quando
+ * sono impilati (nessun JS) e, quando lo script di enhancement è attivo,
+ * sull'aspetto delle schede stesse. `[hidden]` è uno stato applicato solo
+ * da settings.js: senza JavaScript nessuna regola qui nasconde alcunché.
+ * Token condivisi da `logicoo-form-admin.css` (caricato come dipendenza).
+ */
+
+.logicoo-form-settings-tabs {
+	font-family: var(--lfa-font, inherit);
+	/*
+	 * 1000px: tutte le etichette delle schede stanno su una riga anche nelle
+	 * lingue con le parole più lunghe (in italiano occupano circa 911px). Il
+	 * pannello sotto resta a 800px (stile inline in `SettingsPage::render()`):
+	 * solo la riga delle schede è più larga.
+	 */
+	max-width: 1000px;
+}
+
+.logicoo-form-settings-tabs h1.wp-heading-inline,
+.wrap > h1 {
+	font-family: var(--lfa-font, inherit);
+	color: var(--lfa-text, #1d2327);
+}
+
+.logicoo-form-settings-tabs .nav-tab-wrapper {
+	border-bottom: 1px solid var(--lfa-border, #dcdcde);
+	margin-bottom: 0;
+	padding-bottom: 0;
+}
+
+.nav-tab-wrapper .nav-tab {
+	cursor: pointer;
+	background: transparent;
+	border: none;
+	border-bottom: 2px solid transparent;
+	color: var(--lfa-text-muted, #646970);
+	font-weight: 500;
+	margin: 0 var(--lfa-space-4, 16px) 0 0;
+	padding: var(--lfa-space-2, 8px) 0;
+}
+
+/*
+ * L'anello di focus generico di WordPress core (`box-shadow`/`outline` su
+ * `a:focus`) comparirebbe attorno alla scheda anche dopo un semplice click
+ * col mouse. Sostituito con un indicatore di focus coerente col resto del
+ * plugin: **solo** su `:focus-visible` (quindi
+ * mai su un semplice click), lo stesso cambio di colore del bordo inferiore
+ * già usato per hover — l'accessibilità da tastiera resta intatta (il
+ * cambio colore è comunque un indicatore di focus visibile).
+ */
+.nav-tab-wrapper .nav-tab:focus,
+.nav-tab-wrapper .nav-tab:focus-visible {
+	outline: none;
+	box-shadow: none;
+}
+
+.nav-tab-wrapper .nav-tab:hover,
+.nav-tab-wrapper .nav-tab:focus-visible {
+	color: var(--lfa-text, #1d2327);
+	background: transparent;
+	border-bottom-color: var(--lfa-border-strong, #d6cfbf);
+}
+
+.nav-tab-wrapper .nav-tab-active,
+.nav-tab-wrapper .nav-tab-active:hover,
+.nav-tab-wrapper .nav-tab-active:focus-visible {
+	/* Tonalità scura dell'accento per il testo: #2f6fed sullo sfondo della pagina è 3,99:1. */
+	color: var(--lfa-accent-hover, #1d55c9);
+	border-bottom-color: var(--lfa-accent, #2f6fed);
+	background: transparent;
+}
+
+/*
+ * Sfondo/bordo del pannello dichiarati esplicitamente (non affidati solo
+ * alla classe nativa `.card` di WordPress): `forced-color-adjust: none`
+ * dice al browser di rispettare questi colori anche con "Contrasto
+ * elevato"/"Forced colors" attivo in Windows, che altrimenti sostituisce
+ * lo sfondo con quello di sistema e disegna un bordo nero automatico
+ * attorno a qualunque elemento che in origine aveva uno sfondo CSS — non
+ * legato a quale classe lo definisce, quindi va fissato qui esplicitamente.
+ */
+.logicoo-form-settings-panels {
+	background: var(--lfa-surface, #fff);
+	border: 1px solid var(--lfa-border, #e7e2d6);
+	border-top: none;
+	border-radius: 0 0 var(--lfa-radius-card, 10px) var(--lfa-radius-card, 10px);
+	box-shadow: var(--lfa-shadow-card, none);
+	forced-color-adjust: none;
+	-ms-high-contrast-adjust: none;
+}
+
+.logicoo-form-settings-panels .logicoo-form-tab-panel h2 {
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--lfa-text, #1d2327);
+	margin-top: var(--lfa-space-2, 8px);
+}
+
+.logicoo-form-settings-panels .logicoo-form-tab-panel .description {
+	color: var(--lfa-text-muted, #6b6a63);
+}
+
+.logicoo-form-settings-panels .logicoo-form-tab-panel + .logicoo-form-tab-panel {
+	margin-top: 20px;
+	padding-top: 20px;
+	border-top: 1px solid var(--lfa-border, #dcdcde);
+}
+
+.logicoo-form-settings-panels .logicoo-form-tab-panel[hidden] {
+	display: none;
+}
+
+.logicoo-form-settings-panels.logicoo-form-tabs-active .logicoo-form-tab-panel {
+	margin-top: 0;
+	padding-top: 0;
+	border-top: none;
+}
+
+/*
+ * Tabella dei campi: sostituisce le righe native `.form-table` con una
+ * griglia etichetta-sopra/campo-sotto (nessun markup nuovo:
+ * `<table class="form-table">` resta, cambia solo il rendering visivo).
+ */
+.logicoo-form-settings-panels .form-table {
+	border-collapse: collapse;
+}
+
+.logicoo-form-settings-panels .form-table th,
+.logicoo-form-settings-panels .form-table td {
+	padding: var(--lfa-space-3, 12px) 0;
+	border-bottom: 1px solid var(--lfa-surface-muted, #f2efe8);
+}
+
+.logicoo-form-settings-panels .form-table tr:last-child th,
+.logicoo-form-settings-panels .form-table tr:last-child td {
+	border-bottom: none;
+}
+
+.logicoo-form-settings-panels .form-table th {
+	font-weight: 500;
+	color: var(--lfa-text, #1d2327);
+}
+
+.logicoo-form-settings-panels .form-table label {
+	color: var(--lfa-text, #1d2327);
+}
+
+/*
+ * Sotto-categorie della scheda "Stile globale dei form"
+ * (`SettingsSchema::style_subgroups()`) — un `<h3>` per sotto-categoria seguito dalla propria
+ * `<table class="form-table">` (vedi `SettingsPage::render_style_subgroups()`).
+ * Nessun bordo/margine sopra la primissima sotto-categoria (subito sotto il
+ * pulsante "Ripristina i valori predefiniti", non serve un'ulteriore
+ * separazione lì).
+ */
+.logicoo-form-settings-subgroup-title {
+	margin: 28px 0 4px;
+	padding-top: 20px;
+	border-top: 1px solid var(--lfa-border, #dcdcde);
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--lfa-text-muted, #6b6a63);
+}
+
+.logicoo-form-settings-subgroup-title:first-of-type {
+	margin-top: 8px;
+	padding-top: 0;
+	border-top: none;
+}
+
+/*
+ * Nella scheda Privacy le due etichette lunghe ("Non registrare
+ * l'indirizzo IP del mittente", "Conserva i dati del plugin alla
+ * disinstallazione") andrebbero a capo per la larghezza fissa nativa di
+ * `.form-table th` (200px, WordPress core): tolto il vincolo solo per
+ * questa scheda, più uno spazio prima della casella di controllo.
+ */
+#logicoo-form-tab-privacy.logicoo-form-tab-panel .form-table th {
+	width: auto;
+	white-space: nowrap;
+	padding-right: var(--lfa-space-4, 16px);
+}
+
+/*
+ * In ogni scheda il campo è allineato al bordo destro del pannello
+ * (etichetta a sinistra, campo a destra), non subito dopo l'etichetta.
+ * `text-align` funziona qui perché `<input>`/`<select>` sono elementi di
+ * livello inline: la larghezza dei controlli resta `25em` (vedi sopra),
+ * cambia solo la loro posizione orizzontale dentro la cella.
+ */
+.logicoo-form-settings-panels .form-table td {
+	text-align: right;
+}
+
+/*
+ * Contorno di focus del pannello (tabindex="0", pattern ARIA tabpanel):
+ * ridisegnato con lo stesso blu degli altri controlli nativi di WordPress
+ * invece di lasciare il contorno di default del browser (che in alcuni
+ * browser/sistemi rende come un riquadro nero netto, facilmente scambiato
+ * per un difetto grafico). Mai rimosso del tutto: chi naviga da tastiera
+ * deve continuare a vedere dove si trova.
+ */
+.logicoo-form-tab-panel:focus-visible {
+	outline: 2px solid var(--lfa-accent, #2271b1);
+	outline-offset: -1px;
+}
+
+/*
+ * Rete di sicurezza durante l'inizializzazione JS (vedi settings.js): anche
+ * se il browser riuscisse comunque a mettere a fuoco un pannello per via del
+ * frammento nell'URL prima che lo script abbia finito, questa regola vince
+ * su `:focus-visible` sopra (stessa specificità, dichiarata dopo) e non
+ * mostra nulla — rimossa insieme allo stato di inizializzazione.
+ */
+.logicoo-form-settings-panels--initializing .logicoo-form-tab-panel:focus,
+.logicoo-form-settings-panels--initializing .logicoo-form-tab-panel:focus-visible {
+	outline: none;
+}
+
+/*
+ * Larghezza uniforme dei controlli di input di ogni pannello: senza questa
+ * regola ognuno resta alla propria larghezza nativa di WordPress
+ * (`.regular-text`, `.small-text`, il `<select>` senza classe dedicata),
+ * visibilmente disallineati quando impilati nella stessa colonna di tabella.
+ * `box-sizing: border-box` cosi la larghezza dichiarata include già
+ * padding/bordo, coerente su tutti i tipi di controllo.
+ */
+.logicoo-form-settings-panels .logicoo-form-tab-panel input[type="text"]:not(.logicoo-form-color-picker),
+.logicoo-form-settings-panels .logicoo-form-tab-panel input[type="password"],
+.logicoo-form-settings-panels .logicoo-form-tab-panel input[type="number"],
+.logicoo-form-settings-panels .logicoo-form-tab-panel select {
+	box-sizing: border-box;
+	width: 25em;
+	max-width: 100%;
+	border-radius: var(--lfa-radius-control, 6px);
+	border-color: var(--lfa-border-strong, #d6cfbf);
+}
+
+.logicoo-form-settings-panels .logicoo-form-tab-panel input[type="text"]:not(.logicoo-form-color-picker):focus,
+.logicoo-form-settings-panels .logicoo-form-tab-panel input[type="password"]:focus,
+.logicoo-form-settings-panels .logicoo-form-tab-panel input[type="number"]:focus,
+.logicoo-form-settings-panels .logicoo-form-tab-panel select:focus {
+	border-color: var(--lfa-accent, #2f6fed);
+	box-shadow: 0 0 0 1px var(--lfa-accent, #2f6fed);
+}
+
+/* Swatch del color picker (Iris/wp-color-picker), coerente con i tokens. */
+.logicoo-form-settings-panels .wp-picker-container .wp-color-result {
+	width: 32px;
+	height: 30px;
+	border-radius: var(--lfa-radius-control, 6px);
+	border: 1px solid var(--lfa-border-strong, #d6cfbf);
+	box-shadow: none;
+	margin: 0;
+}
+
+/*
+ * La scritta "Seleziona un colore" (`.wp-color-result-text`) è nascosta alla
+ * vista in ogni stato, come in `form-settings.css`: lo swatch resta un
+ * quadrato di solo colore.
+ * `!important` perché WordPress core alterna gli stati con classi/stili
+ * propri sullo stesso elemento (`.wp-picker-open`, ecc.): senza, uno di
+ * quegli stati potrebbe rendere di nuovo visibile il testo.
+ */
+.logicoo-form-settings-panels .wp-picker-container .wp-color-result-text {
+	/* Nascosta alla vista, non ai lettori di schermo: è il nome del pulsante (WCAG 4.1.2). */
+	position: absolute !important;
+	width: 1px !important;
+	height: 1px !important;
+	margin: -1px !important;
+	padding: 0 !important;
+	overflow: hidden !important;
+	clip: rect(0, 0, 0, 0) !important;
+	clip-path: inset(50%) !important;
+	white-space: nowrap !important;
+	border: 0 !important;
+}
+
+/*
+ * Scheda "Stato e Supporto":
+ * area di testo monospace a piena larghezza per il System Report, coerente
+ * con lo stile "readonly" già usato altrove nel plugin (nessun nuovo
+ * pattern visivo).
+ */
+.logicoo-form-system-report {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 700px;
+	font-family: Consolas, Monaco, monospace;
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--lfa-text, #1d2327);
+	background: var(--lfa-surface-muted, #f6f5f0);
+	border: 1px solid var(--lfa-border, #e7e2d6);
+	border-radius: var(--lfa-radius-control, 6px);
+	resize: vertical;
+}

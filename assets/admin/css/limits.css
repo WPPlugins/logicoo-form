@@ -1,0 +1,108 @@
+/*
+ * Meta box "Limiti di invio" — repeater di regole.
+ * Stessi token visivi di notifications.css/builder.css (docs/ARCHITECTURE.md
+ * §2, nota sulla granularità degli asset admin).
+ */
+
+.logicoo-form-limits {
+	--lf-border: var(--lfa-border, #dcdcde);
+	--lf-border-strong: var(--lfa-border-strong, #8c8f94);
+	--lf-bg: var(--lfa-surface, #fff);
+	--lf-bg-muted: var(--lfa-surface-muted, #f6f7f7);
+	--lf-accent: var(--lfa-accent, #2271b1);
+	--lf-danger: var(--lfa-danger, #b32d2e);
+	--lf-radius: var(--lfa-radius-control, 4px);
+	--lf-radius-card: var(--lfa-radius-card, 10px);
+	--lf-gap: var(--lfa-space-3, 12px);
+	font-family: var(--lfa-font, inherit);
+	margin-top: 8px;
+}
+
+.logicoo-form-limits-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--lf-gap);
+	margin-bottom: var(--lf-gap);
+}
+
+.logicoo-form-limit-card {
+	background: var(--lf-bg);
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius-card);
+	box-shadow: var(--lfa-shadow-card, none);
+	padding: 14px 16px;
+}
+
+.logicoo-form-limit-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 10px;
+}
+
+.logicoo-form-limit-header h3 {
+	margin: 0;
+	font-size: 14px;
+	color: var(--lfa-text, #1d2327);
+}
+
+.logicoo-form-limit-checkbox {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 10px;
+}
+
+.logicoo-form-limit-field {
+	display: block;
+	margin-bottom: 10px;
+}
+
+.logicoo-form-limit-field > span {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+
+.logicoo-form-limit-field input[type="text"],
+.logicoo-form-limit-field input[type="number"],
+.logicoo-form-limit-field select,
+.logicoo-form-limit-field textarea {
+	width: 100%;
+	max-width: 480px;
+	box-sizing: border-box;
+	border-radius: var(--lf-radius);
+	border-color: var(--lf-border-strong);
+}
+
+.logicoo-form-limit-field input[type="text"]:focus,
+.logicoo-form-limit-field input[type="number"]:focus,
+.logicoo-form-limit-field select:focus,
+.logicoo-form-limit-field textarea:focus {
+	border-color: var(--lf-accent);
+	box-shadow: 0 0 0 1px var(--lf-accent);
+}
+
+/* Testo d'aiuto: colore del testo secondario, non dei bordi (#d6cfbf su bianco è 1,55:1). */
+.logicoo-form-limit-field small {
+	display: block;
+	color: var(--lfa-text-muted, #646970);
+	margin-top: 2px;
+}
+
+/* Rosso del core (#d63638) sotto 4,5:1 sullo sfondo dell'intestazione: la tonalità scura del core. */
+.logicoo-form-limit-header .button-link-delete {
+	color: #b32d2e;
+}
+
+.logicoo-form-limit-hint {
+	background: var(--lf-bg-muted);
+	border-radius: var(--lf-radius);
+	color: var(--lfa-text, #1e1e1e);
+	font-style: italic;
+	margin: 0 0 10px;
+	padding: 8px 10px;
+}
+
+.logicoo-form-limits-noscript {
+	color: var(--lf-danger);
+}

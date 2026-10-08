@@ -1,0 +1,152 @@
+/*
+ * Meta box "Notifiche Email" — repeater di notifiche.
+ * Stessi token visivi di builder.css: le variabili `--lf-*` puntano ai
+ * token condivisi `--lfa-*` di `logicoo-form-admin.css` (caricato come
+ * dipendenza).
+ */
+
+.logicoo-form-notifications {
+	--lf-border: var(--lfa-border, #dcdcde);
+	--lf-border-strong: var(--lfa-border-strong, #8c8f94);
+	--lf-bg: var(--lfa-surface, #fff);
+	--lf-bg-muted: var(--lfa-surface-muted, #f6f7f7);
+	--lf-accent: var(--lfa-accent, #2271b1);
+	--lf-danger: var(--lfa-danger, #b32d2e);
+	--lf-radius: var(--lfa-radius-control, 4px);
+	--lf-radius-card: var(--lfa-radius-card, 10px);
+	--lf-gap: var(--lfa-space-3, 12px);
+	font-family: var(--lfa-font, inherit);
+	margin-top: 8px;
+}
+
+.logicoo-form-notifications-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--lf-gap);
+	margin-bottom: var(--lf-gap);
+}
+
+.logicoo-form-notification-card {
+	background: var(--lf-bg);
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius-card);
+	box-shadow: var(--lfa-shadow-card, none);
+	padding: 14px 16px;
+}
+
+.logicoo-form-notification-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 10px;
+}
+
+.logicoo-form-notification-header h3 {
+	margin: 0;
+	font-size: 14px;
+	color: var(--lfa-text, #1d2327);
+}
+
+.logicoo-form-notification-field {
+	display: block;
+	margin-bottom: 10px;
+}
+
+.logicoo-form-notification-field > span {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+
+.logicoo-form-notification-field input[type="text"],
+.logicoo-form-notification-field select,
+.logicoo-form-notification-field textarea {
+	width: 100%;
+	max-width: 480px;
+	box-sizing: border-box;
+	border-radius: var(--lf-radius);
+	border-color: var(--lf-border-strong);
+}
+
+.logicoo-form-notification-field input[type="text"]:focus,
+.logicoo-form-notification-field select:focus,
+.logicoo-form-notification-field textarea:focus {
+	border-color: var(--lf-accent);
+	box-shadow: 0 0 0 1px var(--lf-accent);
+}
+
+/* Testo d'aiuto: colore del testo secondario, non dei bordi (#d6cfbf su bianco è 1,55:1). */
+.logicoo-form-notification-field small {
+	display: block;
+	color: var(--lfa-text-muted, #646970);
+	margin-top: 2px;
+}
+
+/* Rosso del core (#d63638) sotto 4,5:1 sullo sfondo dell'intestazione: la tonalità scura del core. */
+.logicoo-form-notification-header .button-link-delete {
+	color: #b32d2e;
+}
+
+.logicoo-form-notification-conditions {
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	background: var(--lf-bg-muted);
+	padding: 10px 12px;
+	margin: 0;
+}
+
+/* Etichetta del gruppo di condizioni nello stile "eyebrow" delle altre sezioni. */
+.logicoo-form-notification-conditions legend {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: #1e1e1e;
+	padding: 0 4px;
+}
+
+.logicoo-form-notification-radio {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-right: 14px;
+	font-weight: normal;
+}
+
+/* PD-007: allegato PDF opt-in per singola notifica. */
+.logicoo-form-notification-checkbox {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+
+.logicoo-form-notification-condition-row {
+	display: grid;
+	grid-template-columns: auto 1fr 1fr 1fr auto;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0;
+}
+
+.logicoo-form-notification-condition-row label {
+	font-weight: normal;
+}
+
+@media (max-width: 782px) {
+	.logicoo-form-notification-condition-row {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* Testo scuro: il suggerimento deve restare leggibile, non sbiadito. */
+.logicoo-form-notification-hint {
+	color: #1e1e1e;
+	font-style: italic;
+	margin: 6px 0;
+}
+
+.logicoo-form-notifications-noscript {
+	color: var(--lf-danger);
+}

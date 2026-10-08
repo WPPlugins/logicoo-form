@@ -1,0 +1,593 @@
+/**
+ * Costruttore di Formulario — editor delle opzioni di Selezione/Casella di
+ * controllo/Pulsante radio, incluso l'editor delle fasce di prezzo a
+ * scaglioni di quantità per opzione (SC-001 – SC-007, docs/ARCHITECTURE.md
+ * §15.6).
+ *
+ * Modulo separato da `fields.js` per la sua dimensione. Stesso pattern
+ * "riepilogo con editor a comparsa" di LF-007/`source-fields.js` e LI-XXX,
+ * qui per RIGA OPZIONE invece che per riga dell'intero campo.
+ *
+ * Validazione bloccante delle fasce (§15.2, Livello 1) eseguita solo alla
+ * chiusura dell'editor a comparsa (pulsante "Fatto", o l'apertura
+ * dell'editor di un'altra opzione — trattata come una chiusura implicita),
+ * mai ad ogni tasto premuto: un editor con fasce ancora incoerenti resta
+ * semplicemente aperto con un messaggio d'errore, non blocca nient'altro nel
+ * pannello. Disattivare la modalità a scaglioni (checkbox) resta sempre
+ * possibile indipendentemente dalla validità corrente — si sta scartando la
+ * configurazione, non salvandola, nessuna coerenza da richiedere.
+ */
+window.LogicooFormBuilder = window.LogicooFormBuilder || {};
+
+( function ( LFB ) {
+	'use strict';
+
+	var esc = LFB.escapeHtml;
+	var escAttr = LFB.escapeAttr;
+
+	// LF-002: stesso pattern accettato server-side da
+	// `Sanitization\NumericValueSanitizer::sanitize_optional()` — vuoto
+	// sempre valido, riusato qui anche per il prezzo di fascia (SC-001).
+	var NUMERIC_VALUE_PATTERN = /^[+-]?(\d+(\.\d+)?|\.\d+)$/;
+
+	function isValidNumericValue( raw ) {
+		return '' === raw || NUMERIC_VALUE_PATTERN.test( raw );
+	}
+
+	var TIER_CALC_MODES = [
+		[ 'unit', 'tierCalcModeUnit' ],
+		[ 'progressive', 'tierCalcModeProgressive' ],
+		[ 'package', 'tierCalcModePackage' ]
+	];
+
+	var TIER_OVERFLOW_MODES = [
+		[ 'block', 'tierOverflowBlock' ],
+		[ 'extend', 'tierOverflowExtend' ]
+	];
+
+	/*
+	 * Persiste tra i re-render completi del pannello (ogni modifica di stato
+	 * ricostruisce l'intero `innerHTML`, `fields.js`) — stessa tecnica di
+	 * `editState` in `source-fields.js`: una variabile di modulo, azzerata
+	 * solo al cambio di campo selezionato, mai per un semplice re-render
+	 * dello stesso campo.
+	 */
+	var editState = { fieldId: null, index: null, error: null };
+
+	/**
+	 * Normalizza una riga `options[]` (forma semplice stringa, o `{label, value}`
+	 * LF-001, o con le 4 chiavi a scaglioni SC-001) in un oggetto per
+	 * l'editor — mai riscritta in forma semplice. Le chiavi a scaglioni
+	 * sono preservate solo se `pricing_mode: 'tiered'` è già presente
+	 * (nessuna chiave spuria aggiunta a un'opzione a prezzo fisso).
+	 *
+	 * @param {Array} options Righe grezze di `options[]`.
+	 * @return {Array<Object>}
+	 */
+	function normalize( options ) {
+		return options.map( function ( opt ) {
+			if ( opt && 'object' === typeof opt ) {
+				var row = { label: opt.label || '', value: ( undefined === opt.value || null === opt.value ) ? null : opt.value };
+
+				if ( 'tiered' === opt.pricing_mode ) {
+					row.pricing_mode = 'tiered';
+					row.tiers = Array.isArray( opt.tiers ) ? opt.tiers : [];
+					row.tier_calc_mode = opt.tier_calc_mode || 'unit';
+					row.tier_overflow = opt.tier_overflow || 'block';
+				}
+
+				return row;
+			}
+
+			return { label: opt, value: null };
+		} );
+	}
+
+	/**
+	 * Validazione bloccante di coerenza tra fasce (§15.2, Livello 1) —
+	 * esportata (`LFB.Options.tiersAreValid`) perché riusata anche da
+	 * `source-fields.js::fieldHasNumericOption()` per decidere se
+	 * un'opzione a scaglioni rende il proprio campo eleggibile come sorgente
+	 * del Totale.
+	 *
+	 * @param {Array} tiers Righe `{min, max, price}` grezze.
+	 * @return {{valid: boolean, reason: (string|null)}} `reason` è uno tra
+	 *         `'empty'`/`'row'`/`'overlap'`/`'gap'`, `null` se `valid` è `true`.
+	 */
+	function tiersAreValid( tiers ) {
+		var list = Array.isArray( tiers ) ? tiers : [];
+
+		if ( 0 === list.length ) {
+			return { valid: false, reason: 'empty' };
+		}
+
+		var parsed = [];
+
+		for ( var i = 0; i < list.length; i++ ) {
+			var min = parseTierBound( list[ i ].min );
+			var max = parseTierBound( list[ i ].max );
+
+			if ( null === min || null === max || min > max ) {
+				return { valid: false, reason: 'row' };
+			}
+
+			parsed.push( { min: min, max: max } );
+		}
+
+		parsed.sort( function ( a, b ) {
+			return a.min - b.min;
+		} );
+
+		for ( var j = 0; j < parsed.length - 1; j++ ) {
+			if ( parsed[ j ].max >= parsed[ j + 1 ].min ) {
+				return { valid: false, reason: 'overlap' };
+			}
+
+			if ( parsed[ j ].max + 1 !== parsed[ j + 1 ].min ) {
+				return { valid: false, reason: 'gap' };
+			}
+		}
+
+		return { valid: true, reason: null };
+	}
+
+	/**
+	 * @param {*} raw Valore grezzo di `min`/`max` di una fascia.
+	 * @return {?number} L'intero corrispondente, o `null` se `raw` non è un intero (SPECIFICATION §18, confini sempre interi).
+	 */
+	function parseTierBound( raw ) {
+		var trimmed = String( ( undefined === raw || null === raw ) ? '' : raw ).trim();
+
+		if ( '' === trimmed || ! /^-?\d+$/.test( trimmed ) ) {
+			return null;
+		}
+
+		return parseInt( trimmed, 10 );
+	}
+
+	function errorMessage( i18n, reason ) {
+		if ( 'empty' === reason ) {
+			return i18n.tiersErrorEmpty;
+		}
+
+		if ( 'overlap' === reason ) {
+			return i18n.tiersErrorOverlap;
+		}
+
+		if ( 'gap' === reason ) {
+			return i18n.tiersErrorGap;
+		}
+
+		return i18n.tiersErrorRow;
+	}
+
+	function tierRowHtml( i18n, tier, tIdx ) {
+		var min = ( undefined === tier.min || null === tier.min ) ? '' : tier.min;
+		var max = ( undefined === tier.max || null === tier.max ) ? '' : tier.max;
+		var price = ( undefined === tier.price || null === tier.price ) ? '' : tier.price;
+
+		return '<div class="logicoo-form-tier-row" data-tier-index="' + tIdx + '">' +
+			'<input type="number" step="1" data-role="tier-min" data-tier-index="' + tIdx + '" value="' + escAttr( min ) + '" placeholder="' + escAttr( i18n.tierMinPlaceholder ) + '" aria-label="' + escAttr( i18n.tierMinPlaceholder ) + '">' +
+			'<input type="number" step="1" data-role="tier-max" data-tier-index="' + tIdx + '" value="' + escAttr( max ) + '" placeholder="' + escAttr( i18n.tierMaxPlaceholder ) + '" aria-label="' + escAttr( i18n.tierMaxPlaceholder ) + '">' +
+			'<input type="text" class="logicoo-form-option-value" inputmode="decimal" data-role="tier-price" data-tier-index="' + tIdx + '" value="' + escAttr( price ) + '" placeholder="' + escAttr( i18n.optionValueLabel ) + '" aria-label="' + escAttr( i18n.optionValueLabel ) + '">' +
+			'<button type="button" class="button-link-delete" data-role="tier-remove" data-tier-index="' + tIdx + '">' +
+				'<span class="logicoo-form-icon" aria-hidden="true"></span>' +
+				'<span class="screen-reader-text">' + esc( i18n.tierRemove ) + '</span>' +
+			'</button>' +
+		'</div>';
+	}
+
+	function tiersEditorHtml( i18n, opt, optIdx, error ) {
+		var tiers = Array.isArray( opt.tiers ) ? opt.tiers : [];
+		var rowsHtml = tiers.map( function ( t, tIdx ) {
+			return tierRowHtml( i18n, t, tIdx );
+		} ).join( '' );
+
+		var calcModeHtml = '<div><label>' + esc( i18n.tierCalcModeLabel ) + '</label><select data-role="tier-calc-mode">' +
+			TIER_CALC_MODES.map( function ( m ) {
+				return '<option value="' + m[ 0 ] + '"' + ( m[ 0 ] === ( opt.tier_calc_mode || 'unit' ) ? ' selected' : '' ) + '>' + esc( i18n[ m[ 1 ] ] ) + '</option>';
+			} ).join( '' ) + '</select></div>';
+
+		var overflowHtml = '<div><label>' + esc( i18n.tierOverflowLabel ) + '</label><select data-role="tier-overflow">' +
+			TIER_OVERFLOW_MODES.map( function ( m ) {
+				return '<option value="' + m[ 0 ] + '"' + ( m[ 0 ] === ( opt.tier_overflow || 'block' ) ? ' selected' : '' ) + '>' + esc( i18n[ m[ 1 ] ] ) + '</option>';
+			} ).join( '' ) + '</select></div>';
+
+		return '<div class="logicoo-form-tiers-editor" data-option-index="' + optIdx + '">' +
+			rowsHtml +
+			'<button type="button" class="button" data-role="tier-add" data-index="' + optIdx + '">' + esc( i18n.addTier ) + '</button>' +
+			'<div class="logicoo-form-tiers-editor-grid">' + calcModeHtml + overflowHtml + '</div>' +
+			( error ? '<p class="logicoo-form-tiers-editor-error">' + esc( errorMessage( i18n, error ) ) + '</p>' : '' ) +
+			'<button type="button" class="button button-primary" data-role="tiers-editor-done" data-index="' + optIdx + '">' + esc( i18n.tiersDone ) + '</button>' +
+		'</div>';
+	}
+
+	function tiersCountText( i18n, count ) {
+		return 1 === count ? i18n.tiersCountOne.replace( '%d', '1' ) : i18n.tiersCountOther.replace( '%d', String( count ) );
+	}
+
+	function optionRowHtml( i18n, opt, idx, isEditingTiers, error ) {
+		var numValue = null === opt.value || undefined === opt.value ? '' : opt.value;
+		var isTiered = 'tiered' === opt.pricing_mode;
+
+		var mainRow = '<div class="logicoo-form-option-row' + ( isTiered ? ' is-tiered' : '' ) + '">' +
+			'<input type="text" data-role="option-value" data-index="' + idx + '" value="' + escAttr( opt.label ) + '" aria-label="' + escAttr( i18n.newOptionLabel.replace( '%d', String( idx + 1 ) ) ) + '">' +
+			'<input type="text" class="logicoo-form-option-value" inputmode="decimal" data-role="option-num-value" data-index="' + idx + '" value="' + escAttr( numValue ) + '" placeholder="' + escAttr( i18n.optionValueLabel ) + '" aria-label="' + escAttr( i18n.optionValueLabel ) + '">' +
+			'<button type="button" class="button-link-delete" data-role="option-remove" data-index="' + idx + '">' +
+				'<span class="logicoo-form-icon" aria-hidden="true"></span>' +
+				'<span class="screen-reader-text">' + esc( i18n.removeOption ) + '</span>' +
+			'</button></div>';
+
+		/*
+		 * SC-005/§15.7: controllo simmetrico al checkbox "sum_all" di
+		 * `fields.js` — disabilitato quando un Totale valore/i del form ha
+		 * già `sum_all` attivo, **ma solo se questa opzione non è già a
+		 * scaglioni**: stessa asimmetria "impedisci di attivare, mai di
+		 * disattivare" per non creare un vicolo cieco reciproco (vedi
+		 * commento gemello in `fields.js::renderRow()`).
+		 */
+		var tieredDisabled = ! isTiered && LFB.State.hasAnySumAllTotal();
+
+		var toggleRow = '<div class="logicoo-form-option-tiered-row">' +
+			'<label class="logicoo-form-property-row-checkbox"><input type="checkbox" data-role="option-tiered-toggle" data-index="' + idx + '"' + ( isTiered ? ' checked' : '' ) + ( tieredDisabled ? ' disabled' : '' ) + '> ' + esc( i18n.tieredPricingLabel ) + '</label>' +
+			( isTiered
+				? '<span class="logicoo-form-option-tiers-summary">' + esc( tiersCountText( i18n, Array.isArray( opt.tiers ) ? opt.tiers.length : 0 ) ) + '</span>' +
+					'<button type="button" class="button-link" data-role="option-tiers-edit" data-index="' + idx + '">' + esc( isEditingTiers ? i18n.tiersHide : i18n.tiersConfigure ) + '</button>'
+				: '' ) +
+		'</div>' +
+		( tieredDisabled ? '<p class="logicoo-form-cross-validation-hint">' + esc( i18n.tieredPricingDisabledHint ) + '</p>' : '' );
+
+		return '<div class="logicoo-form-option-item" data-option-index="' + idx + '">' + mainRow + toggleRow +
+			( isEditingTiers ? tiersEditorHtml( i18n, opt, idx, error ) : '' ) +
+		'</div>';
+	}
+
+	/**
+	 * Tenta di chiudere l'editor delle fasce eventualmente aperto,
+	 * validandolo (§15.2, Livello 1). Chiamata sia dal pulsante "Fatto" sia
+	 * prima di aprire l'editor di un'altra opzione — stesso trattamento in
+	 * entrambi i casi, mai una via per chiudere un editor con fasce
+	 * incoerenti senza passare da qui.
+	 *
+	 * @param {Object}   field   Campo corrente.
+	 * @param {string}   key     Chiave della proprietà opzioni (sempre `'options'`).
+	 * @param {Object[]} options Opzioni normalizzate correnti.
+	 * @return {boolean} `true` se non c'era nulla da chiudere o la chiusura è riuscita; `false` se bloccata da fasce incoerenti (editState aggiornato con l'errore).
+	 */
+	function attemptCloseEditor( field, key, options ) {
+		if ( null === editState.index ) {
+			return true;
+		}
+
+		var opt = options[ editState.index ];
+		var result = tiersAreValid( opt && Array.isArray( opt.tiers ) ? opt.tiers : [] );
+
+		if ( ! result.valid ) {
+			editState.error = result.reason;
+			return false;
+		}
+
+		editState.index = null;
+		editState.error = null;
+		return true;
+	}
+
+	function render( container, field, key ) {
+		var i18n = LFB.cfg.i18n;
+
+		if ( editState.fieldId !== field.id ) {
+			editState.fieldId = field.id;
+			editState.index = null;
+			editState.error = null;
+		}
+
+		var options = normalize( Array.isArray( field[ key ] ) ? field[ key ] : [] );
+
+		var rowsHtml = options.map( function ( opt, idx ) {
+			return optionRowHtml( i18n, opt, idx, idx === editState.index, idx === editState.index ? editState.error : null );
+		} ).join( '' );
+
+		container.innerHTML = rowsHtml + '<button type="button" class="button" data-role="option-add">' + esc( i18n.addOption ) + '</button>';
+
+		function writeOptions( next ) {
+			LFB.State.updateFieldProperty( field.id, key, next );
+		}
+
+		function cloneOptions() {
+			return options.map( function ( opt ) {
+				return Object.assign( {}, opt );
+			} );
+		}
+
+		container.onclick = function ( event ) {
+			var trigger = event.target.closest( '[data-role]' );
+			var role = trigger ? trigger.getAttribute( 'data-role' ) : null;
+
+			if ( ! role ) {
+				return;
+			}
+
+			if ( 'option-add' === role ) {
+				if ( ! attemptCloseEditor( field, key, options ) ) {
+					render( container, field, key );
+					return;
+				}
+
+				var withNew = cloneOptions();
+				withNew.push( { label: i18n.newOptionLabel.replace( '%d', String( withNew.length + 1 ) ), value: null } );
+				writeOptions( withNew );
+				return;
+			}
+
+			if ( 'option-remove' === role ) {
+				var removeIdx = parseInt( trigger.getAttribute( 'data-index' ), 10 );
+				var withoutRemoved = cloneOptions();
+				withoutRemoved.splice( removeIdx, 1 );
+
+				if ( editState.index === removeIdx ) {
+					editState.index = null;
+					editState.error = null;
+				}
+
+				writeOptions( withoutRemoved );
+				return;
+			}
+
+			if ( 'option-tiers-edit' === role ) {
+				var editIdx = parseInt( trigger.getAttribute( 'data-index' ), 10 );
+
+				if ( editState.index === editIdx ) {
+					attemptCloseEditor( field, key, options );
+					render( container, field, key );
+					return;
+				}
+
+				if ( ! attemptCloseEditor( field, key, options ) ) {
+					render( container, field, key );
+					return;
+				}
+
+				editState.index = editIdx;
+				editState.error = null;
+				render( container, field, key );
+				return;
+			}
+
+			if ( 'tiers-editor-done' === role ) {
+				if ( ! attemptCloseEditor( field, key, options ) ) {
+					render( container, field, key );
+					return;
+				}
+
+				render( container, field, key );
+				return;
+			}
+
+			if ( 'tier-add' === role ) {
+				var addOptIdx = parseInt( trigger.getAttribute( 'data-index' ), 10 );
+				var withNewTier = cloneOptions();
+				var tiers = Array.isArray( withNewTier[ addOptIdx ].tiers ) ? withNewTier[ addOptIdx ].tiers.slice() : [];
+				tiers.push( { min: '', max: '', price: null } );
+				withNewTier[ addOptIdx ] = Object.assign( {}, withNewTier[ addOptIdx ], { tiers: tiers } );
+				writeOptions( withNewTier );
+				return;
+			}
+
+			if ( 'tier-remove' === role ) {
+				var tierOptIdx = editState.index;
+				var tierIdx = parseInt( trigger.getAttribute( 'data-tier-index' ), 10 );
+				var withoutTier = cloneOptions();
+				var remainingTiers = ( Array.isArray( withoutTier[ tierOptIdx ].tiers ) ? withoutTier[ tierOptIdx ].tiers.slice() : [] );
+				remainingTiers.splice( tierIdx, 1 );
+				withoutTier[ tierOptIdx ] = Object.assign( {}, withoutTier[ tierOptIdx ], { tiers: remainingTiers } );
+				editState.error = null;
+				writeOptions( withoutTier );
+			}
+		};
+
+		container.onchange = function ( event ) {
+			var target = event.target;
+			var role = target.getAttribute( 'data-role' );
+
+			if ( 'option-value' === role ) {
+				var labelIdx = parseInt( target.getAttribute( 'data-index' ), 10 );
+				var withLabel = cloneOptions();
+				withLabel[ labelIdx ] = Object.assign( {}, withLabel[ labelIdx ], { label: target.value } );
+				writeOptions( withLabel );
+				return;
+			}
+
+			/*
+			 * LF-002: rifiutato e segnalato (bordo rosso + tooltip nativo del
+			 * browser via `setCustomValidity()`), mai troncato/azzerato in
+			 * silenzio — stesso pattern per il prezzo di fascia (SC-001).
+			 */
+			if ( 'option-num-value' === role || 'tier-price' === role ) {
+				var raw = target.value.trim();
+
+				if ( ! isValidNumericValue( raw ) ) {
+					target.classList.add( 'logicoo-form-input-error' );
+					target.setCustomValidity( i18n.optionValueInvalid );
+					target.reportValidity();
+					return;
+				}
+
+				target.classList.remove( 'logicoo-form-input-error' );
+				target.setCustomValidity( '' );
+
+				if ( 'option-num-value' === role ) {
+					var numIdx = parseInt( target.getAttribute( 'data-index' ), 10 );
+					var withNum = cloneOptions();
+					withNum[ numIdx ] = Object.assign( {}, withNum[ numIdx ], { value: '' === raw ? null : raw } );
+					writeOptions( withNum );
+					return;
+				}
+
+				var priceOptIdx = editState.index;
+				var priceTierIdx = parseInt( target.getAttribute( 'data-tier-index' ), 10 );
+				var withPrice = cloneOptions();
+				var priceTiers = ( Array.isArray( withPrice[ priceOptIdx ].tiers ) ? withPrice[ priceOptIdx ].tiers.slice() : [] );
+				priceTiers[ priceTierIdx ] = Object.assign( {}, priceTiers[ priceTierIdx ], { price: '' === raw ? null : raw } );
+				withPrice[ priceOptIdx ] = Object.assign( {}, withPrice[ priceOptIdx ], { tiers: priceTiers } );
+				editState.error = null;
+				writeOptions( withPrice );
+				return;
+			}
+
+			if ( 'tier-min' === role || 'tier-max' === role ) {
+				var boundOptIdx = editState.index;
+				var boundTierIdx = parseInt( target.getAttribute( 'data-tier-index' ), 10 );
+				var withBound = cloneOptions();
+				var boundTiers = ( Array.isArray( withBound[ boundOptIdx ].tiers ) ? withBound[ boundOptIdx ].tiers.slice() : [] );
+				var boundKey = 'tier-min' === role ? 'min' : 'max';
+				boundTiers[ boundTierIdx ] = Object.assign( {}, boundTiers[ boundTierIdx ], boundKey === 'min' ? { min: target.value } : { max: target.value } );
+				withBound[ boundOptIdx ] = Object.assign( {}, withBound[ boundOptIdx ], { tiers: boundTiers } );
+				editState.error = null;
+				writeOptions( withBound );
+				return;
+			}
+
+			if ( 'tier-calc-mode' === role || 'tier-overflow' === role ) {
+				var modeOptIdx = editState.index;
+				var withMode = cloneOptions();
+				var modeKey = 'tier-calc-mode' === role ? 'tier_calc_mode' : 'tier_overflow';
+				var patch = {};
+				patch[ modeKey ] = target.value;
+				withMode[ modeOptIdx ] = Object.assign( {}, withMode[ modeOptIdx ], patch );
+				writeOptions( withMode );
+				return;
+			}
+
+			if ( 'option-tiered-toggle' === role ) {
+				var toggleIdx = parseInt( target.getAttribute( 'data-index' ), 10 );
+				var withToggle = cloneOptions();
+
+				if ( target.checked ) {
+					withToggle[ toggleIdx ] = Object.assign( {}, withToggle[ toggleIdx ], {
+						pricing_mode: 'tiered',
+						tiers: [ { min: '', max: '', price: null } ],
+						tier_calc_mode: 'unit',
+						tier_overflow: 'block'
+					} );
+					editState.index = toggleIdx;
+					editState.error = null;
+				} else {
+					var revertedOpt = Object.assign( {}, withToggle[ toggleIdx ] );
+					delete revertedOpt.pricing_mode;
+					delete revertedOpt.tiers;
+					delete revertedOpt.tier_calc_mode;
+					delete revertedOpt.tier_overflow;
+					withToggle[ toggleIdx ] = revertedOpt;
+
+					if ( editState.index === toggleIdx ) {
+						editState.index = null;
+						editState.error = null;
+					}
+				}
+
+				writeOptions( withToggle );
+			}
+		};
+	}
+
+
+	/**
+	 * QP-002/§24.4: editor delle fasce per il campo Quantità con prezzo
+	 * proprio — stessa grafica e stessi controlli dell'editor per opzione
+	 * (`tierRowHtml()`, modalità di calcolo/overflow), ma sulle proprietà
+	 * `tiers`/`tier_calc_mode`/`tier_overflow` del campo stesso. Sempre
+	 * aperto (nessun "Fatto"); l'incoerenza tra fasce è mostrata in linea,
+	 * mai bloccante (il server degrada a "nessun prezzo", §24.3).
+	 *
+	 * @param {Element} container Contenitore vuoto nel pannello proprietà.
+	 * @param {Object}  field     Campo Quantità corrente.
+	 */
+	function renderFieldTiers( container, field ) {
+		var i18n = LFB.cfg.i18n;
+		var tiers = Array.isArray( field.tiers ) ? field.tiers : [];
+		var validity = tiersAreValid( tiers );
+
+		var rowsHtml = tiers.map( function ( t, tIdx ) {
+			return tierRowHtml( i18n, t, tIdx );
+		} ).join( '' );
+
+		function selectHtml( role, labelKey, modes, current ) {
+			return '<div><label>' + esc( i18n[ labelKey ] ) + '</label><select data-role="' + role + '">' +
+				modes.map( function ( m ) {
+					return '<option value="' + m[ 0 ] + '"' + ( m[ 0 ] === current ? ' selected' : '' ) + '>' + esc( i18n[ m[ 1 ] ] ) + '</option>';
+				} ).join( '' ) + '</select></div>';
+		}
+
+		container.innerHTML = '<div class="logicoo-form-tiers-editor">' + rowsHtml +
+			'<button type="button" class="button" data-role="tier-add">' + esc( i18n.addTier ) + '</button>' +
+			'<div class="logicoo-form-tiers-editor-grid">' +
+				selectHtml( 'tier-calc-mode', 'tierCalcModeLabel', TIER_CALC_MODES, field.tier_calc_mode || 'unit' ) +
+				selectHtml( 'tier-overflow', 'tierOverflowLabel', TIER_OVERFLOW_MODES, field.tier_overflow || 'block' ) +
+			'</div>' +
+			( validity.valid ? '' : '<p class="logicoo-form-tiers-editor-error">' + esc( errorMessage( i18n, validity.reason ) ) + '</p>' ) +
+		'</div>';
+
+		function write( patch ) {
+			var key = Object.keys( patch )[ 0 ];
+
+			LFB.State.updateFieldProperty( field.id, key, patch[ key ] );
+		}
+
+		container.onclick = function ( event ) {
+			var trigger = event.target.closest( '[data-role]' );
+			var role = trigger ? trigger.getAttribute( 'data-role' ) : null;
+
+			if ( 'tier-add' === role ) {
+				write( { tiers: tiers.concat( [ { min: '', max: '', price: null } ] ) } );
+				return;
+			}
+
+			if ( 'tier-remove' === role ) {
+				var next = tiers.slice();
+				next.splice( parseInt( trigger.getAttribute( 'data-tier-index' ), 10 ), 1 );
+				write( { tiers: next } );
+			}
+		};
+
+		container.onchange = function ( event ) {
+			var target = event.target;
+			var role = target.getAttribute( 'data-role' );
+			var tIdx = parseInt( target.getAttribute( 'data-tier-index' ), 10 );
+			var updated = tiers.slice();
+
+			if ( 'tier-calc-mode' === role ) {
+				write( { tier_calc_mode: target.value } );
+				return;
+			}
+
+			if ( 'tier-overflow' === role ) {
+				write( { tier_overflow: target.value } );
+				return;
+			}
+
+			if ( 'tier-price' === role ) {
+				var raw = target.value.trim();
+
+				if ( ! isValidNumericValue( raw ) ) {
+					target.classList.add( 'logicoo-form-input-error' );
+					target.setCustomValidity( i18n.optionValueInvalid );
+					target.reportValidity();
+					return;
+				}
+
+				updated[ tIdx ] = Object.assign( {}, updated[ tIdx ], { price: '' === raw ? null : raw } );
+				write( { tiers: updated } );
+				return;
+			}
+
+			if ( 'tier-min' === role || 'tier-max' === role ) {
+				var patch = {};
+				patch[ 'tier-min' === role ? 'min' : 'max' ] = target.value;
+				updated[ tIdx ] = Object.assign( {}, updated[ tIdx ], patch );
+				write( { tiers: updated } );
+			}
+		};
+	}
+
+	LFB.Options = { render: render, normalize: normalize, tiersAreValid: tiersAreValid, renderFieldTiers: renderFieldTiers };
+} )( window.LogicooFormBuilder );

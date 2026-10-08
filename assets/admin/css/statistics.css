@@ -1,0 +1,61 @@
+/*
+ * Stile della schermata "Statistiche" (ST-XXX). Nessuna libreria di grafici
+ * JS: le barre proporzionali sono un semplice `<span>` con `width` in linea
+ * calcolato lato server (vedi `Admin\Pages\StatisticsPage::bar_cell()`).
+ */
+
+.logicoo-form-statistics-filter {
+	margin: var(--lfa-space-4) 0;
+}
+
+.logicoo-form-statistics-summary {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--lfa-space-4);
+	margin-bottom: var(--lfa-space-5);
+}
+
+.logicoo-form-statistics-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--lfa-space-1);
+	background: var(--lfa-surface);
+	border: 1px solid var(--lfa-border);
+	border-radius: var(--lfa-radius-card);
+	box-shadow: var(--lfa-shadow-card);
+	padding: var(--lfa-space-4) var(--lfa-space-5);
+	min-width: 180px;
+}
+
+.logicoo-form-statistics-card-label {
+	font-size: 12px;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--lfa-label);
+}
+
+.logicoo-form-statistics-card-value {
+	font-size: 24px;
+	font-weight: 600;
+	color: var(--lfa-text);
+}
+
+.logicoo-form-statistics-table td {
+	position: relative;
+	vertical-align: middle;
+}
+
+.logicoo-form-statistics-bar-value {
+	position: relative;
+	z-index: 1;
+}
+
+.logicoo-form-statistics-bar {
+	display: block;
+	position: absolute;
+	inset: 4px auto 4px 0;
+	max-width: calc(100% - 2px);
+	background: var(--lfa-accent);
+	opacity: 0.16;
+	border-radius: var(--lfa-radius-control);
+}

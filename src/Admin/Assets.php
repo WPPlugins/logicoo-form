@@ -1,0 +1,1003 @@
+<?php
+/**
+ * Enqueue degli asset admin.
+ *
+ * @package LogicooForm
+ */
+
+namespace LogicooForm\Admin;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+use LogicooForm\Fields\ChoiceOptions;
+use LogicooForm\Fields\FieldTypeRegistry;
+use LogicooForm\Form\FormRepository;
+use LogicooForm\Plugin;
+use LogicooForm\PostType\FormPostType;
+use LogicooForm\Support\AssetVersion;
+use LogicooForm\Support\PhonePrefixes;
+
+/**
+ * Carica CSS/JS admin solo sulle schermate del plugin che ne hanno
+ * davvero bisogno — mai su tutte le pagine di wp-admin (vedi
+ * docs/ARCHITECTURE.md §4.15). Enqueue condizionato: schermata di modifica
+ * di un formulario (builder, notifiche email, limiti, configurazione, CSS
+ * personalizzato) e schermate del plugin (Risposte, Importazione,
+ * Statistiche, Impostazioni).
+ */
+final class Assets {
+
+	/**
+	 * Handle di `assets/admin/js/escape.js` (A-03), pubblico: un addon lo può
+	 * dichiarare come dipendenza per usare `window.LogicooFormEscape`.
+	 */
+	public const ESCAPE_HANDLE = 'logicoo-form-admin-escape';
+
+	/**
+	 * Handle di `assets/admin/js/preserve-focus.js` (P-18): ridisegno dei pannelli Notifiche e Limiti senza perdere il fuoco.
+	 */
+	private const PRESERVE_FOCUS_HANDLE = 'logicoo-form-admin-preserve-focus';
+
+	/**
+	 * Registra gli hook di questa classe.
+	 *
+	 * @return void
+	 */
+	public static function register(): void {
+		add_action( 'admin_enqueue_scripts', array( self::class, 'maybe_enqueue_builder' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'maybe_enqueue_entries' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'maybe_enqueue_settings' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'maybe_enqueue_import' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'maybe_enqueue_statistics' ) );
+	}
+
+	/**
+	 * Carica gli asset del builder solo sulla schermata di modifica di un
+	 * formulario (`post.php`/`post-new.php` con post type `logicoo_form_form`).
+	 *
+	 * @param string $hook_suffix Identificativo della schermata admin corrente.
+	 * @return void
+	 */
+	public static function maybe_enqueue_builder( string $hook_suffix ): void {
+		if ( ! in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) ) {
+			return;
+		}
+
+		$screen = get_current_screen();
+
+		if ( ! $screen instanceof \WP_Screen || FormPostType::POST_TYPE !== $screen->post_type ) {
+			return;
+		}
+
+		self::enqueue_builder_assets();
+		self::enqueue_notifications_assets();
+		self::enqueue_form_settings_assets();
+		self::enqueue_limits_assets();
+	}
+
+	/**
+	 * Enqueue di CSS/JS del builder, nell'ordine di dipendenza corretto —
+	 * nessuna pipeline di build: i file sorgente sono gli stessi serviti
+	 * (docs/ARCHITECTURE.md §4.21).
+	 *
+	 * @return void
+	 */
+	private static function enqueue_builder_assets(): void {
+		$base_url = LOGICOO_FORM_PLUGIN_URL . 'assets/admin/';
+		$base_dir = LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/';
+
+		self::enqueue_admin_tokens();
+		self::register_escape_script();
+
+		wp_enqueue_style( 'logicoo-form-builder', $base_url . 'css/builder.css', array( 'logicoo-form-admin-tokens' ), AssetVersion::for_file( $base_dir . 'css/builder.css' ) );
+
+		wp_enqueue_script( 'logicoo-form-builder-state', $base_url . 'js/builder/state.js', array( self::ESCAPE_HANDLE ), AssetVersion::for_file( $base_dir . 'js/builder/state.js' ), true );
+
+		wp_enqueue_script(
+			'logicoo-form-builder-conditions',
+			$base_url . 'js/builder/conditions.js',
+			array( 'logicoo-form-builder-state' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/conditions.js' ),
+			true
+		);
+
+		/*
+		 * SC-001–SC-007 (docs/ARCHITECTURE.md §15.6): editor delle opzioni
+		 * (incluse le fasce di prezzo a scaglioni), estratto da `fields.js`.
+		 * Caricato prima di `source-fields.js`: `fieldHasNumericOption()`
+		 * (un'opzione a scaglioni è una sorgente valida del Totale) chiama
+		 * `LFB.Options.tiersAreValid()`.
+		 */
+		wp_enqueue_script(
+			'logicoo-form-builder-options',
+			$base_url . 'js/builder/options-editor.js',
+			array( 'logicoo-form-builder-state' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/options-editor.js' ),
+			true
+		);
+
+		wp_enqueue_script(
+			'logicoo-form-builder-source-fields',
+			$base_url . 'js/builder/source-fields.js',
+			array( 'logicoo-form-builder-state', 'logicoo-form-builder-options' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/source-fields.js' ),
+			true
+		);
+
+		wp_enqueue_script(
+			'logicoo-form-builder-fields',
+			$base_url . 'js/builder/fields.js',
+			array( 'logicoo-form-builder-state', 'logicoo-form-builder-conditions', 'logicoo-form-builder-source-fields', 'logicoo-form-builder-options' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/fields.js' ),
+			true
+		);
+
+		wp_enqueue_script(
+			'logicoo-form-builder-move-menu',
+			$base_url . 'js/builder/move-menu.js',
+			array( 'logicoo-form-builder-state' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/move-menu.js' ),
+			true
+		);
+
+		wp_enqueue_script(
+			'logicoo-form-builder-placement-modal',
+			$base_url . 'js/builder/placement-modal.js',
+			array( 'logicoo-form-builder-state' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/placement-modal.js' ),
+			true
+		);
+
+		wp_enqueue_script(
+			'logicoo-form-builder-resize',
+			$base_url . 'js/builder/resize.js',
+			array( 'logicoo-form-builder-state' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/resize.js' ),
+			true
+		);
+
+		wp_enqueue_script(
+			'logicoo-form-builder-render',
+			$base_url . 'js/builder/render.js',
+			array(
+				'logicoo-form-builder-state',
+				'logicoo-form-builder-fields',
+				'logicoo-form-builder-move-menu',
+				'logicoo-form-builder-placement-modal',
+				'logicoo-form-builder-resize',
+			),
+			AssetVersion::for_file( $base_dir . 'js/builder/render.js' ),
+			true
+		);
+
+		wp_localize_script( 'logicoo-form-builder-state', 'LogicooFormBuilderData', self::builder_data() );
+	}
+
+	/**
+	 * Enqueue di CSS/JS della meta box "Notifiche Email" —
+	 * modulo autonomo, nessuna dipendenza dagli script del builder (namespace
+	 * JS separato, `window.LogicooFormNotifications`).
+	 *
+	 * @return void
+	 */
+	private static function enqueue_notifications_assets(): void {
+		$base_url = LOGICOO_FORM_PLUGIN_URL . 'assets/admin/';
+		$base_dir = LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/';
+
+		self::enqueue_admin_tokens();
+		self::register_escape_script();
+
+		wp_enqueue_style( 'logicoo-form-notifications', $base_url . 'css/notifications.css', array( 'logicoo-form-admin-tokens' ), AssetVersion::for_file( $base_dir . 'css/notifications.css' ) );
+		wp_enqueue_script( 'logicoo-form-notifications', $base_url . 'js/notifications.js', array( self::ESCAPE_HANDLE, self::PRESERVE_FOCUS_HANDLE ), AssetVersion::for_file( $base_dir . 'js/notifications.js' ), true );
+
+		wp_localize_script( 'logicoo-form-notifications', 'LogicooFormNotificationsData', self::notifications_data() );
+	}
+
+	/**
+	 * Enqueue di CSS/JS della meta box "Limiti di invio" (LI-XXX) — modulo
+	 * autonomo, nessuna dipendenza dagli script del builder o delle notifiche
+	 * (namespace JS separato, `window.LogicooFormLimits`).
+	 *
+	 * @return void
+	 */
+	private static function enqueue_limits_assets(): void {
+		$base_url = LOGICOO_FORM_PLUGIN_URL . 'assets/admin/';
+		$base_dir = LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/';
+
+		self::enqueue_admin_tokens();
+		self::register_escape_script();
+
+		wp_enqueue_style( 'logicoo-form-limits', $base_url . 'css/limits.css', array( 'logicoo-form-admin-tokens' ), AssetVersion::for_file( $base_dir . 'css/limits.css' ) );
+		wp_enqueue_script( 'logicoo-form-limits', $base_url . 'js/limits.js', array( self::ESCAPE_HANDLE, self::PRESERVE_FOCUS_HANDLE ), AssetVersion::for_file( $base_dir . 'js/limits.js' ), true );
+
+		wp_localize_script( 'logicoo-form-limits', 'LogicooFormLimitsData', self::limits_data() );
+	}
+
+	/**
+	 * Enqueue del CSS della meta box "Configurazione formulario" + il color
+	 * picker nativo di WordPress sui campi colore (vedi
+	 * `enqueue_color_picker()`). Gli altri controlli restano nativi
+	 * (`<select>`, testo, ecc.), stesso approccio già scelto per
+	 * `Admin\Pages\SettingsPage`.
+	 *
+	 * @return void
+	 */
+	private static function enqueue_form_settings_assets(): void {
+		self::enqueue_admin_tokens();
+
+		/*
+		 * PD-003/PD-004: registra gli script/stili
+		 * core del frame `wp.media` (libreria immagini) — unico consumatore
+		 * attuale, il controllo `pdf_logo_id` (`FormSettingsMetaBox::render_media()`).
+		 * Condizionato alla stessa schermata delle altre asset di questo
+		 * metodo, mai globale (docs/ARCHITECTURE.md §4.15).
+		 */
+		wp_enqueue_media();
+
+		wp_enqueue_style(
+			'logicoo-form-form-settings',
+			LOGICOO_FORM_PLUGIN_URL . 'assets/admin/css/form-settings.css',
+			array( 'logicoo-form-admin-tokens' ),
+			AssetVersion::for_file( LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/css/form-settings.css' )
+		);
+
+		/*
+		 * Raggruppamento visivo del gruppo "Pulsanti":
+		 * deve girare prima dell'inizializzazione del color picker (Iris
+		 * avvolge ogni `.logicoo-form-color-picker` in un wrapper proprio
+		 * al `DOMContentLoaded`) — dichiarato come dipendenza di
+		 * `logicoo-form-color-picker` cosi il tag <script> di questo file
+		 * precede quello di `color-picker.js` nel markup, ed entrambi gli
+		 * handler `DOMContentLoaded` eseguono nello stesso ordine di
+		 * registrazione.
+		 */
+		wp_enqueue_script(
+			'logicoo-form-form-settings-groups',
+			LOGICOO_FORM_PLUGIN_URL . 'assets/admin/js/form-settings.js',
+			array(),
+			AssetVersion::for_file( LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/js/form-settings.js' ),
+			true
+		);
+
+		wp_localize_script( 'logicoo-form-form-settings-groups', 'LogicooFormFormSettingsData', self::form_settings_data() );
+
+		self::enqueue_color_picker( array( 'logicoo-form-form-settings-groups' ) );
+	}
+
+	/**
+	 * @return array<string, array<string, string>>
+	 */
+	private static function form_settings_data(): array {
+		return array(
+			'buttonLabels' => array(
+				'next'          => __( 'Next', 'logicoo-form' ),
+				'prev'          => __( 'Back', 'logicoo-form' ),
+				'submit'        => __( 'Submit', 'logicoo-form' ),
+				// Pulsante "Cancella" del campo "Firma digitale".
+				'clear'         => __( 'Clear (signature)', 'logicoo-form' ),
+				// Pulsante "Salva e continua" (SV-XXX) — stesso schema visivo di next/prev/submit/clear.
+				'save_continue' => __( 'Save and continue', 'logicoo-form' ),
+			),
+			// PD-003/PD-004: testi del frame `wp.media` per il controllo `pdf_logo_id`.
+			'media'        => array(
+				'title'  => __( 'Choose the PDF logo', 'logicoo-form' ),
+				'button' => __( 'Use this image', 'logicoo-form' ),
+			),
+		);
+	}
+
+	/**
+	 * Registra `assets/admin/js/escape.js` (A-03): l'unico helper di escape
+	 * delle schermate admin, dipendenza di builder, notifiche e limiti, e
+	 * disponibile agli addon come `window.LogicooFormEscape`
+	 * (docs/ARCHITECTURE.md §26.2). Registrato una volta sola, insieme a
+	 * `preserve-focus.js` (P-18), dipendenza di notifiche e limiti.
+	 *
+	 * @return void
+	 */
+	private static function register_escape_script(): void {
+		if ( ! wp_script_is( self::PRESERVE_FOCUS_HANDLE, 'registered' ) ) {
+			wp_register_script(
+				self::PRESERVE_FOCUS_HANDLE,
+				LOGICOO_FORM_PLUGIN_URL . 'assets/admin/js/preserve-focus.js',
+				array(),
+				AssetVersion::for_file( LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/js/preserve-focus.js' ),
+				true
+			);
+		}
+
+		if ( wp_script_is( self::ESCAPE_HANDLE, 'registered' ) ) {
+			return;
+		}
+
+		wp_register_script(
+			self::ESCAPE_HANDLE,
+			LOGICOO_FORM_PLUGIN_URL . 'assets/admin/js/escape.js',
+			array(),
+			AssetVersion::for_file( LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/js/escape.js' ),
+			true
+		);
+	}
+
+	/**
+	 * Carica il foglio di tokens condiviso dell'interfaccia admin (colori,
+	 * spaziature, tipografia) — dipendenza comune di `settings.css` e
+	 * `form-settings.css`, registrata una sola volta anche se entrambe le
+	 * schermate lo richiedono nella stessa richiesta.
+	 *
+	 * @return void
+	 */
+	private static function enqueue_admin_tokens(): void {
+		wp_enqueue_style(
+			'logicoo-form-admin-tokens',
+			LOGICOO_FORM_PLUGIN_URL . 'assets/admin/css/logicoo-form-admin.css',
+			array(),
+			AssetVersion::for_file( LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/css/logicoo-form-admin.css' )
+		);
+	}
+
+	/**
+	 * Registra il color picker nativo di WordPress (`wp-color-picker`, Iris)
+	 * sui campi colore renderizzati con la classe `logicoo-form-color-picker`
+	 * — condiviso da "Configurazione form" e dalla schermata Impostazioni,
+	 * unico punto invece di duplicare l'enqueue in entrambi i metodi
+	 * chiamanti.
+	 *
+	 * @param array<int, string> $extra_deps Handle JS aggiuntivi da cui far dipendere `color-picker.js` (per farlo girare dopo l'eventuale riorganizzazione visiva dei campi).
+	 * @return void
+	 */
+	private static function enqueue_color_picker( array $extra_deps = array() ): void {
+		wp_enqueue_style( 'wp-color-picker' );
+		wp_enqueue_script(
+			'logicoo-form-color-picker',
+			LOGICOO_FORM_PLUGIN_URL . 'assets/admin/js/color-picker.js',
+			array_merge( array( 'wp-color-picker' ), $extra_deps ),
+			AssetVersion::for_file( LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/js/color-picker.js' ),
+			true
+		);
+	}
+
+	/**
+	 * Carica CSS/JS della schermata "Risposte ricevute" —
+	 * modulo autonomo, namespace JS proprio (`window.LogicooFormEntries`),
+	 * confrontato con `Admin\MenuManager::entries_hook_suffix()` (fonte unica
+	 * di verità per l'identificativo esatto della schermata, evita di
+	 * ricalcolare/indovinare la stessa stringa qui).
+	 *
+	 * @param string $hook_suffix Identificativo della schermata admin corrente.
+	 * @return void
+	 */
+	public static function maybe_enqueue_entries( string $hook_suffix ): void {
+		if ( '' === $hook_suffix || MenuManager::entries_hook_suffix() !== $hook_suffix ) {
+			return;
+		}
+
+		$base_url = LOGICOO_FORM_PLUGIN_URL . 'assets/admin/';
+		$base_dir = LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/';
+
+		self::enqueue_admin_tokens();
+
+		wp_enqueue_style( 'logicoo-form-entries', $base_url . 'css/entries.css', array( 'logicoo-form-admin-tokens' ), AssetVersion::for_file( $base_dir . 'css/entries.css' ) );
+		wp_enqueue_script( 'logicoo-form-entries', $base_url . 'js/entries.js', array(), AssetVersion::for_file( $base_dir . 'js/entries.js' ), true );
+
+		wp_localize_script( 'logicoo-form-entries', 'LogicooFormEntriesData', self::entries_i18n_strings() );
+	}
+
+	/**
+	 * Carica il CSS della schermata "Importazione" — nessun JS dedicato
+	 * (submission classica). Confrontato con
+	 * `Admin\MenuManager::import_hook_suffix()`, stesso principio di
+	 * `maybe_enqueue_entries()`/`maybe_enqueue_settings()`.
+	 *
+	 * @param string $hook_suffix Identificativo della schermata admin corrente.
+	 * @return void
+	 */
+	public static function maybe_enqueue_import( string $hook_suffix ): void {
+		if ( '' === $hook_suffix || MenuManager::import_hook_suffix() !== $hook_suffix ) {
+			return;
+		}
+
+		self::enqueue_admin_tokens();
+
+		wp_enqueue_style(
+			'logicoo-form-import',
+			LOGICOO_FORM_PLUGIN_URL . 'assets/admin/css/import.css',
+			array( 'logicoo-form-admin-tokens' ),
+			AssetVersion::for_file( LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/css/import.css' )
+		);
+	}
+
+	/**
+	 * Carica il CSS della schermata "Statistiche" (ST-XXX) — nessun JS
+	 * dedicato, nessuna libreria di grafici (barre CSS pure, vedi
+	 * `Admin\Pages\StatisticsPage::bar_cell()`). Confrontato con
+	 * `Admin\MenuManager::statistics_hook_suffix()`, stesso principio di
+	 * `maybe_enqueue_import()`.
+	 *
+	 * @param string $hook_suffix Identificativo della schermata admin corrente.
+	 * @return void
+	 */
+	public static function maybe_enqueue_statistics( string $hook_suffix ): void {
+		if ( '' === $hook_suffix || MenuManager::statistics_hook_suffix() !== $hook_suffix ) {
+			return;
+		}
+
+		self::enqueue_admin_tokens();
+
+		wp_enqueue_style(
+			'logicoo-form-statistics',
+			LOGICOO_FORM_PLUGIN_URL . 'assets/admin/css/statistics.css',
+			array( 'logicoo-form-admin-tokens' ),
+			AssetVersion::for_file( LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/css/statistics.css' )
+		);
+	}
+
+	/**
+	 * Carica CSS/JS della schermata "Impostazioni" (schede tematiche): pura
+	 * progressive enhancement — senza JS le sezioni restano tutte visibili
+	 * impilate (nessuna funzionalità persa, solo la navigazione a schede),
+	 * stesso principio già applicato al frontend del formulario (markup di
+	 * base sempre completo, il JS lo trasforma in wizard/schede).
+	 *
+	 * @param string $hook_suffix Identificativo della schermata admin corrente.
+	 * @return void
+	 */
+	public static function maybe_enqueue_settings( string $hook_suffix ): void {
+		if ( '' === $hook_suffix || MenuManager::settings_hook_suffix() !== $hook_suffix ) {
+			return;
+		}
+
+		$base_url = LOGICOO_FORM_PLUGIN_URL . 'assets/admin/';
+		$base_dir = LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/';
+
+		self::enqueue_admin_tokens();
+
+		wp_enqueue_style( 'logicoo-form-settings', $base_url . 'css/settings.css', array( 'logicoo-form-admin-tokens' ), AssetVersion::for_file( $base_dir . 'css/settings.css' ) );
+		wp_enqueue_script( 'logicoo-form-settings', $base_url . 'js/settings.js', array(), AssetVersion::for_file( $base_dir . 'js/settings.js' ), true );
+		wp_localize_script( 'logicoo-form-settings', 'LogicooFormSettingsData', self::settings_i18n_strings() );
+
+		self::enqueue_color_picker();
+	}
+
+	/**
+	 * @return array<string, string>
+	 */
+	private static function settings_i18n_strings(): array {
+		return array(
+			'resetStyleConfirm' => __( 'Reset all "Global form style" settings to their default values? This action cannot be undone.', 'logicoo-form' ),
+			'copyReportSuccess' => __( '✓ Copied!', 'logicoo-form' ),
+			'orphansDelete'     => __( 'Delete the orphaned files from the private folder? This action cannot be undone.', 'logicoo-form' ),
+		);
+	}
+
+	/**
+	 * @return array<string, string>
+	 */
+	private static function entries_i18n_strings(): array {
+		return array(
+			'deleteConfirm'     => __( 'Delete this entry? This action cannot be undone.', 'logicoo-form' ),
+			'bulkDeleteConfirm' => __( 'Delete the selected entries? This action cannot be undone.', 'logicoo-form' ),
+			'modalTitlePrefix'  => __( 'Entry', 'logicoo-form' ),
+			'reference'         => __( 'Reference (REF)', 'logicoo-form' ),
+			'form'              => __( 'Form', 'logicoo-form' ),
+			'date'              => __( 'Date', 'logicoo-form' ),
+			'ip'                => __( 'IP address', 'logicoo-form' ),
+			'noFields'          => __( 'No entries saved for this form yet.', 'logicoo-form' ),
+			'delete'            => __( 'Delete entry', 'logicoo-form' ),
+			'closeModal'        => __( 'Close', 'logicoo-form' ),
+			'otherFields'       => __( 'Other fields', 'logicoo-form' ),
+			// PD-006: link di download nel footer della modale di dettaglio.
+			'downloadPdf'       => __( 'Download PDF', 'logicoo-form' ),
+		);
+	}
+
+	/**
+	 * Dati passati al JS delle notifiche: elenco dei campi del formulario
+	 * corrente (per i menu destinatario/Reply-To/condizioni) e stringhe
+	 * i18n.
+	 *
+	 * **Elenco campi letto dalla struttura così com'è salvata** (`Form\FormRepository`),
+	 * non dallo stato in-memoria non ancora salvato del builder nella stessa
+	 * schermata — vedi il docblock di `Admin\MetaBoxes\EmailNotificationsMetaBox`.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function notifications_data(): array {
+		$post = get_post();
+
+		return array(
+			'fields' => $post instanceof \WP_Post ? self::flatten_fields_for_notifications( $post->ID ) : array(),
+			'i18n'   => self::notifications_i18n_strings(),
+		);
+	}
+
+	/**
+	 * Elenco `{id, label, type}` dei campi disponibili per un formulario —
+	 * i sotto-campi `text2col` sono inclusi con il proprio id/etichetta
+	 * indipendente (coerente con `Email\PlaceholderReplacer::build_context()`,
+	 * che li rende raggiungibili tramite il proprio placeholder `{sub_id}`),
+	 * mai il campo padre `text2col` stesso (non ha un valore proprio
+	 * utilizzabile come destinatario/segnaposto). Campi puramente visivi
+	 * (`section`/`html`) ed esclusi (`exclude_from_data`) non compaiono.
+	 *
+	 * @param int $post_id ID del formulario.
+	 * @return array<int, array<string, string>>
+	 */
+	private static function flatten_fields_for_notifications( int $post_id ): array {
+		/** @var FormRepository $repository */
+		$repository = Plugin::instance()->container()->get( 'form.repository' );
+		$fields     = array();
+
+		foreach ( $repository->get_active_pages( $post_id ) as $page ) {
+			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
+				if ( ! is_array( $field ) ) {
+					continue;
+				}
+
+				$type = (string) ( $field['type'] ?? '' );
+
+				if ( in_array( $type, array( 'section', 'html' ), true ) || ! empty( $field['exclude_from_data'] ) ) {
+					continue;
+				}
+
+				if ( 'text2col' === $type ) {
+					foreach ( (array) ( $field['sub'] ?? array() ) as $sub ) {
+						$sub_id = (string) ( $sub['id'] ?? '' );
+
+						if ( '' === $sub_id || ! empty( $sub['exclude_from_data'] ) ) {
+							continue;
+						}
+
+						$fields[] = array(
+							'id'    => $sub_id,
+							'label' => (string) ( $sub['label'] ?? '' ),
+							'type'  => 'text',
+						);
+					}
+
+					continue;
+				}
+
+				$fields[] = array(
+					'id'    => (string) ( $field['id'] ?? '' ),
+					'label' => (string) ( $field['label'] ?? '' ),
+					'type'  => $type,
+				);
+			}
+		}
+
+		return $fields;
+	}
+
+	/**
+	 * @return array<string, string>
+	 */
+	private static function notifications_i18n_strings(): array {
+		return array(
+			'addNotification'           => __( '+ Add notification', 'logicoo-form' ),
+			'deleteNotification'        => __( 'Delete notification', 'logicoo-form' ),
+			'deleteConfirm'             => __( 'Delete this notification?', 'logicoo-form' ),
+			'notificationTitle'         => __( 'Notification', 'logicoo-form' ),
+			'to'                        => __( 'Recipient', 'logicoo-form' ),
+			'toHint'                    => __( 'One or more email addresses separated by a comma, or {field_id} to use a form field\'s value', 'logicoo-form' ),
+			'replyTo'                   => __( 'Reply-To', 'logicoo-form' ),
+			'replyToNone'               => __( '— none —', 'logicoo-form' ),
+			'subject'                   => __( 'Subject', 'logicoo-form' ),
+			'subjectHint'               => __( 'Supports {ref} and {field_id}', 'logicoo-form' ),
+			'body'                      => __( 'Message body', 'logicoo-form' ),
+			'bodyHint'                  => __( 'Supports {all_fields}, {summary}, {ref} and {field_id}', 'logicoo-form' ),
+			// PD-007: allegato PDF opt-in per singola notifica.
+			'attachPdf'                 => __( 'Attach the generated PDF to this notification', 'logicoo-form' ),
+			'attachPdfHint'             => __( 'Only effective if PDF Generation is enabled for this form (Form Settings → PDF Generation) and generation succeeds — otherwise the notification is still sent, without an attachment.', 'logicoo-form' ),
+			'attachFiles'               => __( 'Files uploaded by the visitor', 'logicoo-form' ),
+			'attachFilesAuto'           => __( 'Attach only if the recipient is a fixed address', 'logicoo-form' ),
+			'attachFilesYes'            => __( 'Always attach', 'logicoo-form' ),
+			'attachFilesNo'             => __( 'Never attach', 'logicoo-form' ),
+			'attachFilesHint'           => __( 'When the recipient is taken from a form field, whoever fills in the form chooses where the files are sent: choose "Always attach" only if that is intended.', 'logicoo-form' ),
+			'conditionsTitle'           => __( 'Only send if…', 'logicoo-form' ),
+			'conditionsLogicAnd'        => __( 'All conditions (AND)', 'logicoo-form' ),
+			'conditionsLogicOr'         => __( 'At least one condition (OR)', 'logicoo-form' ),
+			'addCondition'              => __( '+ Add condition', 'logicoo-form' ),
+			'removeCondition'           => __( 'Remove condition', 'logicoo-form' ),
+			'conditionTargetLabel'      => __( 'If field', 'logicoo-form' ),
+			'conditionTypeLabel'        => __( 'Comparison', 'logicoo-form' ),
+			'conditionTypeAny'          => __( 'is filled in', 'logicoo-form' ),
+			'conditionTypeSpecific'     => __( 'is = to', 'logicoo-form' ),
+			'conditionTypeNot'          => __( 'is different from', 'logicoo-form' ),
+			'conditionTypeGreater'      => __( 'is > than', 'logicoo-form' ),
+			'conditionTypeGte'          => __( 'is > or = to', 'logicoo-form' ),
+			'conditionTypeLess'         => __( 'is < than', 'logicoo-form' ),
+			'conditionValuePlaceholder' => __( 'value (comma-separate for multiple values)', 'logicoo-form' ),
+			'noConditions'              => __( 'No conditions: the notification is always sent.', 'logicoo-form' ),
+			'noFields'                  => __( 'Add at least one field to the form to use it here.', 'logicoo-form' ),
+		);
+	}
+
+	/**
+	 * Dati passati a `limits.js`: elenco dei campi idonei come sorgente del
+	 * limite cumulativo (LI-006) e stringhe i18n. Stessa limitazione
+	 * pragmatica di `notifications_data()`: letto dalla struttura salvata,
+	 * non dallo stato in-memoria del builder nella stessa schermata.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function limits_data(): array {
+		$post = get_post();
+
+		return array(
+			'fields' => $post instanceof \WP_Post ? self::eligible_fields_for_limits( $post->ID ) : array(),
+			'i18n'   => self::limits_i18n_strings(),
+		);
+	}
+
+	/**
+	 * Elenco `{id, label, type}` dei soli campi idonei come sorgente del
+	 * limite cumulativo (LI-006, docs/ARCHITECTURE.md §14.5): `quantity`,
+	 * `total`, `total_quantity`, o un campo a scelta
+	 * (`radio`/`checkbox`/`select`) con almeno un'opzione a valore numerico
+	 * (LF-001/LF-002) — stesso principio
+	 * "elenco sorgente limitato ai campi idonei" già applicato a LF-007
+	 * (`assets/admin/js/builder/source-fields.js`), qui lato server perché
+	 * questa meta box legge la struttura salvata come `EmailNotificationsMetaBox`,
+	 * non lo stato in-memoria del builder.
+	 *
+	 * @param int $post_id ID del formulario.
+	 * @return array<int, array<string, string>>
+	 */
+	private static function eligible_fields_for_limits( int $post_id ): array {
+		/** @var FormRepository $repository */
+		$repository = Plugin::instance()->container()->get( 'form.repository' );
+		$fields     = array();
+
+		foreach ( $repository->get_active_pages( $post_id ) as $page ) {
+			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
+				if ( ! is_array( $field ) ) {
+					continue;
+				}
+
+				$type = (string) ( $field['type'] ?? '' );
+
+				if ( 'quantity' !== $type && 'total' !== $type && 'total_quantity' !== $type && ! self::has_numeric_choice_value( $field, $type ) ) {
+					continue;
+				}
+
+				$fields[] = array(
+					'id'    => (string) ( $field['id'] ?? '' ),
+					'label' => (string) ( $field['label'] ?? '' ),
+					'type'  => $type,
+				);
+			}
+		}
+
+		return $fields;
+	}
+
+	/**
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @param string               $type  Tipo del campo (già estratto dal chiamante).
+	 * @return bool
+	 */
+	private static function has_numeric_choice_value( array $field, string $type ): bool {
+		if ( ! in_array( $type, array( 'radio', 'checkbox', 'select' ), true ) ) {
+			return false;
+		}
+
+		foreach ( ChoiceOptions::normalize( (array) ( $field['options'] ?? array() ) ) as $option ) {
+			if ( null !== $option['value'] ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * @return array<string, string>
+	 */
+	private static function limits_i18n_strings(): array {
+		return array(
+			'addRule'             => __( '+ Add rule', 'logicoo-form' ),
+			'deleteRule'          => __( 'Delete rule', 'logicoo-form' ),
+			'deleteConfirm'       => __( 'Delete this rule?', 'logicoo-form' ),
+			'ruleTitle'           => __( 'Rule', 'logicoo-form' ),
+			'typeLabel'           => __( 'Limit type', 'logicoo-form' ),
+			'typeIp'              => __( 'Limit per IP address', 'logicoo-form' ),
+			'typeSession'         => __( 'Limit per anonymous session (browser)', 'logicoo-form' ),
+			'typeAccount'         => __( 'Limit per WordPress account', 'logicoo-form' ),
+			'typeTotalCount'      => __( 'Total number of submissions received', 'logicoo-form' ),
+			'typeCumulativeValue' => __( 'Cumulative value reached', 'logicoo-form' ),
+			/* translators: %s: internal key of a limit type this version does not know. */
+			'typeUnknown'         => __( 'Unrecognized rule (%s)', 'logicoo-form' ),
+			'unknownHelp'         => __( 'This version of Logicoo Form does not know this rule type: it is kept but never blocks a submission. Choose another type or delete the rule.', 'logicoo-form' ),
+			'enabledLabel'        => __( 'Rule active', 'logicoo-form' ),
+			'maxTotalLabel'       => __( 'Maximum allowed', 'logicoo-form' ),
+			'sourceFieldLabel'    => __( 'Source field', 'logicoo-form' ),
+			'sourceFieldNone'     => __( '— select a field —', 'logicoo-form' ),
+			'thresholdLabel'      => __( 'Threshold', 'logicoo-form' ),
+			'messageLabel'        => __( 'Custom block message (optional)', 'logicoo-form' ),
+			'messageHint'         => __( 'If empty, a generic message is shown.', 'logicoo-form' ),
+			'noFields'            => __( 'No eligible field (Quantity, Total value(s), Total quantity, or a choice field with a numeric value) found in this form.', 'logicoo-form' ),
+			'ipHelp'              => __( 'Additional to the rate limit that is already always active. IPv6 addresses of the same /64 network count as one address. If the IP address is anonymized in the global settings, this rule can never block.', 'logicoo-form' ),
+			'sessionHelp'         => __( 'Tied to the visitor\'s browser via a cookie: easily bypassed by clearing cookies or browsing in a private window — a light friction, not a security guarantee.', 'logicoo-form' ),
+			'accountHelp'         => __( 'Applies only to logged-in users: an anonymous visitor is never blocked by this rule.', 'logicoo-form' ),
+			'totalCountHelp'      => __( 'If the form has entry saving disabled, this rule can never block.', 'logicoo-form' ),
+			'cumulativeValueHelp' => __( 'Blocks if this submission\'s value, added to what has already been received for the chosen field, would exceed the threshold.', 'logicoo-form' ),
+		);
+	}
+
+	/**
+	 * Dati passati al builder JS: schema dei tipi di campo (letto da
+	 * `FieldTypeRegistry`, unica fonte di verità — nessuna lista di tipi
+	 * duplicata lato JS) e stringhe i18n, già tradotte lato server tramite
+	 * `__()` (REQ-T-02).
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function builder_data(): array {
+		$field_types = array();
+
+		foreach ( FieldTypeRegistry::all() as $key => $field_type ) {
+			$field_types[ $key ] = array(
+				'type'    => $field_type->type(),
+				'label'   => $field_type->label(),
+				'default' => $field_type->default_properties(),
+			);
+		}
+
+		return array(
+			'fieldTypes'    => $field_types,
+			'i18n'          => self::i18n_strings(),
+			'phonePrefixes' => self::phone_prefix_options(),
+		);
+	}
+
+	/**
+	 * Elenco `[prefisso, nome paese]` per il selettore "Prefisso prestabilito"
+	 * del campo "Numero di telefono" nel pannello proprietà del builder —
+	 * stessa fonte di verità di `Support\PhonePrefixes::all()` (già usata dal
+	 * frontend per il menu a tendina reale, `Fields\TelField`), qui privata
+	 * della bandiera (non necessaria per un singolo selettore admin). Nomi
+	 * già tradotti server-side nella lingua dell'utente admin corrente
+	 * (`get_user_locale()`, la stessa usata da `load_plugin_textdomain()` in
+	 * area admin): il builder non ha un proprio elenco da tradurre.
+	 *
+	 * @return array<int, array{0: string, 1: string}>
+	 */
+	private static function phone_prefix_options(): array {
+		return array_map(
+			static function ( array $entry ): array {
+				return array( $entry['dial'], $entry['name'] );
+			},
+			PhonePrefixes::all()
+		);
+	}
+
+	/**
+	 * Stringhe usate dal builder JS.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function i18n_strings(): array {
+		return array(
+			'paletteTitle'                 => __( 'Add field', 'logicoo-form' ),
+			'collapsePalette'              => __( 'Minimize the "Add field" panel', 'logicoo-form' ),
+			'expandPalette'                => __( 'Expand the "Add field" panel', 'logicoo-form' ),
+			'addPage'                      => __( '+ New page', 'logicoo-form' ),
+			'page'                         => __( 'Page', 'logicoo-form' ),
+			'pageTitlePlaceholder'         => __( 'Page title', 'logicoo-form' ),
+			/* translators: %d: page number. Accessible name of the button that shows or hides the fields of a page. */
+			'pageFieldsToggle'             => __( 'Fields of page %d', 'logicoo-form' ),
+			'deletePage'                   => __( 'Delete page', 'logicoo-form' ),
+			'deletePageConfirm'            => __( 'Delete this page and all its fields?', 'logicoo-form' ),
+			'enablePage'                   => __( 'Enable', 'logicoo-form' ),
+			'disablePage'                  => __( 'Disable', 'logicoo-form' ),
+			'pageDisabledBadge'            => __( 'Disabled', 'logicoo-form' ),
+			'collapseAll'                  => __( '− Collapse all', 'logicoo-form' ),
+			'expandAll'                    => __( '+ Expand all', 'logicoo-form' ),
+			'noFields'                     => __( 'No fields on this page', 'logicoo-form' ),
+			'edit'                         => __( 'Edit', 'logicoo-form' ),
+			'delete'                       => __( 'Delete', 'logicoo-form' ),
+			'moveUp'                       => __( 'Move up', 'logicoo-form' ),
+			'moveDown'                     => __( 'Move down', 'logicoo-form' ),
+			'move'                         => __( '↕ Move', 'logicoo-form' ),
+			'moveToPageEnd'                => __( 'Move to end of page', 'logicoo-form' ),
+			'moveBefore'                   => __( 'Move before…', 'logicoo-form' ),
+			'moveAfter'                    => __( 'Move after…', 'logicoo-form' ),
+			'closeMenu'                    => __( 'Close menu', 'logicoo-form' ),
+			'placementTitle'               => __( 'Where do you want to place the field?', 'logicoo-form' ),
+			/* translators: %s: titolo della pagina del form (sostituito lato JS). */
+			'placementPageStart'           => __( 'Start of page "%s"', 'logicoo-form' ),
+			/* translators: %s: titolo della pagina del form (sostituito lato JS). */
+			'placementPageEnd'             => __( 'End of page "%s"', 'logicoo-form' ),
+			/* translators: %s: etichetta del campo dopo cui verrà inserito il nuovo campo (sostituito lato JS). */
+			'placementAfterField'          => __( 'After: %s', 'logicoo-form' ),
+			'cancel'                       => __( 'Cancel', 'logicoo-form' ),
+			'closeModal'                   => __( 'Close', 'logicoo-form' ),
+			'propertiesTitle'              => __( 'Field properties', 'logicoo-form' ),
+			'propertiesEmpty'              => __( 'Select a field to edit its properties', 'logicoo-form' ),
+			'propertiesGroupGeneral'       => __( 'General', 'logicoo-form' ),
+			'propertiesGroupField'         => __( 'Field settings', 'logicoo-form' ),
+			'label'                        => __( 'Label', 'logicoo-form' ),
+			'description'                  => __( 'Description', 'logicoo-form' ),
+			'descriptionPosition'          => __( 'Description position', 'logicoo-form' ),
+			'descAfterLabel'               => __( 'After the label', 'logicoo-form' ),
+			'descAfterField'               => __( 'After the field', 'logicoo-form' ),
+			'required'                     => __( 'Required field', 'logicoo-form' ),
+			'excludeFromData'              => __( 'Exclude from saved entries and email notifications', 'logicoo-form' ),
+			'columnWidth'                  => __( 'Column width', 'logicoo-form' ),
+			'width1_1'                     => __( 'Full width', 'logicoo-form' ),
+			'width1_2'                     => __( 'Half width', 'logicoo-form' ),
+			'width1_3'                     => __( 'One third', 'logicoo-form' ),
+			'shortcodeCopy'                => __( 'Copy field ID', 'logicoo-form' ),
+			'shortcodeCopied'              => __( 'Copied!', 'logicoo-form' ),
+			'options'                      => __( 'Options (one per line)', 'logicoo-form' ),
+			'addOption'                    => __( '+ Add option', 'logicoo-form' ),
+			'removeOption'                 => __( 'Remove option', 'logicoo-form' ),
+			/* translators: %d: numero progressivo della nuova opzione aggiunta (sostituito lato JS). */
+			'newOptionLabel'               => __( 'Option %d', 'logicoo-form' ),
+			'optionValueLabel'             => __( 'Value', 'logicoo-form' ),
+			'optionValueInvalid'           => __( 'The value must be a number (e.g. 5 or -2.5), or empty.', 'logicoo-form' ),
+			// SC-001–SC-007 (docs/ARCHITECTURE.md §15.6): editor delle fasce di prezzo a scaglioni di quantità per opzione.
+			'tieredPricingLabel'           => __( 'Tiered quantity pricing', 'logicoo-form' ),
+			'tiersConfigure'               => __( 'Configure tiers', 'logicoo-form' ),
+			'tiersHide'                    => __( 'Hide tiers', 'logicoo-form' ),
+			'tiersDone'                    => __( 'Done', 'logicoo-form' ),
+			/* translators: %d: numero di fasce configurate (sostituito lato JS). Usata quando %d è 1. */
+			'tiersCountOne'                => __( '%d tier', 'logicoo-form' ),
+			/* translators: %d: numero di fasce configurate (sostituito lato JS). Usata quando %d è diverso da 1. */
+			'tiersCountOther'              => __( '%d tiers', 'logicoo-form' ),
+			'addTier'                      => __( '+ Add tier', 'logicoo-form' ),
+			'tierRemove'                   => __( 'Remove tier', 'logicoo-form' ),
+			'tierMinPlaceholder'           => __( 'From (quantity)', 'logicoo-form' ),
+			'tierMaxPlaceholder'           => __( 'To (quantity)', 'logicoo-form' ),
+			'tierCalcModeLabel'            => __( 'Calculation mode', 'logicoo-form' ),
+			'tierCalcModeUnit'             => __( 'Unit price for the reached tier', 'logicoo-form' ),
+			'tierCalcModeProgressive'      => __( 'Progressive tiers (like tax brackets)', 'logicoo-form' ),
+			'tierCalcModePackage'          => __( 'Fixed price for the whole tier', 'logicoo-form' ),
+			'tierOverflowLabel'            => __( 'If the quantity exceeds the last tier', 'logicoo-form' ),
+			'tierOverflowBlock'            => __( 'Block submission', 'logicoo-form' ),
+			'tierOverflowExtend'           => __( 'Extend the last tier', 'logicoo-form' ),
+			'tiersErrorEmpty'              => __( 'Add at least one tier.', 'logicoo-form' ),
+			'tiersErrorRow'                => __( 'Each tier must have integer minimum and maximum values, with the minimum not greater than the maximum.', 'logicoo-form' ),
+			'tiersErrorOverlap'            => __( 'Tiers cannot overlap.', 'logicoo-form' ),
+			'tiersErrorGap'                => __( 'Tiers must be contiguous: each tier\'s maximum must be exactly 1 less than the next tier\'s minimum, leaving no uncovered quantities.', 'logicoo-form' ),
+			// SC-005 (docs/ARCHITECTURE.md §15.7): validazione incrociata scaglioni ↔ "somma automaticamente tutti i campi".
+			'tieredPricingDisabledHint'    => __( 'Not available: a Total field in this form already has automatic summing of all fields enabled (the two modes are not compatible).', 'logicoo-form' ),
+			'conditionsTitle'              => __( 'Conditional logic', 'logicoo-form' ),
+			'conditionsLogicAnd'           => __( 'All conditions (AND)', 'logicoo-form' ),
+			'conditionsLogicOr'            => __( 'At least one condition (OR)', 'logicoo-form' ),
+			'addCondition'                 => __( '+ Add condition', 'logicoo-form' ),
+			'removeCondition'              => __( 'Remove condition', 'logicoo-form' ),
+			'conditionTargetLabel'         => __( 'If field', 'logicoo-form' ),
+			'conditionTypeLabel'           => __( 'Comparison', 'logicoo-form' ),
+			'conditionTypeAny'             => __( 'is filled in', 'logicoo-form' ),
+			'conditionTypeSpecific'        => __( 'is = to', 'logicoo-form' ),
+			'conditionTypeNot'             => __( 'is different from', 'logicoo-form' ),
+			'conditionTypeGreater'         => __( 'is > than', 'logicoo-form' ),
+			'conditionTypeGte'             => __( 'is > or = to', 'logicoo-form' ),
+			'conditionTypeLess'            => __( 'is < than', 'logicoo-form' ),
+			'conditionValuePlaceholder'    => __( 'value (comma-separate for multiple values)', 'logicoo-form' ),
+			'sub1Label'                    => __( 'Sub-field 1', 'logicoo-form' ),
+			'sub2Label'                    => __( 'Sub-field 2', 'logicoo-form' ),
+			'placeholder'                  => __( 'Placeholder', 'logicoo-form' ),
+			'minLength'                    => __( 'Minimum length', 'logicoo-form' ),
+			'maxLength'                    => __( 'Maximum length', 'logicoo-form' ),
+			'inputType'                    => __( 'Character type', 'logicoo-form' ),
+			'inputTypeAny'                 => __( 'Any', 'logicoo-form' ),
+			'inputTypeLetters'             => __( 'Letters only', 'logicoo-form' ),
+			'inputTypeNumbers'             => __( 'Numbers only', 'logicoo-form' ),
+			'inputTypeAlphanumeric'        => __( 'Letters and numbers', 'logicoo-form' ),
+			'singleLine'                   => __( 'Show on a single line', 'logicoo-form' ),
+			'selectionMode'                => __( 'Selection type', 'logicoo-form' ),
+			'selectionSingle'              => __( 'Single', 'logicoo-form' ),
+			'selectionMultiple'            => __( 'Multiple', 'logicoo-form' ),
+			'selectPlaceholder'            => __( 'Placeholder text', 'logicoo-form' ),
+			'selectSearchable'             => __( 'Enable search among options on the frontend', 'logicoo-form' ),
+			'htmlContent'                  => __( 'HTML code', 'logicoo-form' ),
+			'fileExtensions'               => __( 'Allowed extensions (comma-separated)', 'logicoo-form' ),
+			'fileMaxCount'                 => __( 'Maximum number of files', 'logicoo-form' ),
+			'fileMaxSize'                  => __( 'Maximum file size (MB)', 'logicoo-form' ),
+			'telPrefixEnabled'             => __( 'Enable the international prefix', 'logicoo-form' ),
+			'telPrefixRestrictEnabled'     => __( 'Restrict to a preset prefix', 'logicoo-form' ),
+			'telPrefixRestrictValue'       => __( 'Preset prefix', 'logicoo-form' ),
+			'telDigitsExactEnabled'        => __( 'Require an exact number of digits', 'logicoo-form' ),
+			'telDigitsExactCount'          => __( 'Required number of digits', 'logicoo-form' ),
+			'timeFormat'                   => __( 'Format', 'logicoo-form' ),
+			'timeFormat24'                 => __( '24-hour', 'logicoo-form' ),
+			'timeFormat12'                 => __( '12-hour (AM/PM)', 'logicoo-form' ),
+			'timeMode'                     => __( 'Input mode', 'logicoo-form' ),
+			'timeModeSelect'               => __( 'Dropdown menu', 'logicoo-form' ),
+			'timeModeText'                 => __( 'Text fields', 'logicoo-form' ),
+			'timeMinuteStep'               => __( 'Selectable minute interval', 'logicoo-form' ),
+			'timeStep1'                    => __( 'Every minute', 'logicoo-form' ),
+			'timeStep5'                    => __( 'Every 5 minutes', 'logicoo-form' ),
+			'timeStep10'                   => __( 'Every 10 minutes', 'logicoo-form' ),
+			'timeStep15'                   => __( 'Every 15 minutes', 'logicoo-form' ),
+			'timeStep20'                   => __( 'Every 20 minutes', 'logicoo-form' ),
+			'timeStep30'                   => __( 'Every 30 minutes', 'logicoo-form' ),
+			'dateFormat'                   => __( 'Date format', 'logicoo-form' ),
+			'dateFormatDMY'                => __( 'DD/MM/YYYY', 'logicoo-form' ),
+			'dateFormatMDY'                => __( 'MM/DD/YYYY', 'logicoo-form' ),
+			'dateFormatYMD'                => __( 'YYYY-MM-DD', 'logicoo-form' ),
+			'dateCheckValid'               => __( 'Verify the date is real', 'logicoo-form' ),
+			'dateLimitEnabled'             => __( 'Limit the allowed period', 'logicoo-form' ),
+			'dateLimitType'                => __( 'Limit type', 'logicoo-form' ),
+			'dateLimitAfter'               => __( 'After', 'logicoo-form' ),
+			'dateLimitBefore'              => __( 'Before', 'logicoo-form' ),
+			'dateLimitValue'               => __( 'Reference date', 'logicoo-form' ),
+
+			/*
+			 * Stessi msgid del placeholder d'esempio usato lato frontend
+			 * (`Validation\Rules\DateFormatSupport::example()`,
+			 * `DateManualField::render()`): una sola traduzione per entrambi.
+			 */
+			'dateLimitPlaceholderDMY'      => __( 'dd/mm/yyyy', 'logicoo-form' ),
+			'dateLimitPlaceholderMDY'      => __( 'mm/dd/yyyy', 'logicoo-form' ),
+			'dateLimitPlaceholderYMD'      => __( 'yyyy-mm-dd', 'logicoo-form' ),
+			'ratingMode'                   => __( 'Rating mode', 'logicoo-form' ),
+			'ratingModeStars'              => __( 'Star system (1 to 5)', 'logicoo-form' ),
+			'ratingModeSlider'             => __( 'Score system (1 to 10)', 'logicoo-form' ),
+			'ratingSliderDefault'          => __( 'Slider starting value (1-10)', 'logicoo-form' ),
+			// UR-001 (docs/ARCHITECTURE.md §22.8): pannello proprietà del campo "Sito web".
+			'urlDefaultValue'              => __( 'Default value', 'logicoo-form' ),
+			'urlStrictFormatEnabled'       => __( 'Require a valid URL format (http:// or https://)', 'logicoo-form' ),
+			'qtyMin'                       => __( 'Minimum', 'logicoo-form' ),
+			'qtyMax'                       => __( 'Maximum', 'logicoo-form' ),
+			'qtyDefault'                   => __( 'Default value', 'logicoo-form' ),
+			'qtyStep'                      => __( 'Step', 'logicoo-form' ),
+			'qtyShowLimits'                => __( 'Show limits', 'logicoo-form' ),
+			'qtyManualInput'               => __( 'Allow manual entry (hides the +/− buttons)', 'logicoo-form' ),
+			// QP-001–QP-005 (docs/ARCHITECTURE.md §24): prezzo proprio del campo Quantità.
+			'qtyPricingMode'               => __( 'Price', 'logicoo-form' ),
+			'qtyPricingNone'               => __( 'No price', 'logicoo-form' ),
+			'qtyPricingFixed'              => __( 'Unit price', 'logicoo-form' ),
+			'qtyPricingTiered'             => __( 'Tiered quantity pricing', 'logicoo-form' ),
+			'qtyUnitPrice'                 => __( 'Unit price', 'logicoo-form' ),
+			'sourceFieldModeOwnPrice'      => __( 'Field price × quantity', 'logicoo-form' ),
+			'sectionShowDivider'           => __( 'Add a divider line', 'logicoo-form' ),
+			'totalDisplayMode'             => __( 'Display mode', 'logicoo-form' ),
+			'totalDisplayModeNumber'       => __( 'Number', 'logicoo-form' ),
+			'totalDisplayModeCurrency'     => __( 'Currency', 'logicoo-form' ),
+			'totalDecimals'                => __( 'Number of decimals', 'logicoo-form' ),
+			'totalCurrencySymbol'          => __( 'Currency symbol', 'logicoo-form' ),
+			'totalCurrencyPosition'        => __( 'Symbol position', 'logicoo-form' ),
+			'totalCurrencyPositionBefore'  => __( 'Before the number', 'logicoo-form' ),
+			'totalCurrencyPositionAfter'   => __( 'After the number', 'logicoo-form' ),
+			'totalSumAll'                  => __( 'Automatically sum every value field in the form (ignores the source fields below)', 'logicoo-form' ),
+			// SC-005 (docs/ARCHITECTURE.md §15.7): validazione incrociata scaglioni ↔ "somma automaticamente tutti i campi".
+			'totalSumAllDisabledHint'      => __( 'Not available: the form contains at least one option with tiered quantity pricing (the two modes are not compatible).', 'logicoo-form' ),
+			'sourceFieldsTitle'            => __( 'Source fields', 'logicoo-form' ),
+			'sourceFieldSelectLabel'       => __( 'Source field', 'logicoo-form' ),
+			'sourceFieldSelectPlaceholder' => __( '— Select a field —', 'logicoo-form' ),
+			'sourceFieldQuantityLabel'     => __( 'Multiply by', 'logicoo-form' ),
+			'sourceFieldQuantityNone'      => __( 'Direct sum', 'logicoo-form' ),
+			'sourceFieldModeSum'           => __( 'Direct sum', 'logicoo-form' ),
+			/* translators: %s: etichetta del campo Quantità associato (sostituito lato JS). */
+			'sourceFieldModeMultiply'      => __( '× %s', 'logicoo-form' ),
+			'sourceFieldRemove'            => __( 'Remove source field', 'logicoo-form' ),
+			/* translators: %d: massimo consigliato per il campo Quantità collegato, calcolato dall'ultima fascia (sostituito lato JS). */
+			'sourceFieldTierQtyMaxWarning' => __( 'A linked option has price tiers that block submission beyond a certain quantity: to avoid this, set "Maximum" on the linked Quantity field to %d or less.', 'logicoo-form' ),
+			'addSourceField'               => __( '+ Add source field', 'logicoo-form' ),
+			'sourceFieldsEmpty'            => __( 'No field available: add a numeric value to an option of a Select, Checkbox, or Radio button field to use it here.', 'logicoo-form' ),
+			'deleteFieldConfirm'           => __( 'Delete this field?', 'logicoo-form' ),
+			/* translators: %d: numero di campi presenti nel form (sostituito lato JS). Usata quando %d è 1. */
+			'summaryFieldsOne'             => __( '%d field', 'logicoo-form' ),
+			/* translators: %d: numero di campi presenti nel form (sostituito lato JS). Usata quando %d è diverso da 1. */
+			'summaryFieldsOther'           => __( '%d fields', 'logicoo-form' ),
+			/* translators: %d: numero di condizioni impostate nel form (sostituito lato JS). Usata quando %d è 1. */
+			'summaryConditionsOne'         => __( '%d condition', 'logicoo-form' ),
+			/* translators: %d: numero di condizioni impostate nel form (sostituito lato JS). Usata quando %d è diverso da 1. */
+			'summaryConditionsOther'       => __( '%d conditions', 'logicoo-form' ),
+			/* translators: %d: numero di pagine del form (sostituito lato JS). Usata quando %d è 1. */
+			'summaryPagesOne'              => __( '%d page', 'logicoo-form' ),
+			/* translators: %d: numero di pagine del form (sostituito lato JS). Usata quando %d è diverso da 1. */
+			'summaryPagesOther'            => __( '%d pages', 'logicoo-form' ),
+			/* translators: %d: numero di notifiche email del form (sostituito lato JS). Usata quando %d è 1. */
+			'summaryNotificationsOne'      => __( '%d email notification', 'logicoo-form' ),
+			/* translators: %d: numero di notifiche email del form (sostituito lato JS). Usata quando %d è diverso da 1. */
+			'summaryNotificationsOther'    => __( '%d email notifications', 'logicoo-form' ),
+		);
+	}
+}

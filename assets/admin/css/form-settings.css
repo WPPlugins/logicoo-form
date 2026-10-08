@@ -1,0 +1,268 @@
+/*
+ * Meta box "Configurazione form" (colonna principale dell'editor post).
+ * Stessi token visivi di builder.css/notifications.css.
+ *
+ * Token condivisi da `logicoo-form-admin.css`. Le classi
+ * `.logicoo-form-button-group*` sono generate da `form-settings.js`
+ * (progressive enhancement, puramente presentazionale — vedi quel file):
+ * senza JavaScript il gruppo "Pulsanti" resta una lista piatta di campi,
+ * senza nessuna funzionalità persa.
+ */
+
+.logicoo-form-settings-group {
+	font-family: var(--lfa-font, inherit);
+	border: 1px solid var(--lfa-border, #e7e2d6);
+	border-radius: var(--lfa-radius-card, 10px);
+	background: var(--lfa-surface, #fff);
+	box-shadow: var(--lfa-shadow-card, none);
+	padding: var(--lfa-space-4, 16px) var(--lfa-space-5, 20px);
+	margin: 0 0 var(--lfa-space-4, 16px);
+}
+
+.logicoo-form-settings-group:last-child {
+	margin-bottom: 0;
+}
+
+/*
+ * Legend nello stile "nativo": una piccola etichetta che spezza il bordo
+ * superiore del riquadro. Nessun `width`/`border-bottom` dichiarato: è
+ * la loro assenza a lasciare al browser il posizionamento nativo di
+ * `<legend>` (a cavallo del bordo superiore del `<fieldset>`).
+ */
+.logicoo-form-settings-group legend {
+	padding: 0 6px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--lfa-text-muted, #6b6a63);
+}
+
+/* Margine superiore tra i gruppi. */
+.logicoo-form-settings-field {
+	margin: 15px 0 var(--lfa-space-3, 12px);
+}
+
+.logicoo-form-settings-field label {
+	display: block;
+	font-weight: 500;
+	font-size: 12px;
+	color: var(--lfa-text-muted, #6b6a63);
+	margin-bottom: 0;
+}
+
+.logicoo-form-settings-field input[type="text"]:not(.logicoo-form-color-picker),
+.logicoo-form-settings-field input[type="number"],
+.logicoo-form-settings-field select,
+.logicoo-form-settings-field textarea {
+	width: 100%;
+	box-sizing: border-box;
+	border-radius: var(--lfa-radius-control, 6px);
+	border-color: var(--lfa-border-strong, #d6cfbf);
+}
+
+.logicoo-form-settings-field input[type="text"]:not(.logicoo-form-color-picker):focus,
+.logicoo-form-settings-field input[type="number"]:focus,
+.logicoo-form-settings-field select:focus,
+.logicoo-form-settings-field textarea:focus {
+	border-color: var(--lfa-accent, #2f6fed);
+	box-shadow: 0 0 0 1px var(--lfa-accent, #2f6fed);
+}
+
+.logicoo-form-settings-field .description {
+	display: block;
+	margin-top: var(--lfa-space-1, 4px);
+	color: var(--lfa-text-muted, #6b6a63);
+	font-size: 12px;
+}
+
+/* Checkbox: l'etichetta è generata inline da PHP dentro lo stesso <label>. */
+.logicoo-form-settings-field label:has(input[type="checkbox"]) {
+	display: flex;
+	align-items: center;
+	font-weight: 500;
+	color: var(--lfa-text, #1d2327);
+	font-size: 13px;
+}
+
+/* Swatch del color picker (Iris/wp-color-picker), coerente con i tokens. */
+.logicoo-form-settings-group .wp-picker-container .wp-color-result {
+	width: 32px;
+	height: 30px;
+	border-radius: var(--lfa-radius-control, 6px);
+	border: 1px solid var(--lfa-border-strong, #d6cfbf);
+	box-shadow: none;
+	margin: 0;
+}
+
+/*
+ * La scritta "Seleziona un colore" (`.wp-color-result-text`) è nascosta alla
+ * vista in ogni stato: lo swatch resta un quadrato di solo colore.
+ * `!important` perché WordPress core alterna gli stati con classi/stili
+ * propri sullo stesso elemento (`.wp-picker-open`, ecc.): senza, uno di
+ * quegli stati potrebbe rendere di nuovo visibile il testo.
+ */
+.logicoo-form-settings-group .wp-picker-container .wp-color-result-text {
+	/* Nascosta alla vista, non ai lettori di schermo: è il nome del pulsante (WCAG 4.1.2). */
+	position: absolute !important;
+	width: 1px !important;
+	height: 1px !important;
+	margin: -1px !important;
+	padding: 0 !important;
+	overflow: hidden !important;
+	clip: rect(0, 0, 0, 0) !important;
+	clip-path: inset(50%) !important;
+	white-space: nowrap !important;
+	border: 0 !important;
+}
+
+/*
+ * Il quadrato colore, il campo esadecimale e il pulsante "Pulisci" stanno
+ * sempre tutti e 3 sulla stessa riga, non solo quando il picker è "aperto" (comportamento
+ * nativo di WordPress: `.wp-picker-input-wrap`, che contiene campo
+ * esadecimale + "Pulisci", resta nascosto finché non si clicca lo swatch).
+ * Reso permanentemente visibile con `!important` (necessario perché
+ * WordPress lo nasconde/mostra con uno stato proprio sullo stesso
+ * elemento) e allineato sulla stessa riga dello swatch tramite
+ * `.wp-picker-container` in flex. Il pulsante "Pulisci" resta comunque
+ * funzionalmente identico: azzera il colore, non tocca l'apertura/chiusura
+ * del selettore visuale a tavolozza sottostante, che resta invariata e si
+ * apre ancora cliccando lo swatch.
+ */
+.logicoo-form-settings-group .wp-picker-container {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 5px;
+}
+
+/*
+ * `.wp-picker-holder` (la tavolozza a gradiente, mostrata solo cliccando
+ * lo swatch) è un terzo figlio flex di `.wp-picker-container` insieme
+ * a swatch e campo esadecimale — senza `flex-basis: 100%` si accoderebbe
+ * sulla stessa riga stringendosi in una colonna stretta invece di comparire
+ * a piena larghezza sotto, come deve restare.
+ */
+.logicoo-form-settings-group .wp-picker-container .wp-picker-holder {
+	flex-basis: 100%;
+}
+
+.logicoo-form-settings-group .wp-picker-container .wp-picker-input-wrap {
+	display: inline-flex !important;
+	align-items: center;
+	flex-wrap: nowrap;
+	gap: 4px;
+}
+
+/*
+ * Altezza esplicita identica su swatch, campo esadecimale e "Pulisci" (30px, stessa
+ * altezza già dichiarata per lo swatch) invece di affidarsi solo a
+ * `align-items: center`, che da sola non basta quando gli elementi hanno
+ * altezze intrinseche diverse (l'`<input>` di testo e il `<button>` non
+ * hanno la stessa altezza naturale del quadrato colore).
+ */
+.logicoo-form-settings-group .wp-picker-container .wp-picker-input-wrap input.wp-color-picker {
+	width: 72px;
+	height: 30px;
+	box-sizing: border-box;
+	margin: 0;
+	flex-shrink: 0;
+}
+
+.logicoo-form-settings-group .wp-picker-container .wp-picker-clear {
+	height: 30px;
+	box-sizing: border-box;
+	margin: 0;
+	white-space: nowrap;
+	flex-shrink: 0;
+	padding: 0 8px;
+}
+
+/*
+ * Raggruppamento visivo del gruppo "Pulsanti" (Avanti/Indietro/Invia),
+ * generato da form-settings.js spostando i <p class="logicoo-form-settings-field">
+ * esistenti dentro nuovi contenitori — nessun campo duplicato o rimosso,
+ * solo riposizionato nel DOM (name/id/value invariati, il salvataggio non
+ * dipende dalla posizione nel documento).
+ */
+.logicoo-form-button-groups {
+	display: flex;
+	flex-direction: column;
+	gap: var(--lfa-space-4, 16px);
+}
+
+.logicoo-form-button-group {
+	border: 1px solid var(--lfa-border, #e7e2d6);
+	border-radius: var(--lfa-radius-control, 6px);
+	padding: var(--lfa-space-3, 12px) var(--lfa-space-4, 16px);
+	background: var(--lfa-surface-muted, #f2efe8);
+}
+
+.logicoo-form-button-group-header {
+	margin-bottom: var(--lfa-space-3, 12px);
+}
+
+.logicoo-form-button-group-title {
+	font-weight: 600;
+	font-size: 13px;
+	color: var(--lfa-text, #1d2327);
+}
+
+/*
+ * 4 colonne fisse ed equamente larghe (non `auto-fit`, che le
+ * ridimensionerebbe in base al contenuto): i campi colore di ogni pulsante
+ * (sfondo/testo/sfondo hover/testo hover) sono sempre esattamente 4, e
+ * così occupano tutta la larghezza restando allineati riga per riga,
+ * indipendentemente dalla lunghezza della singola etichetta.
+ */
+.logicoo-form-button-group-fields {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: var(--lfa-space-3, 12px);
+}
+
+.logicoo-form-button-group-fields .logicoo-form-settings-field {
+	margin: 0;
+	min-width: 0;
+}
+
+.logicoo-form-button-group-fields .logicoo-form-settings-field--wide {
+	grid-column: 1 / -1;
+}
+
+/*
+ * Le etichette dei selettori di colore non vanno mai a capo (altrimenti le righe di celle a
+ * altezza diversa disallineano gli swatch sottostanti).
+ */
+.logicoo-form-button-group-fields .logicoo-form-settings-field label {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.logicoo-form-settings-group[data-group="buttons"] > .logicoo-form-settings-field {
+	max-width: 320px;
+}
+
+/*
+ * Controllo `media` del logo PDF (PD-003/PD-004):
+ * anteprima + i 2 pulsanti nativi sulla stessa riga, a capo se lo spazio
+ * non basta (nessun rischio di sovrapposizione con un'immagine larga).
+ */
+.logicoo-form-media-field {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--lfa-space-3, 12px);
+}
+
+.logicoo-form-media-preview:empty {
+	display: none;
+}
+
+.logicoo-form-media-preview img {
+	display: block;
+	max-width: 120px;
+	max-height: 60px;
+	border: 1px solid var(--lfa-border, #e7e2d6);
+	border-radius: var(--lfa-radius-control, 6px);
+}

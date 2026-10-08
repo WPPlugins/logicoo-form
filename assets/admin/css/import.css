@@ -1,0 +1,36 @@
+/*
+ * Schermata "Importazione": completa i default nativi di WordPress
+ * (`.card`, `.form-table`, `.notice`). Scoped su `.logicoo-form-import`
+ * (marcatore aggiunto in `ImportPage::render()`), coerente con
+ * `.logicoo-form-entries` già usato dalla schermata Risposte ricevute.
+ */
+
+.logicoo-form-import {
+	font-family: var(--lfa-font, inherit);
+}
+
+.logicoo-form-import .card {
+	border: 1px solid var(--lfa-border, #dcdcde);
+	border-radius: var(--lfa-radius-card, 10px);
+	box-shadow: var(--lfa-shadow-card, none);
+}
+
+.logicoo-form-import .form-table th,
+.logicoo-form-import .form-table td {
+	padding: var(--lfa-space-3, 12px) 0;
+}
+
+.logicoo-form-import input[type="text"],
+.logicoo-form-import input[type="file"] {
+	border-radius: var(--lfa-radius-control, 6px);
+	border-color: var(--lfa-border-strong, #8c8f94);
+}
+
+.logicoo-form-import input[type="text"]:focus {
+	border-color: var(--lfa-accent, #2271b1);
+	box-shadow: 0 0 0 1px var(--lfa-accent, #2271b1);
+}
+
+.logicoo-form-import .notice {
+	border-radius: var(--lfa-radius-control, 4px);
+}

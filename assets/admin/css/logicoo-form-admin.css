@@ -1,0 +1,212 @@
+/*
+ * Design tokens condivisi del pannello admin Logicoo Form.
+ *
+ * Caricato come dipendenza dei fogli di stile per-schermata
+ * (settings.css, form-settings.css, ...): nessuna regola qui applica
+ * stili direttamente a elementi di WordPress al di fuori delle classi
+ * `.logicoo-form-*`, quindi resta innocuo anche se caricato su una
+ * schermata che non lo consuma. Il file NON viene mai caricato su tutte
+ * le pagine di wp-admin — stessa condizione di enqueue delle altre
+ * risorse plugin (vedi `Admin\Assets`).
+ */
+
+:root {
+	--lfa-bg: #f7f5f0;
+	--lfa-surface: #ffffff;
+	--lfa-surface-muted: #f2efe8;
+	--lfa-border: #e7e2d6;
+	--lfa-border-strong: #d6cfbf;
+	--lfa-text: #23241f;
+	--lfa-text-muted: #6b6a63;
+	/* Testo delle etichette: almeno 4,5:1 su ogni sfondo del plugin (#8a8577 era 3,2–3,7:1). */
+	--lfa-label: #6f6a5d;
+	--lfa-accent: #2f6fed;
+	--lfa-accent-hover: #1d55c9;
+	--lfa-accent-contrast: #ffffff;
+	--lfa-success: #22c55e;
+	--lfa-danger: #dc2626;
+	--lfa-radius-card: 10px;
+	--lfa-radius-control: 6px;
+	--lfa-radius-pill: 999px;
+	--lfa-shadow-card: 0 1px 2px rgba(30, 28, 20, 0.05), 0 1px 1px rgba(30, 28, 20, 0.03);
+	--lfa-space-1: 4px;
+	--lfa-space-2: 8px;
+	--lfa-space-3: 12px;
+	--lfa-space-4: 16px;
+	--lfa-space-5: 20px;
+	--lfa-space-6: 24px;
+	--lfa-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+/*
+ * Etichetta di sezione in maiuscolo (es. "SPAZIATURA", "PULSANTI"),
+ * riusata sia da `settings.css` (schede) sia da `form-settings.css`
+ * (legend dei fieldset) per restare visivamente coerenti.
+ */
+.logicoo-form-admin-eyebrow {
+	display: block;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--lfa-label);
+}
+
+/*
+ * Checkbox quadrata custom (sostituisce l'aspetto nativo del browser)
+ * — scoped esplicitamente ai contenitori del plugin, mai globale su
+ * wp-admin, per non alterare checkbox di altri plugin/core.
+ *
+ * `-moz-appearance: none` accanto a `-webkit-appearance: none`: senza,
+ * Firefox disegnerebbe la propria checkbox nativa sotto quella
+ * personalizzata. Nessun segno di spunta disegnato (un `::after` ruotato
+ * verrebbe tagliato dai motori di rendering): lo stato "selezionata" è
+ * dato dal colore, vedi la regola `:checked` più sotto.
+ */
+.logicoo-form-settings-panels input[type="checkbox"],
+.logicoo-form-settings-group input[type="checkbox"],
+.logicoo-form-entries input[type="checkbox"],
+.logicoo-form-notifications input[type="checkbox"] {
+	appearance: none;
+	-webkit-appearance: none;
+	-moz-appearance: none;
+	width: 18px;
+	height: 18px;
+	/*
+	 * WordPress core applica una regola nativa
+	 * `.wp-admin p label input[type=checkbox] { margin-top: -4px; }` (la
+	 * checkbox è dentro un `<label>` dentro un `<p>`, esattamente quel
+	 * pattern) con specificità più alta di questa regola per il solo
+	 * conteggio di elementi nel selettore (3 contro 1) — non annullabile
+	 * senza pareggiarne la specificità o con `!important` (più semplice e
+	 * indipendente da come cambierà il markup che avvolge la checkbox).
+	 */
+	margin: 0 8px 0 0 !important;
+	border: 1.5px solid var(--lfa-border-strong);
+	border-radius: 4px;
+	background-color: var(--lfa-surface);
+	vertical-align: middle;
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+/*
+ * Lo stato "selezionata" è indicato dal solo cambio di colore
+ * (riempimento pieno + bordo scuro), senza segno di spunta sovrapposto.
+ */
+.logicoo-form-settings-panels input[type="checkbox"]:checked,
+.logicoo-form-settings-group input[type="checkbox"]:checked,
+.logicoo-form-entries input[type="checkbox"]:checked,
+.logicoo-form-notifications input[type="checkbox"]:checked {
+	background-color: var(--lfa-text);
+	border-color: var(--lfa-text);
+}
+
+/*
+ * `outline-offset: 0`: con un anello staccato di 1px, su una casella di
+ * soli 18px lo spazio vuoto farebbe leggere il focus come un secondo
+ * rettangolo invece che come il contorno dello stesso elemento. Compare
+ * al click perché Chrome
+ * applica `:focus-visible` alle checkbox/radio anche con il mouse (a
+ * differenza di pulsanti/link) — comportamento nativo del browser, non un
+ * bug di questo foglio di stile. L'anello aderisce al bordo e si legge
+ * come un'unica forma; l'indicatore di
+ * focus resta comunque ben visibile (nessuna perdita di accessibilità,
+ * REQ-T-05).
+ */
+.logicoo-form-settings-panels input[type="checkbox"]:focus-visible,
+.logicoo-form-notifications input[type="checkbox"]:focus-visible {
+	outline: 2px solid var(--lfa-accent);
+	outline-offset: 0;
+}
+
+/*
+ * Checkbox di riga di "Risposte ricevute" e di "Configurazione Form":
+ * nessun anello di focus, nemmeno aderente al bordo come per Impostazioni/
+ * Notifiche sopra. Serve togliere anche il `box-shadow` che WordPress core
+ * applica su `:focus` (un selettore e una proprietà diversi
+ * dall'outline). Coperti entrambi qui, con `!important` per
+ * vincere in modo affidabile la regola nativa di WordPress. Nota
+ * sull'accessibilità (REQ-T-05): `:focus`/`:focus-visible` sono gli stessi
+ * indicatori usati anche per la navigazione da tastiera, quindi anche chi
+ * naviga senza mouse perde qui il riscontro visivo di quale checkbox ha il
+ * focus — compromesso deliberato e limitato a questi due contesti, non
+ * esteso a Impostazioni/Notifiche sopra.
+ */
+.logicoo-form-entries input[type="checkbox"]:focus,
+.logicoo-form-entries input[type="checkbox"]:focus-visible,
+.logicoo-form-settings-group input[type="checkbox"]:focus,
+.logicoo-form-settings-group input[type="checkbox"]:focus-visible {
+	outline: none !important;
+	box-shadow: none !important;
+}
+
+/*
+ * Radio custom (usato dal gruppo AND/OR della logica condizionale delle
+ * notifiche email) — stessa filosofia della checkbox sopra, cerchio invece
+ * di quadrato.
+ */
+.logicoo-form-notifications input[type="radio"] {
+	appearance: none;
+	-webkit-appearance: none;
+	width: 16px;
+	height: 16px;
+	margin: 0 6px 0 0;
+	border: 1.5px solid var(--lfa-border-strong);
+	border-radius: 50%;
+	background: var(--lfa-surface);
+	vertical-align: middle;
+	cursor: pointer;
+	position: relative;
+	flex-shrink: 0;
+}
+
+.logicoo-form-notifications input[type="radio"]:checked {
+	border-color: var(--lfa-accent);
+}
+
+.logicoo-form-notifications input[type="radio"]:checked::after {
+	content: "";
+	position: absolute;
+	left: 3px;
+	top: 3px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--lfa-accent);
+}
+
+.logicoo-form-notifications input[type="radio"]:focus-visible {
+	outline: 2px solid var(--lfa-accent);
+	outline-offset: 0;
+}
+
+/*
+ * Pulsante primario (Salva…): riusa la classe nativa `.button-primary` di
+ * WordPress come selettore (nessun markup nuovo necessario), ma solo
+ * dentro le schermate del plugin.
+ */
+.logicoo-form-settings-tabs ~ p.submit .button-primary,
+.logicoo-form-entries .button-primary,
+.logicoo-form-import .button-primary,
+.logicoo-form-admin-primary-action {
+	background: var(--lfa-accent);
+	border-color: var(--lfa-accent);
+	border-radius: var(--lfa-radius-control);
+	box-shadow: none;
+	text-shadow: none;
+	font-weight: 600;
+	padding: 4px 18px;
+	height: auto;
+	line-height: 2;
+}
+
+.logicoo-form-settings-tabs ~ p.submit .button-primary:hover,
+.logicoo-form-settings-tabs ~ p.submit .button-primary:focus,
+.logicoo-form-entries .button-primary:hover,
+.logicoo-form-entries .button-primary:focus,
+.logicoo-form-import .button-primary:hover,
+.logicoo-form-import .button-primary:focus {
+	background: var(--lfa-accent-hover);
+	border-color: var(--lfa-accent-hover);
+}

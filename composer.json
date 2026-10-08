@@ -1,0 +1,62 @@
+{
+    "name": "logicoo/logicoo-form",
+    "description": "Logicoo Form - plugin WordPress. Dipendenza runtime: dompdf/dompdf (Generazione PDF), prefissata con Strauss in vendor-prefixed/ (namespace LogicooForm\\Vendor\\), nessuna chiamata remota aggiuntiva.",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "require": {
+        "php": ">=7.4",
+        "dompdf/dompdf": "^3.1"
+    },
+    "require-dev": {
+        "squizlabs/php_codesniffer": "^3.7",
+        "wp-coding-standards/wpcs": "^3.0",
+        "phpcompatibility/phpcompatibility-wp": "^2.1",
+        "phpunit/phpunit": "^9.6",
+        "wp-phpunit/wp-phpunit": "^7.1",
+        "yoast/phpunit-polyfills": "^4.0",
+        "brianhenryie/strauss": "^0.29"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "LogicooForm\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true
+        },
+        "platform": {
+            "php": "7.4.33"
+        }
+    },
+    "scripts": {
+        "test": [
+            "@test:unit",
+            "@test:integration",
+            "@test:js"
+        ],
+        "test:unit": "phpunit",
+        "test:integration": "phpunit -c phpunit-integration.xml",
+        "test:js": "node --test \"tests/js/*.test.js\"",
+        "lint": "phpcs",
+        "prefix": [
+            "strauss",
+            "@php ../scripts/patch-prefixed-vendor.php vendor-prefixed"
+        ]
+    },
+    "scripts-descriptions": {
+        "prefix": "Genera vendor-prefixed/ (Strauss + correzioni di php-font-lib). Da lanciare in WSL: Strauss non funziona su Windows."
+    },
+    "extra": {
+        "strauss": {
+            "target_directory": "vendor-prefixed",
+            "namespace_prefix": "LogicooForm\\Vendor\\",
+            "classmap_prefix": "LogicooForm_Vendor_",
+            "packages": [
+                "dompdf/dompdf"
+            ],
+            "delete_vendor_packages": true,
+            "update_call_sites": false
+        }
+    }
+}
