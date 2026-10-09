@@ -42,7 +42,7 @@ final class EntryFiles {
 		$names = array();
 
 		foreach ( $entry_data as $key => $value ) {
-			if ( '_reference' === $key || ! is_array( $value ) ) {
+			if ( EntryDataKeys::is_reserved( $key ) || ! is_array( $value ) ) {
 				continue;
 			}
 

@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Fields\SectionField;
+use LogicooForm\Support\EntryDataKeys;
 
 /**
  * Applicata da `FormRepository::save_structure()`, unico punto di scrittura
@@ -161,10 +162,11 @@ final class StructureSanitizer {
 	/**
 	 * @param string              $id   Id proposto.
 	 * @param array<string, bool> $used Id già usati (aggiornato).
-	 * @return string L'id stesso se libero, altrimenti uno nuovo nello stesso formato del builder.
+	 * @return string L'id stesso se libero, altrimenti uno nuovo nello stesso formato del builder. Anche le chiavi
+	 *                riservate dei dati di una risposta (`_reference`, `_accessory`) contano come già usate (AP-002).
 	 */
 	private static function claim( string $id, array &$used ): string {
-		while ( '' === $id || isset( $used[ $id ] ) ) {
+		while ( '' === $id || isset( $used[ $id ] ) || EntryDataKeys::is_reserved( $id ) ) {
 			$id = 'f' . wp_rand( 1, 99999 );
 		}
 

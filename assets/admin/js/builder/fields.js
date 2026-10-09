@@ -283,6 +283,10 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			'</div>';
 		}
 
+		if ( 'field-select' === spec.type ) {
+			return '<div class="logicoo-form-settings-field"><label>' + label + '</label><select data-key="' + key + '">' + fieldSelectOptions( i18n, spec, value, field ) + '</select></div>';
+		}
+
 		if ( 'select' === spec.type ) {
 			var opts = spec.options.map( function ( o ) {
 				var selected = o[ 0 ] === value ? ' selected' : '';
@@ -452,6 +456,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		var typeInfo = LFB.cfg.fieldTypes[ field.type ] || { label: field.type };
 
 		var html = '<h3 class="logicoo-form-properties-title">' + esc( i18n.propertiesTitle ) + '<br>' + esc( typeInfo.label ) + '</h3>';
+
+		// AP-012: tipo di un addon non attivo.
+		if ( ! LFB.cfg.fieldTypes[ field.type ] ) {
+			html += '<div class="notice notice-warning inline"><p>' + esc( i18n.unregisteredFieldType ) + '</p></div>';
+		}
 
 		html += '<fieldset class="logicoo-form-settings-group"><legend>' + esc( i18n.propertiesGroupGeneral ) + '</legend>';
 
@@ -655,14 +664,69 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	 *     ] );
 	 *
 	 * `key` e `typeKey`: `/^[a-z0-9_]+$/`; `type`: text, number, textarea,
-	 * select, checkbox. Una chiave già usata per quel tipo, o una delle chiavi
+	 * select, checkbox, field-select (dal 1.1.0, AP-004: un campo del form,
+	 * `fieldTypes: [ 'text', … ]` facoltativo; salva l'id come stringa). Una chiave già usata per quel tipo, o una delle chiavi
 	 * comuni del pannello, è ignorata con un avviso in console. I valori
 	 * finiscono nelle proprietà del campo (`data-key`, stesso meccanismo del
 	 * core) e seguono salvataggio, esportazione e importazione. Uno script di
 	 * addon dichiara come dipendenza `logicoo-form-builder-fields` e chiama
 	 * l'API al caricamento.
 	 */
-	var ROW_TYPES = [ 'text', 'number', 'textarea', 'select', 'checkbox' ];
+	var ROW_TYPES = [ 'text', 'number', 'textarea', 'select', 'checkbox', 'field-select' ];
+
+	/**
+	 * AP-004: opzioni della riga `field-select`, costruite dai campi del form a ogni resa del pannello. Esclusi il
+	 * campo stesso e i tipi senza un valore proprio (`section`, `html`; di `text2col` contano i sotto-campi, di tipo
+	 * `text`). Un id salvato che non esiste più resta selezionato, così non si perde in silenzio.
+	 *
+	 * @param {Object} i18n  Stringhe del builder.
+	 * @param {Object} spec  Riga registrata (`fieldTypes` facoltativo).
+	 * @param {*}      value Id salvato.
+	 * @param {Object} field Campo di cui si mostra il pannello.
+	 * @return {string} HTML delle `<option>`.
+	 */
+	function fieldSelectOptions( i18n, spec, value, field ) {
+		var current = 'string' === typeof value ? value : '';
+		var choices = [];
+
+		LFB.State.getAllFieldsFlat().forEach( function ( entry ) {
+			var f = entry.field;
+
+			if ( 'text2col' === f.type ) {
+				( Array.isArray( f.sub ) ? f.sub : [] ).forEach( function ( sub ) {
+					choices.push( { id: sub.id, label: sub.label, type: 'text' } );
+				} );
+				return;
+			}
+
+			if ( f.id !== field.id && 'section' !== f.type && 'html' !== f.type ) {
+				choices.push( { id: f.id, label: f.label, type: f.type } );
+			}
+		} );
+
+		if ( spec.fieldTypes ) {
+			choices = choices.filter( function ( choice ) {
+				return -1 !== spec.fieldTypes.indexOf( choice.type );
+			} );
+		}
+
+		var found = false;
+		var html = '<option value="">' + esc( i18n.fieldSelectNone ) + '</option>';
+
+		choices.forEach( function ( choice ) {
+			var selected = choice.id === current;
+
+			found = found || selected;
+			html += '<option value="' + escAttr( choice.id ) + '"' + ( selected ? ' selected' : '' ) + '>' +
+				esc( ( choice.label || choice.id ) + ' (' + choice.id + ')' ) + '</option>';
+		} );
+
+		if ( '' !== current && ! found ) {
+			html += '<option value="' + escAttr( current ) + '" selected>' + esc( i18n.fieldSelectDeleted.replace( '%s', current ) ) + '</option>';
+		}
+
+		return html;
+	}
 	var RESERVED_KEYS = [ 'id', 'type', 'label', 'description', 'desc_position', 'required', 'exclude_from_data', 'col_width', 'conditions', 'cond_logic', 'sub', 'options' ];
 	var KEY_PATTERN = /^[a-z0-9_]+$/;
 
@@ -685,6 +749,10 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			}
 
 			var spec = { key: row.key, type: row.type, label: String( row.label || row.key ), literal: true };
+
+			if ( 'field-select' === row.type && Array.isArray( row.fieldTypes ) ) {
+				spec.fieldTypes = row.fieldTypes.map( String );
+			}
 
 			if ( 'select' === row.type ) {
 				spec.options = ( Array.isArray( row.options ) ? row.options : [] ).filter( function ( option ) {

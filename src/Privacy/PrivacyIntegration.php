@@ -17,6 +17,7 @@ use LogicooForm\Database\SaveContinueRepository;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
 use LogicooForm\Plugin;
+use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Support\EntryFileCleaner;
 use LogicooForm\Support\EntryFiles;
 
@@ -157,8 +158,7 @@ final class PrivacyIntegration {
 			}
 
 			$entry_data = json_decode( (string) $entry->entry_data, true );
-			$entry_data = is_array( $entry_data ) ? $entry_data : array();
-			unset( $entry_data['_reference'] );
+			$parts      = EntryDataKeys::split( is_array( $entry_data ) ? $entry_data : array() );
 
 			$form_title = get_the_title( $form_id );
 			/* translators: %d: id del form. */
@@ -190,7 +190,7 @@ final class PrivacyIntegration {
 				);
 			}
 
-			foreach ( EntryDataFormatter::build_detail_rows( $entry_data, $field_meta[ $form_id ] ) as $row ) {
+			foreach ( EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta[ $form_id ], $parts['accessory'] ) as $row ) {
 				$export_fields[] = array(
 					'name'  => '' !== $row['label'] ? $row['label'] : $row['id'],
 					'value' => $row['value'],
@@ -349,7 +349,7 @@ final class PrivacyIntegration {
 	 */
 	public static function anonymize_email_values( array $data, string $email_address ): array {
 		foreach ( $data as $key => $value ) {
-			if ( '_reference' === $key ) {
+			if ( EntryDataKeys::REFERENCE === $key ) {
 				continue;
 			}
 

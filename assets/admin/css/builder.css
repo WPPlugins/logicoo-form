@@ -461,6 +461,12 @@ body.logicoo-form-builder-resizing {
 	white-space: nowrap;
 }
 
+/* AP-012: tipo di un addon non attivo (colori dell'avviso di WordPress, testo scuro come sopra). */
+.logicoo-form-field-row--unregistered .logicoo-form-field-row-type {
+	background: #fcf9e8;
+	box-shadow: inset 0 0 0 1px #dba617;
+}
+
 .logicoo-form-field-row-width {
 	font-size: 11px;
 	font-variant-numeric: tabular-nums;

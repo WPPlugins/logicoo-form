@@ -13,7 +13,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Database\EntryRepository;
 use LogicooForm\Database\SaveContinueRepository;
+use LogicooForm\Fields\AccessoryDataInterface;
 use LogicooForm\Fields\FieldTypeRegistry;
+use LogicooForm\Fields\RepopulatableInterface;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
 use LogicooForm\Form\LimitRuleRepository;
@@ -25,6 +27,7 @@ use LogicooForm\PostType\FormPostType;
 use LogicooForm\Settings\SettingsRepository;
 use LogicooForm\Storage\ProtectedFileStorage;
 use LogicooForm\Support\AnonymousSessionToken;
+use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Support\EntryFiles;
 use LogicooForm\Support\Nonces;
 use LogicooForm\Validation\ServerValidationPipeline;
@@ -143,6 +146,11 @@ final class SubmissionController {
 	 * @var int
 	 */
 	public const MAX_ENTRY_DATA_BYTES = 524288;
+
+	/**
+	 * Lunghezza massima, in caratteri, dell'etichetta e del valore di un'informazione accessoria (AP-002).
+	 */
+	private const MAX_ACCESSORY_CHARS = 200;
 
 	/**
 	 * @var FormRepository
@@ -314,7 +322,9 @@ final class SubmissionController {
 		// vedono solo questi campi.
 		$visible_fields = VisibleFields::resolve( $fields_by_id, $submitted );
 
-		$validation   = $this->validation_pipeline->validate_fields( $visible_fields, $fields_by_id, $submitted );
+		// AP-001 — dati in più dei tipi degli addon: solo nel contesto, mai in `submitted` né salvati.
+		$extra_inputs = ExtraInputs::collect( $visible_fields, $request );
+		$validation   = $this->validation_pipeline->validate_fields( $visible_fields, $fields_by_id, $submitted, $extra_inputs );
 		$errors       = $validation->is_valid() ? array() : $validation->errors();
 		$field_errors = $validation->is_valid() ? array() : $validation->field_errors();
 
@@ -333,7 +343,7 @@ final class SubmissionController {
 		}
 
 		$reference  = ReferenceNumberGenerator::generate( (string) wp_date( 'Ymd' ) );
-		$entry_data = $this->collect_entry_data( $visible_fields, $fields_by_id, $submitted, $uploaded_files );
+		$entry_data = $this->collect_entry_data( $visible_fields, $fields_by_id, $submitted, $uploaded_files, $extra_inputs );
 
 		// D-04 — limite complessivo dei dati di una risposta (le firme sono file, non testo).
 		if ( strlen( (string) wp_json_encode( $entry_data ) ) > self::MAX_ENTRY_DATA_BYTES ) {
@@ -401,7 +411,7 @@ final class SubmissionController {
 			// Chiave sintetica, mai un id di campo reale (il builder genera sempre id nella forma
 			// `f{cifre}`, mai iniziati da underscore). Salvato dentro l'entry stessa: la tabella non ha
 			// una colonna dedicata.
-			$entry_data['_reference'] = $reference;
+			$entry_data[ EntryDataKeys::REFERENCE ] = $reference;
 
 			// La stessa impostazione governa sia l'IP sia lo user agent (SG-009, docs/ARCHITECTURE.md
 			// §17.4): "non tracciare informazioni identificative del mittente" copre entrambi.
@@ -441,7 +451,7 @@ final class SubmissionController {
 		 *
 		 * @param int                  $entry_id   Id della risposta salvata (0 se il salvataggio è stato saltato con `disable_storage`: un inserimento fallito non arriva qui, M-09).
 		 * @param int                  $form_id    Id del formulario.
-		 * @param array<string, mixed> $entry_data Dati salvati (già sanitizzati, chiave = id campo, più la chiave sintetica `_reference`).
+		 * @param array<string, mixed> $entry_data Dati salvati (già sanitizzati, chiave = id campo, più le chiavi sintetiche `_reference` e, se presente, `_accessory` — `Support\EntryDataKeys`).
 		 * @param string               $reference  Numero di riferimento generato per questa submission (stesso valore di `$entry_data['_reference']`).
 		 */
 		try {
@@ -582,7 +592,8 @@ final class SubmissionController {
 	 * Valori da ripresentare nel form dopo un errore senza JavaScript (M-17): solo i campi visibili dei tipi del
 	 * core che mostrano un valore, sanitizzati come per il salvataggio. Mai file (si riselezionano), firma
 	 * (`sanitize_value()` scriverebbe il PNG su disco) né totali (ricalcolati), né tipi degli addon (la loro
-	 * sanitizzazione potrebbe avere effetti): per loro il campo torna vuoto.
+	 * sanitizzazione potrebbe avere effetti): per loro il campo torna vuoto, salvo che il tipo implementi
+	 * `Fields\RepopulatableInterface` (AP-003).
 	 *
 	 * @param array<string, array<string, mixed>> $visible_fields Campi visibili, indicizzati per id.
 	 * @param array<string, array<string, mixed>> $fields_by_id   Tutti i campi noti.
@@ -593,14 +604,19 @@ final class SubmissionController {
 		$values = array();
 
 		foreach ( $visible_fields as $field_id => $field ) {
-			$type = (string) ( $field['type'] ?? '' );
+			$type       = (string) ( $field['type'] ?? '' );
+			$field_type = FieldTypeRegistry::get( $type );
 
-			if ( ! in_array( $type, self::REPOPULATED_TYPES, true ) || ! array_key_exists( $field_id, $submitted ) ) {
+			if ( ! array_key_exists( $field_id, $submitted ) ) {
 				continue;
 			}
 
-			$field_type = FieldTypeRegistry::get( $type );
-			$raw        = $submitted[ $field_id ];
+			// Un tipo di un addon torna solo se dichiara una sanitizzazione senza effetti (AP-003).
+			if ( ! in_array( $type, self::REPOPULATED_TYPES, true ) && ! $field_type instanceof RepopulatableInterface ) {
+				continue;
+			}
+
+			$raw = $submitted[ $field_id ];
 
 			// Un valore di forma non ammessa (array dove si attende una stringa, troppo lungo) non si ripresenta.
 			if ( null === $field_type || null !== ServerValidationPipeline::shape_error( $field, $field_type, $raw ) ) {
@@ -646,10 +662,12 @@ final class SubmissionController {
 	 * @param array<string, array<string, mixed>>              $fields_by_id   Tutti i campi noti (contesto di `TotalField`).
 	 * @param array<string, mixed>                             $submitted      Valori inviati, indicizzati per id.
 	 * @param array<string, array<int, array<string, string>>> $uploaded_files File caricati con successo per i campi `file`, indicizzati per id.
-	 * @return array<string, mixed>
+	 * @param array<string, array<string, string>>             $extra_inputs   Dati in più per id (AP-001).
+	 * @return array<string, mixed> Valori per id, più `EntryDataKeys::ACCESSORY` se un tipo restituisce un'informazione accessoria (AP-002).
 	 */
-	private function collect_entry_data( array $visible_fields, array $fields_by_id, array $submitted, array $uploaded_files ): array {
-		$data = array();
+	private function collect_entry_data( array $visible_fields, array $fields_by_id, array $submitted, array $uploaded_files, array $extra_inputs = array() ): array {
+		$data      = array();
+		$accessory = array();
 
 		foreach ( $visible_fields as $field_id => $field ) {
 			$type = (string) ( $field['type'] ?? '' );
@@ -676,14 +694,51 @@ final class SubmissionController {
 			// `$context` serve ai tipi calcolati come `TotalField` (LF-003), che ricalcolano il totale
 			// server-side ignorando `$raw_value`; gli altri tipi lo ignorano
 			// (`FieldTypeInterface::sanitize_value()`).
-			$context           = array(
+			$context = array(
 				'submitted'    => $submitted,
 				'fields_by_id' => $fields_by_id,
 			);
+
+			if ( isset( $extra_inputs[ $field_id ] ) ) {
+				$context['extra_inputs'] = $extra_inputs[ $field_id ];
+			}
+
 			$data[ $field_id ] = $field_type->sanitize_value( $submitted[ $field_id ] ?? '', $field, $context );
+
+			if ( $field_type instanceof AccessoryDataInterface ) {
+				$item = self::normalize_accessory( $field_type->accessory_data( $data[ $field_id ], $field, $context ) );
+
+				if ( null !== $item ) {
+					$accessory[ (string) $field_id ] = $item;
+				}
+			}
+		}
+
+		if ( array() !== $accessory ) {
+			$data[ EntryDataKeys::ACCESSORY ] = $accessory;
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Informazione accessoria ripulita (AP-002): due stringhe di testo semplice, non vuote, al massimo 200 caratteri.
+	 *
+	 * @param mixed $item Valore restituito da `AccessoryDataInterface::accessory_data()`.
+	 * @return array{label: string, value: string}|null
+	 */
+	private static function normalize_accessory( $item ): ?array {
+		if ( ! is_array( $item ) || ! isset( $item['label'], $item['value'] ) || ! is_string( $item['label'] ) || ! is_string( $item['value'] ) ) {
+			return null;
+		}
+
+		$label = mb_substr( sanitize_text_field( $item['label'] ), 0, self::MAX_ACCESSORY_CHARS );
+		$value = mb_substr( sanitize_text_field( $item['value'] ), 0, self::MAX_ACCESSORY_CHARS );
+
+		return '' === $label || '' === $value ? null : array(
+			'label' => $label,
+			'value' => $value,
+		);
 	}
 
 	/**

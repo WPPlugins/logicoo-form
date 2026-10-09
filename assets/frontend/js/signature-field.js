@@ -25,6 +25,24 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	var MAX_WIDTH  = 4096;
 	var MAX_HEIGHT = 1200;
 
+	// AP-016: una firma ripristinata deve poter passare dal server (`SignatureField::DATA_URL_PREFIX`, `MAX_BYTES` = 1 MiB
+	// di PNG, cioè al massimo 4 × ceil( 1 MiB / 3 ) caratteri base64).
+	var DATA_URL_PREFIX     = 'data:image/png;base64,';
+	var MAX_DATA_URL_LENGTH = DATA_URL_PREFIX.length + ( 4 * Math.ceil( ( 1024 * 1024 ) / 3 ) );
+	var BASE64_PATTERN      = /^[A-Za-z0-9+/]+={0,2}$/;
+
+	/**
+	 * @param {*} value Valore da ripristinare.
+	 * @return {boolean} Se è un data URL PNG che il server può accettare.
+	 */
+	function isRestorableDataUrl( value ) {
+		return 'string' === typeof value &&
+			value.length > DATA_URL_PREFIX.length &&
+			value.length <= MAX_DATA_URL_LENGTH &&
+			0 === value.indexOf( DATA_URL_PREFIX ) &&
+			BASE64_PATTERN.test( value.slice( DATA_URL_PREFIX.length ) );
+	}
+
 	/**
 	 * @param {HTMLElement} wrapper Contenitore `.logicoo-form-signature`.
 	 * @return {void}
@@ -43,6 +61,10 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var hasInk   = false;
 		var lastX    = 0;
 		var lastY    = 0;
+		// AP-016: firma ripristinata non ancora disegnata nel canvas (l'immagine si carica in modo asincrono).
+		var pending  = null;
+		var cssWidth  = 0;
+		var cssHeight = 0;
 
 		/**
 		 * Dimensiona il backing store del canvas alla densità di pixel reale
@@ -64,6 +86,8 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 			canvas.width  = Math.round( width * ratio );
 			canvas.height = Math.round( height * ratio );
+			cssWidth      = width;
+			cssHeight     = height;
 			ctx.scale( ratio, ratio );
 			ctx.lineCap     = 'round';
 			ctx.lineJoin    = 'round';
@@ -134,8 +158,53 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		function clear() {
 			ctx.clearRect( 0, 0, canvas.width, canvas.height );
 			hasInk      = false;
+			pending     = null;
 			input.value = '';
 			canvas.focus();
+		}
+
+		/**
+		 * AP-016: rimette una firma salvata da `getState( rootEl, { signature: true } )`. Il valore vale subito per
+		 * l'invio (`pending`); il disegno arriva quando l'immagine è caricata, sotto a un eventuale tratto nuovo
+		 * (`destination-over`), proporzionato all'area attuale.
+		 *
+		 * @param {string} dataUrl Data URL PNG.
+		 * @return {boolean} Se il valore è stato accettato.
+		 */
+		function restore( dataUrl ) {
+			if ( ! isRestorableDataUrl( dataUrl ) ) {
+				return false;
+			}
+
+			ctx.clearRect( 0, 0, canvas.width, canvas.height );
+			hasInk  = true;
+			pending = dataUrl;
+
+			var image = new window.Image();
+
+			image.onload = function () {
+				if ( pending !== dataUrl ) {
+					return; // Cancellata o sostituita nel frattempo.
+				}
+
+				var scale = Math.min( cssWidth / ( image.naturalWidth || cssWidth ), cssHeight / ( image.naturalHeight || cssHeight ) );
+				var drawW = ( image.naturalWidth || cssWidth ) * scale;
+				var drawH = ( image.naturalHeight || cssHeight ) * scale;
+
+				ctx.save();
+				ctx.globalCompositeOperation = 'destination-over';
+				ctx.drawImage( image, ( cssWidth - drawW ) / 2, ( cssHeight - drawH ) / 2, drawW, drawH );
+				ctx.restore();
+				pending = null;
+			};
+			image.onerror = function () {
+				if ( pending === dataUrl ) {
+					clear();
+				}
+			};
+			image.src = dataUrl;
+
+			return true;
 		}
 
 		setupCanvas();
@@ -149,8 +218,9 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		// Esposto sul wrapper (non su una mappa esterna) così `sync()` può raggiungere ogni
 		// istanza senza dover ricostruire lo stato `hasInk` dall'esterno.
 		wrapper.logicooFormSignatureSync = function () {
-			input.value = hasInk ? canvas.toDataURL( 'image/png' ) : '';
+			input.value = hasInk ? ( pending || canvas.toDataURL( 'image/png' ) ) : '';
 		};
+		wrapper.logicooFormSignatureRestore = restore;
 	}
 
 	/**
@@ -181,8 +251,29 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		} );
 	}
 
+	/**
+	 * AP-016: ripristina la firma di un campo del form.
+	 *
+	 * @param {HTMLElement} rootEl  Contenitore del form.
+	 * @param {string}      fieldId Id del campo firma.
+	 * @param {string}      dataUrl Data URL PNG salvato.
+	 * @return {boolean} Se la firma è stata accettata (area avviata e valore valido).
+	 */
+	function restore( rootEl, fieldId, dataUrl ) {
+		if ( ! /^[A-Za-z0-9_-]+$/.test( String( fieldId ) ) ) {
+			return false;
+		}
+
+		var holder  = rootEl.querySelector( '[data-logicoo-form-field="' + fieldId + '"]' );
+		var wrapper = holder ? holder.querySelector( '.logicoo-form-signature' ) : null;
+
+		return !! ( wrapper && 'function' === typeof wrapper.logicooFormSignatureRestore && wrapper.logicooFormSignatureRestore( dataUrl ) );
+	}
+
 	LFF.SignatureField = {
 		init: init,
-		sync: sync
+		sync: sync,
+		restore: restore,
+		isRestorableDataUrl: isRestorableDataUrl
 	};
 } )( window.LogicooFormFrontend );

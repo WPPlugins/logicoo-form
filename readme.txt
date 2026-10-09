@@ -1,11 +1,11 @@
 === Logicoo Form ===
 Contributors: logicoo
-Donate link: https://logicoo.dev/wordpress/logicoo-form-donations/
+Donate link: https://logicoo.dev/wordpress-solutions/logicoo-form-donations/
 Tags: form, form builder, multi-step form, contact form, pdf
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -102,10 +102,19 @@ The built-in PDF generator (the `dompdf/dompdf` library, bundled with the plugin
 
 == Changelog ==
 
+= 1.1.0 =
+* New: public extension points for add-ons: extra inputs and an extra information line saved with a field, values kept after an error without JavaScript, a "field" setting row in the builder, an admin menu hook, and JavaScript functions to start a form added after page load and to save and restore its answers.
+* New: a notice in the builder for fields of an add-on that is not active.
+* Fix: a star rating saved with "Save and continue later" is shown again when the visitor resumes the form.
+* Changed: links to logicoo.dev point to the new /wordpress-solutions/ pages (old links are redirected).
+
 = 1.0.0 =
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.1.0 =
+Adds extension points for add-ons and fixes the star rating when resuming a saved form. No database changes.
 
 = 1.0.0 =
 Initial release.

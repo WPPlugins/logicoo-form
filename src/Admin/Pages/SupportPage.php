@@ -35,35 +35,35 @@ final class SupportPage {
 	 *
 	 * @var string
 	 */
-	private const SUPPORT_URL = 'https://logicoo.dev/wordpress/logicoo-form-support/';
+	private const SUPPORT_URL = 'https://logicoo.dev/wordpress-solutions/logicoo-form-support/';
 
 	/**
 	 * URL della pagina FAQ esterna.
 	 *
 	 * @var string
 	 */
-	private const FAQ_URL = 'https://logicoo.dev/wordpress/logicoo-form-faq/';
+	private const FAQ_URL = 'https://logicoo.dev/wordpress-solutions/logicoo-form-faq/';
 
 	/**
 	 * URL della pagina Logicoo Form sul sito Logicoo.dev.
 	 *
 	 * @var string
 	 */
-	private const LOGICOO_FORM_URL = 'https://logicoo.dev/wordpress/logicoo-form/';
+	private const LOGICOO_FORM_URL = 'https://logicoo.dev/wordpress-solutions/logicoo-form/';
 
 	/**
 	 * URL della pagina Add-ons di Logicoo Form.
 	 *
 	 * @var string
 	 */
-	private const ADDONS_URL = 'https://logicoo.dev/wordpress/logicoo-form-addons/';
+	private const ADDONS_URL = 'https://logicoo.dev/wordpress-solutions/logicoo-form-addons/';
 
 	/**
 	 * URL della pagina donazioni di Logicoo Form.
 	 *
 	 * @var string
 	 */
-	private const DONATE_URL = 'https://logicoo.dev/wordpress/logicoo-form-donations/';
+	private const DONATE_URL = 'https://logicoo.dev/wordpress-solutions/logicoo-form-donations/';
 
 	/**
 	 * URL del changelog: la scheda "Development" della pagina del plugin su WordPress.org,

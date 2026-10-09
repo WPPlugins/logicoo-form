@@ -18,6 +18,7 @@ use LogicooForm\Form\FormRepository;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Support\Capabilities;
+use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Support\Nonces;
 
 /**
@@ -213,14 +214,13 @@ final class CsvEntriesExporter {
 		}
 
 		$data      = json_decode( (string) $entry->entry_data, true );
-		$data      = is_array( $data ) ? $data : array();
-		$reference = isset( $data['_reference'] ) ? (string) $data['_reference'] : '';
-		unset( $data['_reference'] );
+		$parts     = EntryDataKeys::split( is_array( $data ) ? $data : array() );
+		$reference = $parts['reference'];
 
 		$values = array();
 		$labels = array();
 
-		foreach ( EntryDataFormatter::build_detail_rows( $data, $field_meta_cache[ $form_id ] ) as $detail_row ) {
+		foreach ( EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta_cache[ $form_id ], $parts['accessory'] ) as $detail_row ) {
 			$values[ $detail_row['id'] ] = $detail_row['value'];
 			$labels[ $detail_row['id'] ] = '' !== $detail_row['label'] ? $detail_row['label'] : $detail_row['id'];
 		}

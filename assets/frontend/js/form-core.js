@@ -30,6 +30,9 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	// Attesa massima della risposta a un invio (M-08): poi il visitatore può riprovare, con la stessa chiave.
 	var SUBMIT_TIMEOUT_MS = 30000;
 
+	// Controller avviati, uno per contenitore `[data-logicoo-form]` (AP-011: `init()` idempotente).
+	var controllers = [];
+
 	/**
 	 * Chiave di idempotenza di 128 bit (M-08, `Submission\IdempotencyStore`): generata qui e mai dal server,
 	 * che con una cache di pagina darebbe la stessa chiave a più visitatori. Vuota senza `crypto` (il server
@@ -218,6 +221,13 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		this.form.addEventListener( 'input', this.onFieldChange.bind( this ) );
 		this.form.addEventListener( 'change', this.onFieldChange.bind( this ) );
 		this.form.addEventListener( 'submit', this.onSubmit.bind( this ) );
+
+		controllers.push( this );
+
+		// AP-011: un addon sa che il form è pronto, anche se inserito dopo il caricamento.
+		if ( 'function' === typeof window.CustomEvent ) {
+			this.root.dispatchEvent( new window.CustomEvent( 'logicoo-form:ready', { bubbles: true, detail: { formId: String( this.root.getAttribute( 'data-form-id' ) || '' ) } } ) );
+		}
 	};
 
 	/**
@@ -1142,10 +1152,86 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		this.ajaxNoticeEl.textContent = '';
 	};
 
-	function initAll() {
-		document.querySelectorAll( '[data-logicoo-form]' ).forEach( function ( rootEl ) {
+	/**
+	 * @param {HTMLElement} rootEl Contenitore `[data-logicoo-form]`.
+	 * @return {Controller|null} Controller già avviato per questo contenitore.
+	 */
+	function controllerFor( rootEl ) {
+		for ( var i = 0; i < controllers.length; i++ ) {
+			if ( controllers[ i ].root === rootEl ) {
+				return controllers[ i ];
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * API pubblica (AP-011): avvia un form inserito nella pagina dopo il caricamento (popup, page builder). Un form
+	 * già avviato non riparte.
+	 *
+	 * @param {HTMLElement} rootEl Contenitore `[data-logicoo-form]`.
+	 * @return {boolean} `true` se il form è avviato (ora o prima).
+	 */
+	function init( rootEl ) {
+		if ( ! rootEl || 'function' !== typeof rootEl.hasAttribute || ! rootEl.hasAttribute( 'data-logicoo-form' ) ) {
+			return false;
+		}
+
+		if ( ! controllerFor( rootEl ) ) {
 			new Controller( rootEl ); // eslint-disable-line no-new
-		} );
+		}
+
+		return null !== controllerFor( rootEl );
+	}
+
+	/**
+	 * API pubblica (AP-010): fotografia dei valori e della pagina di un form avviato.
+	 *
+	 * @param {HTMLElement} rootEl    Contenitore `[data-logicoo-form]`.
+	 * @param {Object}      [options] `{ signature: true }` include le firme tracciate (AP-016, dato personale: chi lo
+	 *                                conserva lo dichiara).
+	 * @return {Object|null} `{ v, formId, page, values }`, `null` se il form non è avviato.
+	 */
+	function getState( rootEl, options ) {
+		var controller = controllerFor( rootEl );
+
+		return controller && LFF.FormState ? LFF.FormState.capture( controller, options ) : null;
+	}
+
+	/**
+	 * API pubblica (AP-010): rimette i valori di una fotografia, ricalcola condizioni, calcoli e riepilogo, poi
+	 * porta il form alla pagina salvata (se esiste ancora), senza consultare le guardie di pagina.
+	 *
+	 * @param {HTMLElement} rootEl Contenitore `[data-logicoo-form]`.
+	 * @param {Object}      state  Fotografia di `getState()`.
+	 * @return {Object|null} `{ restored, skipped }`, `null` se il form non è avviato o la fotografia non vale per lui.
+	 */
+	function restoreState( rootEl, state ) {
+		var controller = controllerFor( rootEl );
+		var result     = controller && LFF.FormState ? LFF.FormState.apply( controller, state ) : null;
+
+		if ( ! result ) {
+			return null;
+		}
+
+		controller.onFieldChange();
+
+		var page = parseInt( state.page, 10 );
+
+		if ( controller.pages.length > 1 && page >= 0 && page < controller.pages.length ) {
+			controller.goTo( page );
+		}
+
+		return result;
+	}
+
+	LFF.init         = init;
+	LFF.getState     = getState;
+	LFF.restoreState = restoreState;
+
+	function initAll() {
+		document.querySelectorAll( '[data-logicoo-form]' ).forEach( init );
 	}
 
 	if ( 'loading' === document.readyState ) {

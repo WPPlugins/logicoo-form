@@ -819,6 +819,10 @@ final class Assets {
 			'propertiesEmpty'              => __( 'Select a field to edit its properties', 'logicoo-form' ),
 			'propertiesGroupGeneral'       => __( 'General', 'logicoo-form' ),
 			'propertiesGroupField'         => __( 'Field settings', 'logicoo-form' ),
+			'fieldSelectNone'              => __( '— None —', 'logicoo-form' ),
+			/* translators: %s: ID of a field that no longer exists in the form. */
+			'fieldSelectDeleted'           => __( '(deleted field: %s)', 'logicoo-form' ),
+			'unregisteredFieldType'        => __( 'This field belongs to an add-on that is not active. It is kept, but it does not appear on the site until the add-on is activated again.', 'logicoo-form' ),
 			'label'                        => __( 'Label', 'logicoo-form' ),
 			'description'                  => __( 'Description', 'logicoo-form' ),
 			'descriptionPosition'          => __( 'Description position', 'logicoo-form' ),

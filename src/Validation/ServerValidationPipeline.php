@@ -72,12 +72,14 @@ final class ServerValidationPipeline {
 	 * forma del valore (`shape_error()`), poi, se la forma è corretta,
 	 * `FieldTypeInterface::validate()`: un campo produce al più l'errore di forma.
 	 *
-	 * @param array<string, array<string, mixed>> $visible_fields Campi visibili, indicizzati per id.
-	 * @param array<string, array<string, mixed>> $fields_by_id   Tutti i campi noti (contesto dei tipi che dipendono da altri campi).
-	 * @param array<string, mixed>                $submitted      Valori inviati, indicizzati per id.
+	 * @param array<string, array<string, mixed>>  $visible_fields Campi visibili, indicizzati per id.
+	 * @param array<string, array<string, mixed>>  $fields_by_id   Tutti i campi noti (contesto dei tipi che dipendono da altri campi).
+	 * @param array<string, mixed>                 $submitted      Valori inviati, indicizzati per id.
+	 * @param array<string, array<string, string>> $extra_inputs  Dati in più per id (AP-001, `Submission\ExtraInputs`): nel
+	 *                                                              contesto come `extra_inputs`, solo per i campi che ne hanno.
 	 * @return ValidationResult
 	 */
-	public function validate_fields( array $visible_fields, array $fields_by_id, array $submitted ): ValidationResult {
+	public function validate_fields( array $visible_fields, array $fields_by_id, array $submitted, array $extra_inputs = array() ): ValidationResult {
 		$errors       = array();
 		$field_errors = array();
 
@@ -101,6 +103,10 @@ final class ServerValidationPipeline {
 				'submitted'    => $submitted,
 				'fields_by_id' => $fields_by_id,
 			);
+
+			if ( isset( $extra_inputs[ $field_id ] ) ) {
+				$context['extra_inputs'] = $extra_inputs[ $field_id ];
+			}
 
 			$result = $field_type->validate( $value, $field, $context );
 

@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Logicoo Form 1.0.0\n"
+"Project-Id-Version: Logicoo Form 1.1.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/logicoo-form\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-06T09:05:32+00:00\n"
+"POT-Creation-Date: 2026-10-09T08:47:50+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: logicoo-form\n"
@@ -25,7 +25,7 @@ msgstr ""
 
 #. Plugin URI of the plugin
 #: logicoo-form.php
-msgid "https://logicoo.dev/wordpress/logicoo-form/"
+msgid "https://logicoo.dev/wordpress-solutions/logicoo-form/"
 msgstr ""
 
 #. Description of the plugin
@@ -45,13 +45,13 @@ msgstr ""
 
 #: src/Admin/Assets.php:275
 #: src/Form/FormMetaSchema.php:285
-#: src/Frontend/Assets.php:275
+#: src/Frontend/Assets.php:279
 msgid "Next"
 msgstr ""
 
 #: src/Admin/Assets.php:276
 #: src/Form/FormMetaSchema.php:291
-#: src/Frontend/Assets.php:276
+#: src/Frontend/Assets.php:280
 msgid "Back"
 msgstr ""
 
@@ -105,8 +105,8 @@ msgid "Reference (REF)"
 msgstr ""
 
 #: src/Admin/Assets.php:484
-#: src/Admin/Pages/EntriesPage.php:423
-#: src/ImportExport/CsvEntriesExporter.php:145
+#: src/Admin/Pages/EntriesPage.php:424
+#: src/ImportExport/CsvEntriesExporter.php:146
 #: src/PostType/FormPostType.php:112
 #: src/PostType/FormPostType.php:113
 #: src/Privacy/PrivacyIntegration.php:169
@@ -115,12 +115,12 @@ msgid "Form"
 msgstr ""
 
 #: src/Admin/Assets.php:485
-#: src/Admin/Pages/EntriesPage.php:424
+#: src/Admin/Pages/EntriesPage.php:425
 #: src/Admin/Pages/StatisticsPage.php:277
-#: src/Admin/Pages/SupportPage.php:209
+#: src/Admin/Pages/SupportPage.php:214
 #: src/Fields/DateManualField.php:46
 #: src/Fields/DateManualField.php:54
-#: src/ImportExport/CsvEntriesExporter.php:147
+#: src/ImportExport/CsvEntriesExporter.php:148
 #: src/Privacy/PrivacyIntegration.php:173
 #: src/Privacy/PrivacyIntegration.php:405
 msgid "Date"
@@ -146,7 +146,7 @@ msgid "Close"
 msgstr ""
 
 #: src/Admin/Assets.php:490
-#: src/Email/PlaceholderReplacer.php:327
+#: src/Email/PlaceholderReplacer.php:340
 msgid "Other fields"
 msgstr ""
 
@@ -236,67 +236,67 @@ msgid "Only send if…"
 msgstr ""
 
 #: src/Admin/Assets.php:600
-#: src/Admin/Assets.php:869
+#: src/Admin/Assets.php:873
 msgid "All conditions (AND)"
 msgstr ""
 
 #: src/Admin/Assets.php:601
-#: src/Admin/Assets.php:870
+#: src/Admin/Assets.php:874
 msgid "At least one condition (OR)"
 msgstr ""
 
 #: src/Admin/Assets.php:602
-#: src/Admin/Assets.php:871
+#: src/Admin/Assets.php:875
 msgid "+ Add condition"
 msgstr ""
 
 #: src/Admin/Assets.php:603
-#: src/Admin/Assets.php:872
+#: src/Admin/Assets.php:876
 msgid "Remove condition"
 msgstr ""
 
 #: src/Admin/Assets.php:604
-#: src/Admin/Assets.php:873
+#: src/Admin/Assets.php:877
 msgid "If field"
 msgstr ""
 
 #: src/Admin/Assets.php:605
-#: src/Admin/Assets.php:874
+#: src/Admin/Assets.php:878
 msgid "Comparison"
 msgstr ""
 
 #: src/Admin/Assets.php:606
-#: src/Admin/Assets.php:875
+#: src/Admin/Assets.php:879
 msgid "is filled in"
 msgstr ""
 
 #: src/Admin/Assets.php:607
-#: src/Admin/Assets.php:876
+#: src/Admin/Assets.php:880
 msgid "is = to"
 msgstr ""
 
 #: src/Admin/Assets.php:608
-#: src/Admin/Assets.php:877
+#: src/Admin/Assets.php:881
 msgid "is different from"
 msgstr ""
 
 #: src/Admin/Assets.php:609
-#: src/Admin/Assets.php:878
+#: src/Admin/Assets.php:882
 msgid "is > than"
 msgstr ""
 
 #: src/Admin/Assets.php:610
-#: src/Admin/Assets.php:879
+#: src/Admin/Assets.php:883
 msgid "is > or = to"
 msgstr ""
 
 #: src/Admin/Assets.php:611
-#: src/Admin/Assets.php:880
+#: src/Admin/Assets.php:884
 msgid "is < than"
 msgstr ""
 
 #: src/Admin/Assets.php:612
-#: src/Admin/Assets.php:881
+#: src/Admin/Assets.php:885
 msgid "value (comma-separate for multiple values)"
 msgstr ""
 
@@ -326,7 +326,7 @@ msgid "Rule"
 msgstr ""
 
 #: src/Admin/Assets.php:705
-#: src/Admin/Assets.php:926
+#: src/Admin/Assets.php:930
 msgid "Limit type"
 msgstr ""
 
@@ -369,7 +369,7 @@ msgid "Maximum allowed"
 msgstr ""
 
 #: src/Admin/Assets.php:716
-#: src/Admin/Assets.php:972
+#: src/Admin/Assets.php:976
 msgid "Source field"
 msgstr ""
 
@@ -477,7 +477,7 @@ msgid "No fields on this page"
 msgstr ""
 
 #: src/Admin/Assets.php:800
-#: src/Frontend/Assets.php:297
+#: src/Frontend/Assets.php:301
 msgid "Edit"
 msgstr ""
 
@@ -537,7 +537,7 @@ msgid "After: %s"
 msgstr ""
 
 #: src/Admin/Assets.php:816
-#: src/Frontend/Assets.php:329
+#: src/Frontend/Assets.php:333
 msgid "Cancel"
 msgstr ""
 
@@ -560,583 +560,597 @@ msgid "Field settings"
 msgstr ""
 
 #: src/Admin/Assets.php:822
-msgid "Label"
+msgid "— None —"
 msgstr ""
 
-#: src/Admin/Assets.php:823
-msgid "Description"
-msgstr ""
-
+#. translators: %s: ID of a field that no longer exists in the form.
 #: src/Admin/Assets.php:824
-msgid "Description position"
+#, php-format
+msgid "(deleted field: %s)"
 msgstr ""
 
 #: src/Admin/Assets.php:825
-msgid "After the label"
+msgid "This field belongs to an add-on that is not active. It is kept, but it does not appear on the site until the add-on is activated again."
 msgstr ""
 
 #: src/Admin/Assets.php:826
-msgid "After the field"
+msgid "Label"
 msgstr ""
 
 #: src/Admin/Assets.php:827
-msgid "Required field"
+msgid "Description"
 msgstr ""
 
 #: src/Admin/Assets.php:828
-msgid "Exclude from saved entries and email notifications"
+msgid "Description position"
 msgstr ""
 
 #: src/Admin/Assets.php:829
-msgid "Column width"
+msgid "After the label"
 msgstr ""
 
 #: src/Admin/Assets.php:830
-msgid "Full width"
+msgid "After the field"
 msgstr ""
 
 #: src/Admin/Assets.php:831
-msgid "Half width"
+msgid "Required field"
 msgstr ""
 
 #: src/Admin/Assets.php:832
-msgid "One third"
+msgid "Exclude from saved entries and email notifications"
 msgstr ""
 
 #: src/Admin/Assets.php:833
-msgid "Copy field ID"
+msgid "Column width"
 msgstr ""
 
 #: src/Admin/Assets.php:834
-msgid "Copied!"
+msgid "Full width"
 msgstr ""
 
 #: src/Admin/Assets.php:835
-msgid "Options (one per line)"
+msgid "Half width"
 msgstr ""
 
 #: src/Admin/Assets.php:836
-msgid "+ Add option"
+msgid "One third"
 msgstr ""
 
 #: src/Admin/Assets.php:837
+msgid "Copy field ID"
+msgstr ""
+
+#: src/Admin/Assets.php:838
+msgid "Copied!"
+msgstr ""
+
+#: src/Admin/Assets.php:839
+msgid "Options (one per line)"
+msgstr ""
+
+#: src/Admin/Assets.php:840
+msgid "+ Add option"
+msgstr ""
+
+#: src/Admin/Assets.php:841
 msgid "Remove option"
 msgstr ""
 
 #. translators: %d: numero progressivo della nuova opzione aggiunta (sostituito lato JS).
-#: src/Admin/Assets.php:839
+#: src/Admin/Assets.php:843
 #, php-format
 msgid "Option %d"
 msgstr ""
 
-#: src/Admin/Assets.php:840
+#: src/Admin/Assets.php:844
 msgid "Value"
 msgstr ""
 
-#: src/Admin/Assets.php:841
+#: src/Admin/Assets.php:845
 msgid "The value must be a number (e.g. 5 or -2.5), or empty."
 msgstr ""
 
-#: src/Admin/Assets.php:843
-#: src/Admin/Assets.php:956
+#: src/Admin/Assets.php:847
+#: src/Admin/Assets.php:960
 msgid "Tiered quantity pricing"
 msgstr ""
 
-#: src/Admin/Assets.php:844
+#: src/Admin/Assets.php:848
 msgid "Configure tiers"
 msgstr ""
 
-#: src/Admin/Assets.php:845
+#: src/Admin/Assets.php:849
 msgid "Hide tiers"
 msgstr ""
 
-#: src/Admin/Assets.php:846
+#: src/Admin/Assets.php:850
 msgid "Done"
 msgstr ""
 
 #. translators: %d: numero di fasce configurate (sostituito lato JS). Usata quando %d è 1.
-#: src/Admin/Assets.php:848
+#: src/Admin/Assets.php:852
 #, php-format
 msgid "%d tier"
 msgstr ""
 
 #. translators: %d: numero di fasce configurate (sostituito lato JS). Usata quando %d è diverso da 1.
-#: src/Admin/Assets.php:850
+#: src/Admin/Assets.php:854
 #, php-format
 msgid "%d tiers"
 msgstr ""
 
-#: src/Admin/Assets.php:851
+#: src/Admin/Assets.php:855
 msgid "+ Add tier"
 msgstr ""
 
-#: src/Admin/Assets.php:852
+#: src/Admin/Assets.php:856
 msgid "Remove tier"
 msgstr ""
 
-#: src/Admin/Assets.php:853
+#: src/Admin/Assets.php:857
 msgid "From (quantity)"
 msgstr ""
 
-#: src/Admin/Assets.php:854
+#: src/Admin/Assets.php:858
 msgid "To (quantity)"
 msgstr ""
 
-#: src/Admin/Assets.php:855
+#: src/Admin/Assets.php:859
 msgid "Calculation mode"
 msgstr ""
 
-#: src/Admin/Assets.php:856
+#: src/Admin/Assets.php:860
 msgid "Unit price for the reached tier"
 msgstr ""
 
-#: src/Admin/Assets.php:857
+#: src/Admin/Assets.php:861
 msgid "Progressive tiers (like tax brackets)"
 msgstr ""
 
-#: src/Admin/Assets.php:858
+#: src/Admin/Assets.php:862
 msgid "Fixed price for the whole tier"
 msgstr ""
 
-#: src/Admin/Assets.php:859
+#: src/Admin/Assets.php:863
 msgid "If the quantity exceeds the last tier"
 msgstr ""
 
-#: src/Admin/Assets.php:860
+#: src/Admin/Assets.php:864
 msgid "Block submission"
 msgstr ""
 
-#: src/Admin/Assets.php:861
+#: src/Admin/Assets.php:865
 msgid "Extend the last tier"
 msgstr ""
 
-#: src/Admin/Assets.php:862
+#: src/Admin/Assets.php:866
 msgid "Add at least one tier."
 msgstr ""
 
-#: src/Admin/Assets.php:863
+#: src/Admin/Assets.php:867
 msgid "Each tier must have integer minimum and maximum values, with the minimum not greater than the maximum."
 msgstr ""
 
-#: src/Admin/Assets.php:864
+#: src/Admin/Assets.php:868
 msgid "Tiers cannot overlap."
 msgstr ""
 
-#: src/Admin/Assets.php:865
+#: src/Admin/Assets.php:869
 msgid "Tiers must be contiguous: each tier's maximum must be exactly 1 less than the next tier's minimum, leaving no uncovered quantities."
 msgstr ""
 
-#: src/Admin/Assets.php:867
+#: src/Admin/Assets.php:871
 msgid "Not available: a Total field in this form already has automatic summing of all fields enabled (the two modes are not compatible)."
 msgstr ""
 
-#: src/Admin/Assets.php:868
+#: src/Admin/Assets.php:872
 msgid "Conditional logic"
 msgstr ""
 
-#: src/Admin/Assets.php:882
+#: src/Admin/Assets.php:886
 msgid "Sub-field 1"
 msgstr ""
 
-#: src/Admin/Assets.php:883
+#: src/Admin/Assets.php:887
 msgid "Sub-field 2"
 msgstr ""
 
-#: src/Admin/Assets.php:884
+#: src/Admin/Assets.php:888
 msgid "Placeholder"
 msgstr ""
 
-#: src/Admin/Assets.php:885
+#: src/Admin/Assets.php:889
 msgid "Minimum length"
 msgstr ""
 
-#: src/Admin/Assets.php:886
+#: src/Admin/Assets.php:890
 msgid "Maximum length"
 msgstr ""
 
-#: src/Admin/Assets.php:887
+#: src/Admin/Assets.php:891
 msgid "Character type"
 msgstr ""
 
-#: src/Admin/Assets.php:888
+#: src/Admin/Assets.php:892
 msgid "Any"
 msgstr ""
 
-#: src/Admin/Assets.php:889
+#: src/Admin/Assets.php:893
 msgid "Letters only"
 msgstr ""
 
-#: src/Admin/Assets.php:890
+#: src/Admin/Assets.php:894
 msgid "Numbers only"
 msgstr ""
 
-#: src/Admin/Assets.php:891
+#: src/Admin/Assets.php:895
 msgid "Letters and numbers"
 msgstr ""
 
-#: src/Admin/Assets.php:892
+#: src/Admin/Assets.php:896
 msgid "Show on a single line"
 msgstr ""
 
-#: src/Admin/Assets.php:893
+#: src/Admin/Assets.php:897
 msgid "Selection type"
 msgstr ""
 
-#: src/Admin/Assets.php:894
+#: src/Admin/Assets.php:898
 msgid "Single"
 msgstr ""
 
-#: src/Admin/Assets.php:895
+#: src/Admin/Assets.php:899
 msgid "Multiple"
 msgstr ""
 
-#: src/Admin/Assets.php:896
+#: src/Admin/Assets.php:900
 msgid "Placeholder text"
 msgstr ""
 
-#: src/Admin/Assets.php:897
+#: src/Admin/Assets.php:901
 msgid "Enable search among options on the frontend"
 msgstr ""
 
-#: src/Admin/Assets.php:898
+#: src/Admin/Assets.php:902
 #: src/Fields/HtmlField.php:45
 msgid "HTML code"
 msgstr ""
 
-#: src/Admin/Assets.php:899
+#: src/Admin/Assets.php:903
 msgid "Allowed extensions (comma-separated)"
 msgstr ""
 
-#: src/Admin/Assets.php:900
+#: src/Admin/Assets.php:904
 msgid "Maximum number of files"
 msgstr ""
 
-#: src/Admin/Assets.php:901
+#: src/Admin/Assets.php:905
 msgid "Maximum file size (MB)"
 msgstr ""
 
-#: src/Admin/Assets.php:902
+#: src/Admin/Assets.php:906
 msgid "Enable the international prefix"
 msgstr ""
 
-#: src/Admin/Assets.php:903
+#: src/Admin/Assets.php:907
 msgid "Restrict to a preset prefix"
 msgstr ""
 
-#: src/Admin/Assets.php:904
+#: src/Admin/Assets.php:908
 msgid "Preset prefix"
 msgstr ""
 
-#: src/Admin/Assets.php:905
+#: src/Admin/Assets.php:909
 msgid "Require an exact number of digits"
 msgstr ""
 
-#: src/Admin/Assets.php:906
+#: src/Admin/Assets.php:910
 msgid "Required number of digits"
 msgstr ""
 
-#: src/Admin/Assets.php:907
+#: src/Admin/Assets.php:911
 msgid "Format"
 msgstr ""
 
-#: src/Admin/Assets.php:908
+#: src/Admin/Assets.php:912
 msgid "24-hour"
 msgstr ""
 
-#: src/Admin/Assets.php:909
+#: src/Admin/Assets.php:913
 msgid "12-hour (AM/PM)"
 msgstr ""
 
-#: src/Admin/Assets.php:910
+#: src/Admin/Assets.php:914
 msgid "Input mode"
 msgstr ""
 
-#: src/Admin/Assets.php:911
+#: src/Admin/Assets.php:915
 msgid "Dropdown menu"
 msgstr ""
 
-#: src/Admin/Assets.php:912
+#: src/Admin/Assets.php:916
 msgid "Text fields"
 msgstr ""
 
-#: src/Admin/Assets.php:913
+#: src/Admin/Assets.php:917
 msgid "Selectable minute interval"
 msgstr ""
 
-#: src/Admin/Assets.php:914
+#: src/Admin/Assets.php:918
 msgid "Every minute"
 msgstr ""
 
-#: src/Admin/Assets.php:915
+#: src/Admin/Assets.php:919
 msgid "Every 5 minutes"
 msgstr ""
 
-#: src/Admin/Assets.php:916
+#: src/Admin/Assets.php:920
 msgid "Every 10 minutes"
 msgstr ""
 
-#: src/Admin/Assets.php:917
+#: src/Admin/Assets.php:921
 msgid "Every 15 minutes"
 msgstr ""
 
-#: src/Admin/Assets.php:918
+#: src/Admin/Assets.php:922
 msgid "Every 20 minutes"
 msgstr ""
 
-#: src/Admin/Assets.php:919
+#: src/Admin/Assets.php:923
 msgid "Every 30 minutes"
 msgstr ""
 
-#: src/Admin/Assets.php:920
+#: src/Admin/Assets.php:924
 #: src/Settings/SettingsSchema.php:507
 msgid "Date format"
 msgstr ""
 
-#: src/Admin/Assets.php:921
+#: src/Admin/Assets.php:925
 #: src/Settings/SettingsSchema.php:509
 msgid "DD/MM/YYYY"
 msgstr ""
 
-#: src/Admin/Assets.php:922
+#: src/Admin/Assets.php:926
 #: src/Settings/SettingsSchema.php:510
 msgid "MM/DD/YYYY"
 msgstr ""
 
-#: src/Admin/Assets.php:923
+#: src/Admin/Assets.php:927
 #: src/Settings/SettingsSchema.php:511
 msgid "YYYY-MM-DD"
 msgstr ""
 
-#: src/Admin/Assets.php:924
+#: src/Admin/Assets.php:928
 msgid "Verify the date is real"
 msgstr ""
 
-#: src/Admin/Assets.php:925
+#: src/Admin/Assets.php:929
 msgid "Limit the allowed period"
 msgstr ""
 
-#: src/Admin/Assets.php:927
+#: src/Admin/Assets.php:931
 msgid "After"
 msgstr ""
 
-#: src/Admin/Assets.php:928
+#: src/Admin/Assets.php:932
 msgid "Before"
 msgstr ""
 
-#: src/Admin/Assets.php:929
+#: src/Admin/Assets.php:933
 msgid "Reference date"
 msgstr ""
 
-#: src/Admin/Assets.php:936
+#: src/Admin/Assets.php:940
 #: src/Validation/Rules/DateFormatSupport.php:107
 msgid "dd/mm/yyyy"
 msgstr ""
 
-#: src/Admin/Assets.php:937
+#: src/Admin/Assets.php:941
 #: src/Validation/Rules/DateFormatSupport.php:100
 msgid "mm/dd/yyyy"
 msgstr ""
 
-#: src/Admin/Assets.php:938
+#: src/Admin/Assets.php:942
 #: src/Validation/Rules/DateFormatSupport.php:104
 msgid "yyyy-mm-dd"
 msgstr ""
 
-#: src/Admin/Assets.php:939
+#: src/Admin/Assets.php:943
 msgid "Rating mode"
 msgstr ""
 
-#: src/Admin/Assets.php:940
+#: src/Admin/Assets.php:944
 msgid "Star system (1 to 5)"
 msgstr ""
 
-#: src/Admin/Assets.php:941
+#: src/Admin/Assets.php:945
 msgid "Score system (1 to 10)"
 msgstr ""
 
-#: src/Admin/Assets.php:942
+#: src/Admin/Assets.php:946
 msgid "Slider starting value (1-10)"
 msgstr ""
 
-#: src/Admin/Assets.php:944
 #: src/Admin/Assets.php:948
+#: src/Admin/Assets.php:952
 msgid "Default value"
 msgstr ""
 
-#: src/Admin/Assets.php:945
+#: src/Admin/Assets.php:949
 msgid "Require a valid URL format (http:// or https://)"
 msgstr ""
 
-#: src/Admin/Assets.php:946
+#: src/Admin/Assets.php:950
 msgid "Minimum"
 msgstr ""
 
-#: src/Admin/Assets.php:947
+#: src/Admin/Assets.php:951
 msgid "Maximum"
 msgstr ""
 
-#: src/Admin/Assets.php:949
+#: src/Admin/Assets.php:953
 msgid "Step"
 msgstr ""
 
-#: src/Admin/Assets.php:950
+#: src/Admin/Assets.php:954
 msgid "Show limits"
 msgstr ""
 
-#: src/Admin/Assets.php:951
+#: src/Admin/Assets.php:955
 msgid "Allow manual entry (hides the +/− buttons)"
 msgstr ""
 
-#: src/Admin/Assets.php:953
+#: src/Admin/Assets.php:957
 msgid "Price"
 msgstr ""
 
-#: src/Admin/Assets.php:954
+#: src/Admin/Assets.php:958
 msgid "No price"
 msgstr ""
 
-#: src/Admin/Assets.php:955
-#: src/Admin/Assets.php:957
+#: src/Admin/Assets.php:959
+#: src/Admin/Assets.php:961
 msgid "Unit price"
 msgstr ""
 
-#: src/Admin/Assets.php:958
+#: src/Admin/Assets.php:962
 msgid "Field price × quantity"
 msgstr ""
 
-#: src/Admin/Assets.php:959
+#: src/Admin/Assets.php:963
 msgid "Add a divider line"
 msgstr ""
 
-#: src/Admin/Assets.php:960
+#: src/Admin/Assets.php:964
 msgid "Display mode"
 msgstr ""
 
-#: src/Admin/Assets.php:961
+#: src/Admin/Assets.php:965
 msgid "Number"
 msgstr ""
 
-#: src/Admin/Assets.php:962
+#: src/Admin/Assets.php:966
 msgid "Currency"
 msgstr ""
 
-#: src/Admin/Assets.php:963
+#: src/Admin/Assets.php:967
 msgid "Number of decimals"
 msgstr ""
 
-#: src/Admin/Assets.php:964
+#: src/Admin/Assets.php:968
 msgid "Currency symbol"
 msgstr ""
 
-#: src/Admin/Assets.php:965
+#: src/Admin/Assets.php:969
 msgid "Symbol position"
 msgstr ""
 
-#: src/Admin/Assets.php:966
+#: src/Admin/Assets.php:970
 msgid "Before the number"
 msgstr ""
 
-#: src/Admin/Assets.php:967
+#: src/Admin/Assets.php:971
 msgid "After the number"
 msgstr ""
 
-#: src/Admin/Assets.php:968
+#: src/Admin/Assets.php:972
 msgid "Automatically sum every value field in the form (ignores the source fields below)"
 msgstr ""
 
-#: src/Admin/Assets.php:970
+#: src/Admin/Assets.php:974
 msgid "Not available: the form contains at least one option with tiered quantity pricing (the two modes are not compatible)."
 msgstr ""
 
-#: src/Admin/Assets.php:971
+#: src/Admin/Assets.php:975
 msgid "Source fields"
 msgstr ""
 
-#: src/Admin/Assets.php:973
+#: src/Admin/Assets.php:977
 msgid "— Select a field —"
 msgstr ""
 
-#: src/Admin/Assets.php:974
+#: src/Admin/Assets.php:978
 msgid "Multiply by"
 msgstr ""
 
-#: src/Admin/Assets.php:975
-#: src/Admin/Assets.php:976
+#: src/Admin/Assets.php:979
+#: src/Admin/Assets.php:980
 msgid "Direct sum"
 msgstr ""
 
 #. translators: %s: etichetta del campo Quantità associato (sostituito lato JS).
-#: src/Admin/Assets.php:978
+#: src/Admin/Assets.php:982
 #, php-format
 msgid "× %s"
 msgstr ""
 
-#: src/Admin/Assets.php:979
+#: src/Admin/Assets.php:983
 msgid "Remove source field"
 msgstr ""
 
 #. translators: %d: massimo consigliato per il campo Quantità collegato, calcolato dall'ultima fascia (sostituito lato JS).
-#: src/Admin/Assets.php:981
+#: src/Admin/Assets.php:985
 #, php-format
 msgid "A linked option has price tiers that block submission beyond a certain quantity: to avoid this, set \"Maximum\" on the linked Quantity field to %d or less."
 msgstr ""
 
-#: src/Admin/Assets.php:982
+#: src/Admin/Assets.php:986
 msgid "+ Add source field"
 msgstr ""
 
-#: src/Admin/Assets.php:983
+#: src/Admin/Assets.php:987
 msgid "No field available: add a numeric value to an option of a Select, Checkbox, or Radio button field to use it here."
 msgstr ""
 
-#: src/Admin/Assets.php:984
+#: src/Admin/Assets.php:988
 msgid "Delete this field?"
 msgstr ""
 
 #. translators: %d: numero di campi presenti nel form (sostituito lato JS). Usata quando %d è 1.
-#: src/Admin/Assets.php:986
+#: src/Admin/Assets.php:990
 #, php-format
 msgid "%d field"
 msgstr ""
 
 #. translators: %d: numero di campi presenti nel form (sostituito lato JS). Usata quando %d è diverso da 1.
-#: src/Admin/Assets.php:988
+#: src/Admin/Assets.php:992
 #, php-format
 msgid "%d fields"
 msgstr ""
 
 #. translators: %d: numero di condizioni impostate nel form (sostituito lato JS). Usata quando %d è 1.
-#: src/Admin/Assets.php:990
+#: src/Admin/Assets.php:994
 #, php-format
 msgid "%d condition"
 msgstr ""
 
 #. translators: %d: numero di condizioni impostate nel form (sostituito lato JS). Usata quando %d è diverso da 1.
-#: src/Admin/Assets.php:992
+#: src/Admin/Assets.php:996
 #, php-format
 msgid "%d conditions"
 msgstr ""
 
 #. translators: %d: numero di pagine del form (sostituito lato JS). Usata quando %d è 1.
-#: src/Admin/Assets.php:994
+#: src/Admin/Assets.php:998
 #, php-format
 msgid "%d page"
 msgstr ""
 
 #. translators: %d: numero di pagine del form (sostituito lato JS). Usata quando %d è diverso da 1.
-#: src/Admin/Assets.php:996
+#: src/Admin/Assets.php:1000
 #, php-format
 msgid "%d pages"
 msgstr ""
 
 #. translators: %d: numero di notifiche email del form (sostituito lato JS). Usata quando %d è 1.
-#: src/Admin/Assets.php:998
+#: src/Admin/Assets.php:1002
 #, php-format
 msgid "%d email notification"
 msgstr ""
 
 #. translators: %d: numero di notifiche email del form (sostituito lato JS). Usata quando %d è diverso da 1.
-#: src/Admin/Assets.php:1000
+#: src/Admin/Assets.php:1004
 #, php-format
 msgid "%d email notifications"
 msgstr ""
@@ -1156,7 +1170,7 @@ msgstr ""
 
 #: src/Admin/MenuManager.php:138
 #: src/Admin/MenuManager.php:139
-#: src/Admin/Pages/EntriesPage.php:216
+#: src/Admin/Pages/EntriesPage.php:217
 msgid "Entries"
 msgstr ""
 
@@ -1175,25 +1189,25 @@ msgstr ""
 msgid "Import"
 msgstr ""
 
-#: src/Admin/MenuManager.php:177
-#: src/Admin/MenuManager.php:178
+#: src/Admin/MenuManager.php:187
+#: src/Admin/MenuManager.php:188
 #: src/Admin/Pages/SupportPage.php:88
 msgid "Support"
 msgstr ""
 
-#: src/Admin/MetaBoxes/BuilderMetaBox.php:100
+#: src/Admin/MetaBoxes/BuilderMetaBox.php:101
 msgid "Form Builder"
 msgstr ""
 
-#: src/Admin/MetaBoxes/BuilderMetaBox.php:128
+#: src/Admin/MetaBoxes/BuilderMetaBox.php:129
 msgid "Export form (JSON)"
 msgstr ""
 
-#: src/Admin/MetaBoxes/BuilderMetaBox.php:143
+#: src/Admin/MetaBoxes/BuilderMetaBox.php:144
 msgid "Resize the \"Field properties\" panel"
 msgstr ""
 
-#: src/Admin/MetaBoxes/BuilderMetaBox.php:148
+#: src/Admin/MetaBoxes/BuilderMetaBox.php:149
 msgid "The visual builder requires JavaScript to be enabled in your browser."
 msgstr ""
 
@@ -1224,7 +1238,7 @@ msgid "Choose image"
 msgstr ""
 
 #: src/Admin/MetaBoxes/FormSettingsMetaBox.php:308
-#: src/Frontend/Assets.php:289
+#: src/Frontend/Assets.php:293
 msgid "Remove"
 msgstr ""
 
@@ -1248,78 +1262,78 @@ msgstr ""
 msgid "At least one notification recipient is not a valid email address and will not receive any email. Separate several addresses with a comma."
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:222
+#: src/Admin/Pages/EntriesPage.php:223
 msgid "No entries received yet."
 msgstr ""
 
 #. translators: %s: numero totale di risposte.
-#: src/Admin/Pages/EntriesPage.php:284
+#: src/Admin/Pages/EntriesPage.php:285
 #, php-format
 msgid "Total entries: %s"
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:309
+#: src/Admin/Pages/EntriesPage.php:310
 msgid "Entry deleted."
 msgstr ""
 
 #. translators: %d: numero di risposte eliminate.
-#: src/Admin/Pages/EntriesPage.php:313
+#: src/Admin/Pages/EntriesPage.php:314
 #, php-format
 msgid "%d entry deleted."
 msgid_plural "%d entries deleted."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Admin/Pages/EntriesPage.php:342
+#: src/Admin/Pages/EntriesPage.php:343
 #: src/Admin/Pages/StatisticsPage.php:183
 msgid "Filter by form"
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:345
+#: src/Admin/Pages/EntriesPage.php:346
 #: src/Admin/Pages/StatisticsPage.php:186
 #: src/PostType/FormPostType.php:123
 msgid "All forms"
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:357
+#: src/Admin/Pages/EntriesPage.php:358
 #: src/Admin/Pages/StatisticsPage.php:217
 msgid "Filter"
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:371
+#: src/Admin/Pages/EntriesPage.php:372
 msgid "Reset"
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:390
+#: src/Admin/Pages/EntriesPage.php:391
 msgid "Export CSV (respects the active filter)"
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:395
-#: src/Admin/Pages/EntriesPage.php:475
+#: src/Admin/Pages/EntriesPage.php:396
+#: src/Admin/Pages/EntriesPage.php:476
 msgid "Delete selected"
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:419
-#: src/Admin/Pages/EntriesPage.php:470
+#: src/Admin/Pages/EntriesPage.php:420
+#: src/Admin/Pages/EntriesPage.php:471
 msgid "Select all"
-msgstr ""
-
-#: src/Admin/Pages/EntriesPage.php:421
-#: src/ImportExport/CsvEntriesExporter.php:143
-msgid "ID"
 msgstr ""
 
 #: src/Admin/Pages/EntriesPage.php:422
 #: src/ImportExport/CsvEntriesExporter.php:144
+msgid "ID"
+msgstr ""
+
+#: src/Admin/Pages/EntriesPage.php:423
+#: src/ImportExport/CsvEntriesExporter.php:145
 msgid "Reference"
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:425
-#: src/ImportExport/CsvEntriesExporter.php:146
+#: src/Admin/Pages/EntriesPage.php:426
+#: src/ImportExport/CsvEntriesExporter.php:147
 msgid "IP"
 msgstr ""
 
-#: src/Admin/Pages/EntriesPage.php:426
+#: src/Admin/Pages/EntriesPage.php:427
 msgid "Actions"
 msgstr ""
 
@@ -1699,41 +1713,50 @@ msgstr ""
 msgid "View the changelog"
 msgstr ""
 
-#: src/Admin/Pages/SupportPage.php:195
+#: src/Admin/Pages/SupportPage.php:200
 msgid "Error log"
 msgstr ""
 
-#: src/Admin/Pages/SupportPage.php:196
+#: src/Admin/Pages/SupportPage.php:201
 msgid "Recent technical errors and warnings (for example an email that could not be sent). Personal data is never recorded. Only the latest 50 entries are kept. Please include relevant entries when you contact support."
 msgstr ""
 
-#: src/Admin/Pages/SupportPage.php:199
+#: src/Admin/Pages/SupportPage.php:204
 msgid "The error log has been cleared."
 msgstr ""
 
-#: src/Admin/Pages/SupportPage.php:203
+#: src/Admin/Pages/SupportPage.php:208
 msgid "No errors have been recorded."
 msgstr ""
 
-#: src/Admin/Pages/SupportPage.php:210
+#: src/Admin/Pages/SupportPage.php:215
 msgid "Level"
 msgstr ""
 
-#: src/Admin/Pages/SupportPage.php:211
+#: src/Admin/Pages/SupportPage.php:216
 msgid "Message"
 msgstr ""
 
-#: src/Admin/Pages/SupportPage.php:229
+#: src/Admin/Pages/SupportPage.php:234
 msgid "Clear the error log"
 msgstr ""
 
+#. translators: 1: field label, 2: label of the extra information saved with the field.
+#. translators: 1: titolo del form, 2: stato del form (es. "Bozza", "Cestino").
+#: src/Database/EntryDataFormatter.php:171
+#: src/Email/PlaceholderReplacer.php:379
+#: src/Form/FormRepository.php:113
+#, php-format
+msgid "%1$s (%2$s)"
+msgstr ""
+
 #. translators: %d: numero di pagina, a partire da 1.
-#: src/Email/PlaceholderReplacer.php:141
+#: src/Email/PlaceholderReplacer.php:150
 #, php-format
 msgid "Page %d"
 msgstr ""
 
-#: src/Email/PlaceholderReplacer.php:209
+#: src/Email/PlaceholderReplacer.php:218
 msgid "Signature attached"
 msgstr ""
 
@@ -1743,7 +1766,7 @@ msgstr ""
 
 #. translators: %s: etichetta del campo.
 #: src/Fields/AbstractField.php:262
-#: src/Validation/ServerValidationPipeline.php:175
+#: src/Validation/ServerValidationPipeline.php:181
 #, php-format
 msgid "The field \"%s\" contains an invalid value."
 msgstr ""
@@ -1949,7 +1972,7 @@ msgid "Progress bar"
 msgstr ""
 
 #: src/Form/FormMetaSchema.php:118
-#: src/Frontend/Assets.php:267
+#: src/Frontend/Assets.php:271
 msgid "Summary"
 msgstr ""
 
@@ -2213,12 +2236,6 @@ msgstr ""
 msgid "Enable \"Save and continue later\""
 msgstr ""
 
-#. translators: 1: titolo del form, 2: stato del form (es. "Bozza", "Cestino").
-#: src/Form/FormRepository.php:113
-#, php-format
-msgid "%1$s (%2$s)"
-msgstr ""
-
 #. translators: %d: id del form.
 #: src/Form/FormRepository.php:131
 #: src/Privacy/PrivacyIntegration.php:165
@@ -2227,154 +2244,154 @@ msgstr ""
 msgid "Form #%d"
 msgstr ""
 
-#: src/Frontend/Assets.php:277
-#: src/Frontend/Assets.php:331
+#: src/Frontend/Assets.php:281
+#: src/Frontend/Assets.php:335
 msgid "Submitting…"
 msgstr ""
 
-#: src/Frontend/Assets.php:278
+#: src/Frontend/Assets.php:282
 msgid "Page {current} of {total}"
 msgstr ""
 
-#: src/Frontend/Assets.php:279
-#: src/Frontend/FormRenderer.php:663
+#: src/Frontend/Assets.php:283
+#: src/Frontend/FormRenderer.php:658
 msgid "Thank you, your message has been sent successfully."
 msgstr ""
 
-#: src/Frontend/Assets.php:280
-#: src/Frontend/FormRenderer.php:657
+#: src/Frontend/Assets.php:284
+#: src/Frontend/FormRenderer.php:652
 msgid "Reference number:"
 msgstr ""
 
-#: src/Frontend/Assets.php:281
+#: src/Frontend/Assets.php:285
 msgid "An error occurred. Please check your details and try again."
 msgstr ""
 
-#: src/Frontend/Assets.php:282
+#: src/Frontend/Assets.php:286
 msgid "Unable to reach the server. Please try again later."
 msgstr ""
 
-#: src/Frontend/Assets.php:283
+#: src/Frontend/Assets.php:287
 msgid "The server is taking too long to respond. Your answers are still in the form: you can submit again safely."
 msgstr ""
 
 #. translators: %s: parola "sfoglia" evidenziata come link (sostituita lato JS).
-#: src/Frontend/Assets.php:285
+#: src/Frontend/Assets.php:289
 #, php-format
 msgid "Drag your files here or %s"
 msgstr ""
 
-#: src/Frontend/Assets.php:286
+#: src/Frontend/Assets.php:290
 msgid "browse"
 msgstr ""
 
-#: src/Frontend/Assets.php:287
+#: src/Frontend/Assets.php:291
 msgid "1 file selected"
 msgstr ""
 
-#: src/Frontend/Assets.php:288
+#: src/Frontend/Assets.php:292
 msgid "{count} files selected"
 msgstr ""
 
-#: src/Frontend/Assets.php:290
+#: src/Frontend/Assets.php:294
 msgid "Increase"
 msgstr ""
 
-#: src/Frontend/Assets.php:291
+#: src/Frontend/Assets.php:295
 msgid "Decrease"
 msgstr ""
 
-#: src/Frontend/Assets.php:292
+#: src/Frontend/Assets.php:296
 msgid "Anti-spam verification failed (script not loaded or service unreachable). Reload the page and try again."
 msgstr ""
 
-#: src/Frontend/Assets.php:293
+#: src/Frontend/Assets.php:297
 msgid "{percent}%"
 msgstr ""
 
-#: src/Frontend/Assets.php:295
+#: src/Frontend/Assets.php:299
 msgid "Filled-in fields will appear here."
 msgstr ""
 
-#: src/Frontend/Assets.php:296
+#: src/Frontend/Assets.php:300
 msgid "Review your answers"
 msgstr ""
 
-#: src/Frontend/Assets.php:298
+#: src/Frontend/Assets.php:302
 msgid "Search…"
 msgstr ""
 
-#: src/Frontend/Assets.php:299
+#: src/Frontend/Assets.php:303
 msgid "Search among options"
 msgstr ""
 
-#: src/Frontend/Assets.php:300
+#: src/Frontend/Assets.php:304
 msgid "Clear selection"
 msgstr ""
 
-#: src/Frontend/Assets.php:301
+#: src/Frontend/Assets.php:305
 msgid "No results."
 msgstr ""
 
-#: src/Frontend/Assets.php:302
+#: src/Frontend/Assets.php:306
 msgid "Select one or more options…"
 msgstr ""
 
 #. translators: {count}: numero di opzioni scelte (sempre 2 o più).
-#: src/Frontend/Assets.php:304
+#: src/Frontend/Assets.php:308
 msgid "{count} selected"
 msgstr ""
 
 #. translators: {option}: etichetta dell'opzione scelta, {field}: etichetta del campo Quantità collegato.
-#: src/Frontend/Assets.php:306
+#: src/Frontend/Assets.php:310
 msgid "The quantity entered does not fall within any price tier configured for \"{option}\" (field \"{field}\")."
 msgstr ""
 
 #. translators: {field}: etichetta del campo Data.
-#: src/Frontend/Assets.php:317
+#: src/Frontend/Assets.php:321
 msgid "The field \"{field}\" must contain a real, valid date."
 msgstr ""
 
 #. translators: {field}: etichetta del campo Data, {date}: data limite nel formato gg/mm/aaaa.
-#: src/Frontend/Assets.php:319
+#: src/Frontend/Assets.php:323
 msgid "The field \"{field}\" must contain a date earlier than {date}."
 msgstr ""
 
 #. translators: {field}: etichetta del campo Data, {date}: data limite nel formato gg/mm/aaaa.
-#: src/Frontend/Assets.php:321
+#: src/Frontend/Assets.php:325
 msgid "The field \"{field}\" must contain a date later than {date}."
 msgstr ""
 
-#: src/Frontend/Assets.php:324
+#: src/Frontend/Assets.php:328
 msgid "Save and continue later"
 msgstr ""
 
-#: src/Frontend/Assets.php:325
+#: src/Frontend/Assets.php:329
 msgid "Continue later"
 msgstr ""
 
-#: src/Frontend/Assets.php:326
+#: src/Frontend/Assets.php:330
 msgid "We'll send you a link to resume filling in the form from where you left off."
 msgstr ""
 
-#: src/Frontend/Assets.php:327
+#: src/Frontend/Assets.php:331
 msgid "Your email address"
 msgstr ""
 
-#: src/Frontend/Assets.php:328
+#: src/Frontend/Assets.php:332
 msgid "Send the link"
 msgstr ""
 
-#: src/Frontend/Assets.php:330
+#: src/Frontend/Assets.php:334
 #: src/SaveContinue/SaveProgressHandler.php:270
 msgid "Progress saved. Check your email for the resume link."
 msgstr ""
 
-#: src/Frontend/FormRenderer.php:680
+#: src/Frontend/FormRenderer.php:675
 msgid "Unable to submit the form. Please check your details and try again."
 msgstr ""
 
-#: src/Frontend/FormRenderer.php:704
+#: src/Frontend/FormRenderer.php:699
 msgid "The link to continue filling in the form is no longer valid or has expired. You can still fill in the form from here."
 msgstr ""
 
@@ -2383,12 +2400,12 @@ msgid "Form not found."
 msgstr ""
 
 #. translators: %s: titolo originale del form importato.
-#: src/ImportExport/FormImporter.php:229
+#: src/ImportExport/FormImporter.php:230
 #, php-format
 msgid "%s (imported)"
 msgstr ""
 
-#: src/ImportExport/FormImporter.php:234
+#: src/ImportExport/FormImporter.php:235
 msgid "Imported form"
 msgstr ""
 
@@ -2413,7 +2430,7 @@ msgid "This form has reached the maximum number of submissions allowed."
 msgstr ""
 
 #. translators: 1: numero di riferimento della submission, 2: data e ora dell'invio.
-#: src/Pdf/EntryPdfBuilder.php:200
+#: src/Pdf/EntryPdfBuilder.php:209
 #, php-format
 msgid "Reference: %1$s — Date: %2$s"
 msgstr ""
@@ -2454,13 +2471,13 @@ msgstr ""
 msgid "Shortcode"
 msgstr ""
 
-#: src/Privacy/PrivacyIntegration.php:104
-#: src/Privacy/PrivacyIntegration.php:124
+#: src/Privacy/PrivacyIntegration.php:105
+#: src/Privacy/PrivacyIntegration.php:125
 msgid "Form entries — Logicoo Form"
 msgstr ""
 
-#: src/Privacy/PrivacyIntegration.php:109
-#: src/Privacy/PrivacyIntegration.php:129
+#: src/Privacy/PrivacyIntegration.php:110
+#: src/Privacy/PrivacyIntegration.php:130
 msgid "Saved drafts — Logicoo Form"
 msgstr ""
 
@@ -3129,27 +3146,27 @@ msgstr ""
 msgid "The file \"%1$s\" exceeds the maximum size allowed for the field \"%2$s\"."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:726
+#: src/Submission/SubmissionController.php:781
 msgid "Unable to complete the submission: invalid form or unsafe request."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:733
+#: src/Submission/SubmissionController.php:788
 msgid "The form has expired. Please check your details and submit it again."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:740
+#: src/Submission/SubmissionController.php:795
 msgid "Your submission could not be saved. Please try again in a few minutes."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:747
+#: src/Submission/SubmissionController.php:802
 msgid "Too many submissions are being processed at this moment. Please try again in a few seconds."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:754
+#: src/Submission/SubmissionController.php:809
 msgid "You have reached the maximum number of submissions allowed. Please try again later."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:761
+#: src/Submission/SubmissionController.php:816
 msgid "Anti-spam verification failed. Reload the page and try again."
 msgstr ""
 
@@ -3605,7 +3622,7 @@ msgstr ""
 
 #. translators: 1: etichetta del campo, 2: numero massimo di caratteri.
 #: src/Validation/Rules/LengthRule.php:43
-#: src/Validation/ServerValidationPipeline.php:158
+#: src/Validation/ServerValidationPipeline.php:164
 #, php-format
 msgid "The field \"%1$s\" must not exceed %2$d characters."
 msgstr ""

@@ -172,6 +172,16 @@ final class MenuManager {
 
 		add_action( 'load-' . self::$import_hook_suffix, array( ImportPage::class, 'handle_import' ) );
 
+		/**
+		 * Un addon aggiunge qui le proprie pagine sotto il menu di Logicoo Form, prima di "Supporto" (AP-008).
+		 *
+		 * @since 1.1.0
+		 *
+		 * @param string $parent_slug Slug del padre da passare a `add_submenu_page()`.
+		 * @param string $capability  Capability di gestione dei form (`logicoo_form_manage_capability`).
+		 */
+		do_action( 'logicoo_form_admin_menu', $parent, $capability );
+
 		add_submenu_page(
 			$parent,
 			__( 'Support', 'logicoo-form' ),

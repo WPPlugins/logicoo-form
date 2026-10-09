@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Form\FormStructure;
+use LogicooForm\Support\EntryDataKeys;
 
 /**
  * Sostituzione dei segnaposto nelle notifiche email: `{all_fields}` (dump
@@ -66,10 +67,14 @@ final class PlaceholderReplacer {
 	 * suo segnaposto `{id}` viene sostituito con niente; `{all_fields}`, `{summary}` e il PDF
 	 * la saltano, invece di mostrare una riga vuota.
 	 *
-	 * @return array<string, array{label: string, value: string, page: string, present: bool}>
+	 * **`accessory`** (AP-002): presente solo se il tipo ha salvato un'informazione accessoria (`label`/`value`);
+	 * `{all_fields}`, `{summary}` e il PDF la stampano dopo il campo, `{id}` usa solo `value`.
+	 *
+	 * @return array<string, array{label: string, value: string, page: string, present: bool, accessory?: array{label: string, value: string}}>
 	 */
 	public static function build_context( array $fields_by_id, array $entry_data, array $field_pages = array() ): array {
-		$context = array();
+		$context   = array();
+		$accessory = EntryDataKeys::split( $entry_data )['accessory'];
 
 		foreach ( $fields_by_id as $field_id => $field ) {
 			$type    = (string) ( $field['type'] ?? '' );
@@ -107,6 +112,10 @@ final class PlaceholderReplacer {
 				'page'    => (string) ( $field_pages[ $field_id ] ?? '' ),
 				'present' => $present,
 			);
+
+			if ( $present && isset( $accessory[ $field_id ] ) ) {
+				$context[ $field_id ]['accessory'] = $accessory[ $field_id ];
+			}
 		}
 
 		return $context;
@@ -298,6 +307,10 @@ final class PlaceholderReplacer {
 			}
 
 			$lines[] = esc_html( $entry['label'] ) . ': ' . esc_html( $entry['value'] );
+
+			if ( isset( $entry['accessory'] ) ) {
+				$lines[] = self::accessory_line( $entry );
+			}
 		}
 
 		return implode( "\n", $lines );
@@ -327,6 +340,10 @@ final class PlaceholderReplacer {
 			$page = '' !== ( $entry['page'] ?? '' ) ? $entry['page'] : __( 'Other fields', 'logicoo-form' );
 
 			$groups[ $page ][] = esc_html( $entry['label'] ) . ': ' . esc_html( $entry['value'] );
+
+			if ( isset( $entry['accessory'] ) ) {
+				$groups[ $page ][] = self::accessory_line( $entry );
+			}
 		}
 
 		$lines = array();
@@ -338,5 +355,27 @@ final class PlaceholderReplacer {
 		}
 
 		return trim( implode( "\n", $lines ) );
+	}
+
+	/**
+	 * Riga di testo dell'informazione accessoria di un campo (AP-002), già con escape.
+	 *
+	 * @param array<string, mixed> $entry Voce di `build_context()` con la chiave `accessory`.
+	 * @return string
+	 */
+	private static function accessory_line( array $entry ): string {
+		return esc_html( self::accessory_label( $entry ) ) . ': ' . esc_html( $entry['accessory']['value'] );
+	}
+
+	/**
+	 * Etichetta "{etichetta del campo} ({label})" dell'informazione accessoria, la stessa di
+	 * `Database\EntryDataFormatter::build_detail_rows()`.
+	 *
+	 * @param array<string, mixed> $entry Voce di `build_context()` con la chiave `accessory`.
+	 * @return string
+	 */
+	public static function accessory_label( array $entry ): string {
+		/* translators: 1: field label, 2: label of the extra information saved with the field. */
+		return sprintf( __( '%1$s (%2$s)', 'logicoo-form' ), $entry['label'], $entry['accessory']['label'] );
 	}
 }

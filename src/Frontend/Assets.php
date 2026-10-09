@@ -169,10 +169,13 @@ final class Assets {
 			AssetVersion::for_file( $base_dir . 'js/summary.js' ),
 			true
 		);
+		// AP-010: scrittura e fotografia dei valori, condivise da "Salva e continua" e dal ripristino pubblico.
+		wp_enqueue_script( 'logicoo-form-frontend-state', $base_url . 'js/form-state.js', array( 'logicoo-form-frontend-validation' ), AssetVersion::for_file( $base_dir . 'js/form-state.js' ), true );
+
 		wp_enqueue_script(
 			'logicoo-form-frontend-save-continue',
 			$base_url . 'js/save-continue.js',
-			array( 'logicoo-form-frontend-conditions', 'logicoo-form-frontend-validation' ),
+			array( 'logicoo-form-frontend-conditions', 'logicoo-form-frontend-validation', 'logicoo-form-frontend-state' ),
 			AssetVersion::for_file( $base_dir . 'js/save-continue.js' ),
 			true
 		);
@@ -193,6 +196,7 @@ final class Assets {
 				'logicoo-form-frontend-select-search',
 				'logicoo-form-frontend-recaptcha',
 				'logicoo-form-frontend-summary',
+				'logicoo-form-frontend-state',
 				'logicoo-form-frontend-save-continue',
 			),
 			AssetVersion::for_file( $base_dir . 'js/form-core.js' ),

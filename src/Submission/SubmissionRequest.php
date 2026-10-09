@@ -80,6 +80,18 @@ final class SubmissionRequest {
 	public const FIELD_IDEMPOTENCY_KEY = 'logicoo_form_idempotency_key';
 
 	/**
+	 * Spazio di nomi dei dati in più dei tipi degli addon: `logicoo_form_extra[{id}][{chiave}]` (AP-001).
+	 *
+	 * @since 1.1.0
+	 */
+	public const FIELD_EXTRA = 'logicoo_form_extra';
+
+	/**
+	 * Lunghezza massima di un dato in più, in byte.
+	 */
+	private const MAX_EXTRA_INPUT_BYTES = 1024;
+
+	/**
 	 * @var int
 	 */
 	private int $form_id;
@@ -280,6 +292,35 @@ final class SubmissionRequest {
 	 */
 	public function recaptcha_token(): string {
 		return isset( $this->post[ self::FIELD_RECAPTCHA_TOKEN ] ) ? sanitize_text_field( (string) $this->post[ self::FIELD_RECAPTCHA_TOKEN ] ) : '';
+	}
+
+	/**
+	 * Dati in più di un campo (AP-001, `docs/ARCHITECTURE.md` §29.1): `logicoo_form_extra[{id}][{chiave}]`, solo per
+	 * le chiavi dichiarate dal tipo (`Fields\ExtraInputsInterface`). Dati già senza slash, letti solo nel percorso
+	 * d'invio dopo la verifica del nonce, come i valori dei campi.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @param string[]             $keys  Chiavi dichiarate dal tipo, già valide.
+	 * @return array<string, string>
+	 */
+	public function extra_inputs_for_field( array $field, array $keys ): array {
+		$all   = $this->post[ self::FIELD_EXTRA ] ?? null;
+		$id    = (string) ( $field['id'] ?? '' );
+		$given = is_array( $all ) && '' !== $id && isset( $all[ $id ] ) && is_array( $all[ $id ] ) ? $all[ $id ] : array();
+		$extra = array();
+
+		foreach ( $keys as $key ) {
+			$value = $given[ $key ] ?? null;
+
+			// Solo stringhe: un array (nome manomesso) o un valore troppo lungo o non UTF-8 vale come assente.
+			if ( ! is_string( $value ) || strlen( $value ) > self::MAX_EXTRA_INPUT_BYTES || ( '' !== $value && '' === wp_check_invalid_utf8( $value ) ) ) {
+				continue;
+			}
+
+			$extra[ $key ] = $value;
+		}
+
+		return $extra;
 	}
 
 	/**

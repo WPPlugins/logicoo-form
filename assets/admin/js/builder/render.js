@@ -171,6 +171,8 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		var i18n = LFB.cfg.i18n;
 		var isActive = field.id === LFB.State.activeFieldId;
 		var typeLabel = ( LFB.cfg.fieldTypes[ field.type ] || {} ).label || field.type;
+		// AP-012: tipo di un addon non attivo. Il campo resta (inerte nel sito); la riga lo segnala.
+		var unregistered = ! LFB.cfg.fieldTypes[ field.type ];
 
 		/*
 		 * Prefisso "* " quando il campo è obbligatorio: stessa pillola del badge tipo, nessun nuovo elemento
@@ -212,8 +214,9 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		 * la maniglia è un miglioramento mouse/touch aggiuntivo, non l'unico
 		 * modo di riordinare).
 		 */
-		return '<div class="logicoo-form-field-row' + ( isActive ? ' logicoo-form-field-row--active' : '' ) + '" data-field-id="' + escAttr( field.id ) + '" data-action="edit-field" draggable="true">' +
-			'<span class="logicoo-form-field-row-type">' + esc( typeLabel ) + '</span>' +
+		return '<div class="logicoo-form-field-row' + ( isActive ? ' logicoo-form-field-row--active' : '' ) + ( unregistered ? ' logicoo-form-field-row--unregistered' : '' ) + '" data-field-id="' + escAttr( field.id ) + '" data-action="edit-field" draggable="true">' +
+			'<span class="logicoo-form-field-row-type"' + ( unregistered ? ' title="' + escAttr( i18n.unregisteredFieldType ) + '"' : '' ) + '>' + esc( typeLabel ) +
+				( unregistered ? '<span class="screen-reader-text"> ' + esc( i18n.unregisteredFieldType ) + '</span>' : '' ) + '</span>' +
 			fieldWidthBadgeHtml( i18n, field ) +
 			'<button type="button" class="logicoo-form-field-row-label" data-action="edit-field">' + esc( field.label || field.id ) + '</button>' +
 			'<div class="logicoo-form-field-row-actions">' +

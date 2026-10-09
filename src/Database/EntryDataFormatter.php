@@ -105,11 +105,16 @@ final class EntryDataFormatter {
 	 * silenziosamente: si usa l'etichetta reale del campo se ancora
 	 * disponibile.
 	 *
-	 * @param array<string, mixed>                $data       Entry salvata, già privata della chiave sintetica `_reference`.
-	 * @param array<string, array<string, mixed>> $field_meta Mappa prodotta da `build_field_meta_map()`.
+	 * Un'informazione accessoria (AP-002) diventa una riga subito dopo quella del campo: `id` `{id}:accessory` (i `:`
+	 * non sono ammessi negli id), etichetta "{etichetta del campo} ({label})", tipo `accessory`. Così Risposte, CSV
+	 * (colonna propria) ed esportazione dei dati personali la mostrano senza codice proprio.
+	 *
+	 * @param array<string, mixed>                               $data       Valori della risposta, senza chiavi riservate (`Support\EntryDataKeys::split()`).
+	 * @param array<string, array<string, mixed>>                $field_meta Mappa prodotta da `build_field_meta_map()`.
+	 * @param array<string, array{label: string, value: string}> $accessory  Informazioni accessorie per id (`EntryDataKeys::split()`).
 	 * @return array<int, array<string, mixed>>
 	 */
-	public static function build_detail_rows( array $data, array $field_meta ): array {
+	public static function build_detail_rows( array $data, array $field_meta, array $accessory = array() ): array {
 		$rows = array();
 
 		foreach ( $data as $field_id => $value ) {
@@ -158,6 +163,18 @@ final class EntryDataFormatter {
 				'type'  => $type,
 				'raw'   => $value,
 			);
+
+			if ( isset( $accessory[ $field_id ] ) ) {
+				$rows[] = array(
+					'id'    => $field_id . ':accessory',
+					/* translators: 1: field label, 2: label of the extra information saved with the field. */
+					'label' => sprintf( __( '%1$s (%2$s)', 'logicoo-form' ), '' !== $label ? $label : $field_id, $accessory[ $field_id ]['label'] ),
+					'value' => $accessory[ $field_id ]['value'],
+					'page'  => $page,
+					'type'  => 'accessory',
+					'raw'   => $accessory[ $field_id ]['value'],
+				);
+			}
 		}
 
 		return $rows;

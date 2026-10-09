@@ -73,6 +73,15 @@ final class EntryPdfBuilder {
 				esc_html( $entry['label'] ),
 				null !== $signature_img ? $signature_img : nl2br( esc_html( $entry['value'] ), false )
 			);
+
+			// AP-002: informazione accessoria del campo, nella riga successiva.
+			if ( isset( $entry['accessory'] ) ) {
+				$rows_html .= sprintf(
+					'<tr><th>%1$s</th><td>%2$s</td></tr>',
+					esc_html( PlaceholderReplacer::accessory_label( $entry ) ),
+					esc_html( $entry['accessory']['value'] )
+				);
+			}
 		}
 
 		return self::document_html( $form_title, $rows_html, $header_text, $footer_text, $reference, self::formatted_date(), self::logo_html( $logo_id ) );

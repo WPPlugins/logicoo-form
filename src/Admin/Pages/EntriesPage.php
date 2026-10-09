@@ -21,6 +21,7 @@ use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Settings\SettingsRepository;
 use LogicooForm\Support\Capabilities;
+use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Support\EntryFileCleaner;
 use LogicooForm\Support\Nonces;
 
@@ -486,13 +487,12 @@ final class EntriesPage {
 	private static function render_row( object $entry, array $field_meta, int $filter_form_id ): void {
 		$entry_id  = (int) $entry->id;
 		$data      = json_decode( (string) $entry->entry_data, true );
-		$data      = is_array( $data ) ? $data : array();
-		$reference = isset( $data['_reference'] ) ? (string) $data['_reference'] : '';
-		unset( $data['_reference'] );
+		$parts     = EntryDataKeys::split( is_array( $data ) ? $data : array() );
+		$reference = $parts['reference'];
 
 		$form_title = FormRepository::plain_title( (int) $entry->form_id );
 
-		$rows = EntryDataFormatter::build_detail_rows( $data, $field_meta );
+		$rows = EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta, $parts['accessory'] );
 		$rows = self::resolve_attachment_urls( $rows, $entry_id );
 
 		$delete_url = self::delete_url( $entry_id, $filter_form_id );
