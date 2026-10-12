@@ -16,7 +16,9 @@ use LogicooForm\Database\SaveContinueRepository;
 use LogicooForm\Fields\AccessoryDataInterface;
 use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Fields\RepopulatableInterface;
+use LogicooForm\Fields\UnregisteredFields;
 use LogicooForm\Form\FormRepository;
+use LogicooForm\Frontend\UnavailableNotice;
 use LogicooForm\Form\FormSettingsRepository;
 use LogicooForm\Form\LimitRuleRepository;
 use LogicooForm\Limits\LimitEvaluator;
@@ -53,6 +55,8 @@ use LogicooForm\Validation\ServerValidationPipeline;
  *    **e** `RecaptchaVerifier::is_active()` (una versione è configurata
  *    globalmente, non "Nessuna" — altrimenti nessun token può mai arrivare e
  *    la submission verrebbe rifiutata sempre);
+ *    (prima di reCAPTCHA si calcola già la visibilità del passo 5: un campo visibile di un tipo non registrato
+ *    fa rifiutare l'invio con `CODE_UNAVAILABLE`, UT-001, senza chiamate remote né contatori);
  * 5. `VisibleFields::resolve()` — visibilità calcolata una volta sola (M-05), poi
  *    `Validation\ServerValidationPipeline::validate_fields()` sui soli campi visibili
  *    (forma e lunghezza del valore, poi `validate()` del tipo);
@@ -118,6 +122,20 @@ final class SubmissionController {
 	 * @var string
 	 */
 	public const CODE_BUSY = 'busy';
+
+	/**
+	 * Codice dell'esito quando un campo visibile ha un tipo che nessun plugin attivo registra (UT-001).
+	 *
+	 * @var string
+	 */
+	public const CODE_UNAVAILABLE = 'unavailable';
+
+	/**
+	 * Prefisso del transient che limita a una riga per form ogni ora il registro degli invii rifiutati (UT-SEC-1).
+	 *
+	 * @var string
+	 */
+	public const UNREGISTERED_LOG_TRANSIENT_PREFIX = 'logicoo_form_ut_logged_';
 
 	/**
 	 * Attesa massima predefinita del blocco per form, in secondi (D-02).
@@ -306,14 +324,6 @@ final class SubmissionController {
 			return $this->blocked_result( $early_stop, $form_id, $request );
 		}
 
-		if ( '1' === (string) $this->form_settings->get( $form_id, 'recaptcha_enabled' )
-			&& $this->recaptcha_verifier->is_active()
-			&& ! $this->recaptcha_verifier->verify( $request->recaptcha_token(), '1' === (string) $this->settings->get( 'logicoo_form_anonymize_ip' ) ? '' : $request->ip() ) ) {
-			$this->rate_limiter->record_failure( $request->ip(), $form_id );
-
-			return SubmissionResult::failure_with_input( array( self::recaptcha_error() ), array(), $this->request_values( $form_id, $request ) );
-		}
-
 		$structure    = $this->forms->get_structure( $form_id );
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
 		$submitted    = ServerValidationPipeline::collect_submitted_values( $fields_by_id, $request );
@@ -321,6 +331,24 @@ final class SubmissionController {
 		// M-05 — visibilità calcolata una volta sola: validazione, allegati, firma e dati salvati
 		// vedono solo questi campi.
 		$visible_fields = VisibleFields::resolve( $fields_by_id, $submitted );
+
+		// UT-001 — un campo visibile senza tipo registrato (addon disattivato) sparirebbe dalla risposta: l'invio si
+		// rifiuta prima di reCAPTCHA, upload e limiti, senza contarlo come tentativo fallito del visitatore.
+		$unregistered = UnregisteredFields::in( $visible_fields );
+
+		if ( array() !== $unregistered ) {
+			self::log_unregistered_fields( $form_id, $unregistered );
+
+			return SubmissionResult::failure_with_input( array( UnavailableNotice::message() ), array(), $this->request_values( $form_id, $request ), self::CODE_UNAVAILABLE );
+		}
+
+		if ( '1' === (string) $this->form_settings->get( $form_id, 'recaptcha_enabled' )
+			&& $this->recaptcha_verifier->is_active()
+			&& ! $this->recaptcha_verifier->verify( $request->recaptcha_token(), '1' === (string) $this->settings->get( 'logicoo_form_anonymize_ip' ) ? '' : $request->ip() ) ) {
+			$this->rate_limiter->record_failure( $request->ip(), $form_id );
+
+			return SubmissionResult::failure_with_input( array( self::recaptcha_error() ), array(), $this->request_values( $form_id, $request ) );
+		}
 
 		// AP-001 — dati in più dei tipi degli addon: solo nel contesto, mai in `submitted` né salvati.
 		$extra_inputs = ExtraInputs::collect( $visible_fields, $request );
@@ -807,6 +835,43 @@ final class SubmissionController {
 	 */
 	private static function rate_limited_error(): string {
 		return __( 'You have reached the maximum number of submissions allowed. Please try again later.', 'logicoo-form' );
+	}
+
+	/**
+	 * UT-005 — al massimo una riga per form ogni ora, con i soli dati della struttura del form. Senza il limite ogni
+	 * richiesta anonima scriverebbe nel database e svuoterebbe il registro degli errori veri (UT-SEC-1).
+	 *
+	 * @param int                                 $form_id      ID del formulario.
+	 * @param array<string, array<string, mixed>> $unregistered Campi visibili senza tipo registrato.
+	 * @return void
+	 */
+	private static function log_unregistered_fields( int $form_id, array $unregistered ): void {
+		$throttle_key = self::UNREGISTERED_LOG_TRANSIENT_PREFIX . $form_id;
+
+		if ( false !== get_transient( $throttle_key ) ) {
+			return;
+		}
+
+		set_transient( $throttle_key, 1, HOUR_IN_SECONDS );
+
+		$parts = array();
+
+		foreach ( $unregistered as $field_id => $field ) {
+			$parts[] = sprintf( '%1$s ("%2$s")', self::log_safe( (string) $field_id ), self::log_safe( (string) ( $field['type'] ?? '' ) ) );
+		}
+
+		Logger::warning( sprintf( 'Submission to form #%1$d refused: field %2$s has a type that no active plugin registers.', $form_id, implode( ', ', $parts ) ) );
+	}
+
+	/**
+	 * Id e tipi validi restano identici; ogni altro carattere (a capo compresi) diventa "?", così la struttura del
+	 * form non può aggiungere righe al log di debug (UT-SEC-2).
+	 *
+	 * @param string $value Id o tipo del campo.
+	 * @return string
+	 */
+	private static function log_safe( string $value ): string {
+		return (string) preg_replace( '/[^A-Za-z0-9_\-]/', '?', $value );
 	}
 
 	/**

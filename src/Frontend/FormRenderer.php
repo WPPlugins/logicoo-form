@@ -837,8 +837,10 @@ final class FormRenderer {
 	private function render_field( array $field, string $instance, ?array $outcome = null ): string {
 		$field_type = FieldTypeRegistry::get( (string) ( $field['type'] ?? '' ) );
 
+		// UT-003 — qui arrivano solo i campi con una condizione (con un campo sempre visibile lo shortcode mostra già
+		// l'avviso al posto del form): l'avviso compare e scompare con la condizione, come avrebbe fatto il campo.
 		if ( null === $field_type ) {
-			return '';
+			return UnavailableNotice::field( $field );
 		}
 
 		// Non tocca $field['id'] (usato per name/data-attribute/submission — deve restare

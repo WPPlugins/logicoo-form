@@ -1,11 +1,11 @@
 === Logicoo Form ===
 Contributors: logicoo
 Donate link: https://logicoo.dev/wordpress-solutions/logicoo-form-donations/
-Tags: form, form builder, multi-step form, contact form, pdf
+Tags: form builder, contact form, multi-step form, conditional logic, pdf
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -91,6 +91,10 @@ Yes, for every form that has neither reCAPTCHA nor a "Digital signature" field e
 
 The built-in PDF generator (the `dompdf/dompdf` library, bundled with the plugin: no additional download, no network calls) needs the PHP DOM and mbstring extensions, present on almost every hosting; without them no PDF is generated, and the submission is never blocked. If the server also has the PHP **GD** extension (available on almost all modern shared hosting), the generated PDFs embed the form logo and the digital signature as real images. If GD is not available, the document is still generated in full, with a short placeholder text instead of the image: a PDF is never missing and a submission is never blocked for this reason.
 
+= Can I accept payments or sell products with my forms? =
+
+Yes, with the free add-on [Logicoo Form Payments & Shop](https://wordpress.org/plugins/logicoo-form-payments-shop/), also published in the WordPress.org directory. It adds Stripe and PayPal payments (one-off and subscriptions) and an optional WooCommerce integration that creates orders from form submissions. Logicoo Form works fully on its own: the add-on is only needed if you want to collect payments.
+
 == Screenshots ==
 
 1. A catering order form on the front end: package choice, guest quantity, automatic total and a live summary of the answers.
@@ -102,6 +106,10 @@ The built-in PDF generator (the `dompdf/dompdf` library, bundled with the plugin
 
 == Changelog ==
 
+= 1.2.0 =
+* Changed: a form with a visible field of an add-on that is not active is no longer sent without that field. Visitors see a "temporarily unavailable" notice (instead of the whole form when the field is always shown), and form managers also see which field needs the add-on.
+* New: a notice on the Logicoo Form admin screens lists the published forms affected by an inactive add-on.
+
 = 1.1.0 =
 * New: public extension points for add-ons: extra inputs and an extra information line saved with a field, values kept after an error without JavaScript, a "field" setting row in the builder, an admin menu hook, and JavaScript functions to start a form added after page load and to save and restore its answers.
 * New: a notice in the builder for fields of an add-on that is not active.
@@ -112,6 +120,9 @@ The built-in PDF generator (the `dompdf/dompdf` library, bundled with the plugin
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+Forms with a visible field of an inactive add-on (for example a payment field) are no longer sent without it. No database changes.
 
 = 1.1.0 =
 Adds extension points for add-ons and fixes the star rating when resuming a saved form. No database changes.

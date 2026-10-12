@@ -25,6 +25,7 @@ use LogicooForm\Logging\ErrorLog;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Settings\SettingsSchema;
 use LogicooForm\Storage\ProtectedFileStorage;
+use LogicooForm\Submission\SubmissionController;
 
 /**
  * Chiamata da `uninstall.php`. Rimuove tabelle custom, option, transient,
@@ -240,6 +241,8 @@ final class UninstallCleaner {
 			$wpdb->esc_like( 'logicoo_form_idem_' ) . '%',
 			// M-08: una riga al giorno nel registro per un database senza `GET_LOCK()` (`SubmissionController`).
 			$wpdb->esc_like( 'logicoo_form_lock_unavailable' ) . '%',
+			// UT-SEC-1: una riga all'ora nel registro per un form con un campo di un addon non attivo (`SubmissionController`).
+			$wpdb->esc_like( SubmissionController::UNREGISTERED_LOG_TRANSIENT_PREFIX ) . '%',
 		);
 
 		foreach ( $transient_likes as $like ) {

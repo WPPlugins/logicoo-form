@@ -19,6 +19,7 @@ use LogicooForm\Admin\MetaBoxes\EmailNotificationsMetaBox;
 use LogicooForm\Admin\MetaBoxes\FormSettingsMetaBox;
 use LogicooForm\Admin\MetaBoxes\SubmissionLimitsMetaBox;
 use LogicooForm\Admin\Notices;
+use LogicooForm\Admin\UnregisteredFieldsNotice;
 use LogicooForm\Autoclean\AutocleanRunner;
 use LogicooForm\Autoclean\AutocleanScheduler;
 use LogicooForm\Database\EntryRepository;
@@ -262,6 +263,7 @@ final class Plugin {
 		FormSettingsMetaBox::register();
 		SubmissionLimitsMetaBox::register();
 		Notices::register();
+		UnregisteredFieldsNotice::register();
 		Assets::register();
 		FormExporter::register();
 

@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Database\ViewsRepository;
+use LogicooForm\Fields\UnregisteredFields;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\LimitRuleRepository;
 use LogicooForm\PostType\FormPostType;
@@ -73,6 +74,16 @@ final class ShortcodeRenderer {
 
 		if ( array() === $pages ) {
 			return '';
+		}
+
+		// UT-003 — un campo sempre visibile di un addon non attivo farebbe rifiutare ogni invio (UT-001): al posto del
+		// form, solo l'avviso. Nessuna vista nelle statistiche e nessun aggancio per gli addon, perché il form non c'è.
+		$always_visible = UnregisteredFields::always_visible( UnregisteredFields::from_pages( $pages ) );
+
+		if ( array() !== $always_visible ) {
+			Assets::ensure_enqueued();
+
+			return UnavailableNotice::form( $always_visible );
 		}
 
 		self::maybe_record_view( $form_id );

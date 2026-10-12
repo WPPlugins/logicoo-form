@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-09T08:47:50+00:00\n"
+"POT-Creation-Date: 2026-10-10T15:11:02+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: logicoo-form\n"
@@ -570,7 +570,7 @@ msgid "(deleted field: %s)"
 msgstr ""
 
 #: src/Admin/Assets.php:825
-msgid "This field belongs to an add-on that is not active. It is kept, but it does not appear on the site until the add-on is activated again."
+msgid "This field belongs to an add-on that is not active. It is kept, but the form cannot be sent until the add-on is activated again."
 msgstr ""
 
 #: src/Admin/Assets.php:826
@@ -1741,6 +1741,20 @@ msgstr ""
 msgid "Clear the error log"
 msgstr ""
 
+#. translators: %d: ID of the form.
+#. translators: %d: id del form.
+#: src/Admin/UnregisteredFieldsNotice.php:58
+#: src/Form/FormRepository.php:131
+#: src/Privacy/PrivacyIntegration.php:165
+#: src/Privacy/PrivacyIntegration.php:393
+#, php-format
+msgid "Form #%d"
+msgstr ""
+
+#: src/Admin/UnregisteredFieldsNotice.php:70
+msgid "These published forms contain fields of an add-on that is not active. They cannot be sent until the add-on is activated again:"
+msgstr ""
+
 #. translators: 1: field label, 2: label of the extra information saved with the field.
 #. translators: 1: titolo del form, 2: stato del form (es. "Bozza", "Cestino").
 #: src/Database/EntryDataFormatter.php:171
@@ -2236,14 +2250,6 @@ msgstr ""
 msgid "Enable \"Save and continue later\""
 msgstr ""
 
-#. translators: %d: id del form.
-#: src/Form/FormRepository.php:131
-#: src/Privacy/PrivacyIntegration.php:165
-#: src/Privacy/PrivacyIntegration.php:393
-#, php-format
-msgid "Form #%d"
-msgstr ""
-
 #: src/Frontend/Assets.php:281
 #: src/Frontend/Assets.php:335
 msgid "Submitting…"
@@ -2393,6 +2399,16 @@ msgstr ""
 
 #: src/Frontend/FormRenderer.php:699
 msgid "The link to continue filling in the form is no longer valid or has expired. You can still fill in the form from here."
+msgstr ""
+
+#: src/Frontend/UnavailableNotice.php:29
+msgid "This form is temporarily unavailable. Please try again later."
+msgstr ""
+
+#. translators: 1: label of the field, 2: ID of the field.
+#: src/Frontend/UnavailableNotice.php:80
+#, php-format
+msgid "Field \"%1$s\" (%2$s) needs an add-on that is not active."
 msgstr ""
 
 #: src/ImportExport/FormExporter.php:108
@@ -3146,27 +3162,27 @@ msgstr ""
 msgid "The file \"%1$s\" exceeds the maximum size allowed for the field \"%2$s\"."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:781
+#: src/Submission/SubmissionController.php:802
 msgid "Unable to complete the submission: invalid form or unsafe request."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:788
+#: src/Submission/SubmissionController.php:809
 msgid "The form has expired. Please check your details and submit it again."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:795
+#: src/Submission/SubmissionController.php:816
 msgid "Your submission could not be saved. Please try again in a few minutes."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:802
+#: src/Submission/SubmissionController.php:823
 msgid "Too many submissions are being processed at this moment. Please try again in a few seconds."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:809
+#: src/Submission/SubmissionController.php:830
 msgid "You have reached the maximum number of submissions allowed. Please try again later."
 msgstr ""
 
-#: src/Submission/SubmissionController.php:816
+#: src/Submission/SubmissionController.php:854
 msgid "Anti-spam verification failed. Reload the page and try again."
 msgstr ""
 
