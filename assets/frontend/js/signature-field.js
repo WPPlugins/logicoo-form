@@ -52,7 +52,8 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var input    = wrapper.querySelector( '.logicoo-form-signature-input' );
 		var clearBtn = wrapper.querySelector( '.logicoo-form-signature-clear' );
 
-		if ( ! canvas || ! input || ! clearBtn || ! canvas.getContext ) {
+		// Già avviato (avvio ripetuto su una riga di un gruppo): `logicooFormSignatureSync` esiste solo dopo.
+		if ( ! canvas || ! input || ! clearBtn || ! canvas.getContext || 'function' === typeof wrapper.logicooFormSignatureSync ) {
 			return;
 		}
 
@@ -272,6 +273,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 	LFF.SignatureField = {
 		init: init,
+		initIn: init,
 		sync: sync,
 		restore: restore,
 		isRestorableDataUrl: isRestorableDataUrl

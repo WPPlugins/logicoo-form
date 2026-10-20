@@ -30,7 +30,7 @@ final class SystemReportGenerator {
 	public static function generate(): string {
 		$lines = array(
 			'Logicoo Form — System Report',
-			/* translators: %s: data e ora di generazione del report. */
+			/* translators: %s: date and time the report was generated. */
 			sprintf( __( 'Generated on: %s', 'logicoo-form' ), current_time( 'Y-m-d H:i:s' ) ),
 			'',
 			'--- ' . __( 'Plugin', 'logicoo-form' ) . ' ---',
@@ -48,7 +48,7 @@ final class SystemReportGenerator {
 		$plugins = self::active_plugins();
 
 		$lines[] = '';
-		/* translators: %d: numero di plugin attivi. */
+		/* translators: %d: number of active plugins. */
 		$lines[] = '--- ' . sprintf( __( 'Active plugins (%d)', 'logicoo-form' ), count( $plugins ) ) . ' ---';
 		array_push( $lines, ...$plugins );
 
@@ -60,16 +60,22 @@ final class SystemReportGenerator {
 	 */
 	private static function environment_lines(): array {
 		return array(
-			// translators: %s: versione di WordPress installata.
+			// translators: %s: installed WordPress version.
 			sprintf( __( 'WordPress version: %s', 'logicoo-form' ), get_bloginfo( 'version' ) ),
-			// translators: %s: versione di PHP in esecuzione.
+			// translators: %s: running PHP version.
 			sprintf( __( 'PHP version: %s', 'logicoo-form' ), PHP_VERSION ),
-			// translators: %s: valore di ini_get( 'memory_limit' ), es. "512M".
+			// translators: %s: value of ini_get( 'memory_limit' ), e.g. "512M".
 			sprintf( __( 'PHP memory limit (memory_limit): %s', 'logicoo-form' ), ini_get( 'memory_limit' ) ),
 			sprintf( 'WP_MEMORY_LIMIT: %s', defined( 'WP_MEMORY_LIMIT' ) ? WP_MEMORY_LIMIT : '—' ),
 			sprintf( 'WP_MAX_MEMORY_LIMIT: %s', defined( 'WP_MAX_MEMORY_LIMIT' ) ? WP_MAX_MEMORY_LIMIT : '—' ),
-			// translators: %s: stringa identificativa del software del server (es. "Apache/2.4.58").
+			// translators: %s: server software identification string (e.g. "Apache/2.4.58").
 			sprintf( __( 'Server software: %s', 'logicoo-form' ), self::server_software() ),
+			// AZ-006: senza l'estensione il pulsante "Download attachments" delle risposte non compare.
+			sprintf(
+				/* translators: %s: "available" or "missing". */
+				__( 'PHP zip extension (ZipArchive): %s', 'logicoo-form' ),
+				EntryAttachmentArchive::is_available() ? __( 'available', 'logicoo-form' ) : __( 'missing', 'logicoo-form' )
+			),
 		);
 	}
 
@@ -101,7 +107,7 @@ final class SystemReportGenerator {
 
 		$parent = $theme->parent();
 		if ( $parent instanceof \WP_Theme ) {
-			/* translators: 1: nome del tema padre, 2: versione del tema padre. */
+			/* translators: 1: parent theme name, 2: parent theme version. */
 			$lines[] = sprintf( __( 'Parent theme: %1$s %2$s', 'logicoo-form' ), $parent->get( 'Name' ), $parent->get( 'Version' ) );
 		}
 

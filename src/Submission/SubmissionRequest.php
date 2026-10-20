@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Sanitization\IpSanitizer;
 use LogicooForm\Support\AnonymousSessionToken;
 
@@ -349,6 +351,10 @@ final class SubmissionRequest {
 	 * @return mixed
 	 */
 	public function value_for_field( array $field ) {
+		if ( RepeaterField::TYPE === ( $field['type'] ?? '' ) ) {
+			return $this->rows_for_group( $field );
+		}
+
 		if ( 'text2col' === ( $field['type'] ?? '' ) ) {
 			$values = array();
 
@@ -427,6 +433,48 @@ final class SubmissionRequest {
 		}
 
 		return $this->post[ $key ] ?? '';
+	}
+
+	/**
+	 * Righe di un gruppo ripetibile nella forma a righe (`Form\RepeaterExpander`): chiavi dell'array = chiavi delle
+	 * righe di `lf_rows_{id}` nell'ordine ricevuto, ogni riga `{ id_figlio: valore grezzo }` letto come per un campo
+	 * di primo livello con l'id della riga (`C__r{k}`); per le Due colonne i sotto-campi tornano con gli id reali.
+	 *
+	 * @param array<string, mixed> $group Configurazione del gruppo.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function rows_for_group( array $group ): array {
+		$keys     = RepeaterExpander::parse_row_keys( $this->post[ RepeaterExpander::ROWS_INPUT_PREFIX . sanitize_key( (string) ( $group['id'] ?? '' ) ) ] ?? '' );
+		$children = RepeaterExpander::children( $group );
+		$rows     = array();
+
+		foreach ( $keys as $key ) {
+			$row = array();
+
+			foreach ( $children as $child ) {
+				$value = $this->value_for_field( RepeaterExpander::virtual_child( $child, $key ) );
+
+				if ( 'text2col' === ( $child['type'] ?? '' ) && is_array( $value ) ) {
+					$real = array();
+
+					foreach ( (array) ( $child['sub'] ?? array() ) as $sub ) {
+						$sub_id = (string) ( $sub['id'] ?? '' );
+
+						if ( '' !== $sub_id ) {
+							$real[ $sub_id ] = $value[ RepeaterExpander::virtual_id( $sub_id, $key ) ] ?? '';
+						}
+					}
+
+					$value = $real;
+				}
+
+				$row[ (string) $child['id'] ] = $value;
+			}
+
+			$rows[ $key ] = $row;
+		}
+
+		return $rows;
 	}
 
 	/**

@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Fields\SectionField;
 use LogicooForm\Support\EntryDataKeys;
 
@@ -34,6 +35,8 @@ use LogicooForm\Support\EntryDataKeys;
  * - id dei campi e dei sotto-campi unici nel formulario: ogni duplicato dopo
  *   il primo riceve un id nuovo (le condizioni che citano quell'id restano
  *   sul primo, quello che finora "vinceva").
+ * - figli di un gruppo ripetibile (`fields[]`): stesse regole, id unici in tutto
+ *   il formulario (`docs/ARCHITECTURE.md` §31.2).
  */
 final class StructureSanitizer {
 
@@ -78,9 +81,18 @@ final class StructureSanitizer {
 	 * @return array<string, mixed>
 	 */
 	private static function sanitize_field( array $field ): array {
-		$type  = (string) ( $field['type'] ?? '' );
+		$type     = (string) ( $field['type'] ?? '' );
+		$children = RepeaterField::TYPE === $type ? (array) ( $field['fields'] ?? array() ) : null;
+
+		// I figli di un gruppo seguono le stesse regole dei campi di primo livello (HTML, Sezione), una per una.
+		unset( $field['fields'] );
+
 		$clean = self::clean_value( $field, 0 );
 		$clean = is_array( $clean ) ? $clean : array();
+
+		if ( null !== $children ) {
+			$clean['fields'] = array_values( array_map( array( self::class, 'sanitize_field' ), array_filter( $children, 'is_array' ) ) );
+		}
 
 		if ( 'html' === $type && isset( $field['content'] ) && is_string( $field['content'] ) ) {
 			$clean['content'] = wp_kses_post( self::clean_text( $field['content'] ) );
@@ -156,6 +168,12 @@ final class StructureSanitizer {
 			}
 		}
 
+		if ( RepeaterField::TYPE === ( $field['type'] ?? '' ) && isset( $field['fields'] ) && is_array( $field['fields'] ) ) {
+			foreach ( $field['fields'] as $index => $child ) {
+				$field['fields'][ $index ] = self::with_unique_ids( $child, $used );
+			}
+		}
+
 		return $field;
 	}
 
@@ -163,10 +181,11 @@ final class StructureSanitizer {
 	 * @param string              $id   Id proposto.
 	 * @param array<string, bool> $used Id già usati (aggiornato).
 	 * @return string L'id stesso se libero, altrimenti uno nuovo nello stesso formato del builder. Anche le chiavi
-	 *                riservate dei dati di una risposta (`_reference`, `_accessory`) contano come già usate (AP-002).
+	 *                riservate dei dati di una risposta (`_reference`, `_accessory`) contano come già usate (AP-002), e
+	 *                così gli id con la forma dei campi virtuali delle righe (`C__r3`, RP-011).
 	 */
 	private static function claim( string $id, array &$used ): string {
-		while ( '' === $id || isset( $used[ $id ] ) || EntryDataKeys::is_reserved( $id ) ) {
+		while ( '' === $id || isset( $used[ $id ] ) || EntryDataKeys::is_reserved( $id ) || RepeaterField::is_virtual_id( $id ) ) {
 			$id = 'f' . wp_rand( 1, 99999 );
 		}
 

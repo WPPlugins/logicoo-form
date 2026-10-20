@@ -14,7 +14,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 use LogicooForm\Fields\ChoiceOptions;
 use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Fields\QuantityField;
+use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Fields\TotalField;
+use LogicooForm\Fields\UnregisteredFields;
+use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormSettingsRepository;
+use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Plugin;
 use LogicooForm\SaveContinue\ResumeResolution;
 use LogicooForm\SaveContinue\SaveProgressHandler;
@@ -102,6 +107,10 @@ final class FormRenderer {
 		$outcome = ClassicOutcomeStore::take( $form_id );
 		$sent    = null !== $outcome && $outcome['success'];
 
+		// RP-001, RP-005 — gruppi ripetibili tolti con la funzione spenta, limiti effettivi con il tetto del plugin.
+		$pages      = self::prepare_groups( $form_id, $pages );
+		$has_groups = self::has_groups( $pages );
+
 		$pages_html = '';
 
 		foreach ( $pages as $index => $page ) {
@@ -160,6 +169,12 @@ final class FormRenderer {
 			esc_url( $action ),
 			$sent ? ' inert' : ''
 		);
+
+		// RP-009 — senza JavaScript il tasto Invio in un campo attiva il primo pulsante di invio del form: con un gruppo
+		// sarebbe "Aggiungi" o "Rimuovi". Questo pulsante, primo e invisibile, invia il form come "Invia".
+		if ( $has_groups ) {
+			$html .= '<button type="submit" class="logicoo-form-visually-hidden logicoo-form-default-submit" tabindex="-1" aria-hidden="true">' . esc_html( (string) $values['submit_text'] ) . '</button>';
+		}
 
 		$html .= $this->render_hidden_fields( $form_id );
 		$html .= $this->render_return_fields( $resume );
@@ -395,10 +410,11 @@ final class FormRenderer {
 	 * `field_config_attribute()`). Pubblica perché i vettori condivisi PHP/JS (M-06) partono da qui: il test
 	 * PHP la confronta con `tests/fixtures/parity/calculations.client.json`, che il runner JS usa come ingresso.
 	 *
-	 * @param array<int, array<string, mixed>> $pages Pagine attive.
+	 * @param array<int, array<string, mixed>> $pages      Pagine attive.
+	 * @param array<string, true>|null         $source_ids Uso interno (figli di un gruppo): campi con prezzo da portare al client, calcolati sull'intero form.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public static function client_field_config( array $pages ): array {
+	public static function client_field_config( array $pages, ?array $source_ids = null ): array {
 		$flat_fields = array();
 
 		foreach ( $pages as $page ) {
@@ -409,7 +425,7 @@ final class FormRenderer {
 			}
 		}
 
-		$source_field_ids = self::fields_referenced_as_total_source( $flat_fields );
+		$source_field_ids = $source_ids ?? self::fields_referenced_as_total_source( $flat_fields );
 		$fields           = array();
 
 		foreach ( $flat_fields as $field ) {
@@ -435,6 +451,32 @@ final class FormRenderer {
 					)
 				),
 			);
+
+			// RP — un gruppo porta i suoi figli (configurazione come al primo livello) e i limiti: `repeater-expand.js`
+			// ne ricava i campi delle righe presenti nel DOM.
+			if ( RepeaterField::TYPE === $type ) {
+				$entry['label']      = (string) ( $field['label'] ?? '' );
+				$entry['min']        = (int) ( $field['_lf_min'] ?? 1 );
+				$entry['max']        = (int) ( $field['_lf_max'] ?? 10 );
+				$entry['item_title'] = RepeaterField::item_title( $field );
+				$entry['children']   = self::client_field_config( array( array( 'fields' => RepeaterExpander::children( $field ) ) ), $source_field_ids );
+
+				// RP-010 — valore iniziale dei figli, per la regola delle righe vuote nei calcoli (`repeater-expand.js`).
+				foreach ( RepeaterExpander::children( $field ) as $index => $child ) {
+					$untouched = RepeaterExpander::untouched_value( $child );
+
+					if ( null !== $untouched && isset( $entry['children'][ $index ] ) ) {
+						$entry['children'][ $index ]['untouched'] = $untouched;
+					}
+				}
+
+				// RP-014 — subtotale per riga, con il formato del primo Totale del form.
+				if ( RepeaterField::has_subtotal( $field ) ) {
+					$entry['subtotal']                   = true;
+					$entry['subtotal_quantity_field_id'] = (string) ( $field['subtotal_quantity_field_id'] ?? '' );
+					$entry['subtotal_format']            = TotalField::format_config( RepeaterField::subtotal_format_source( $flat_fields ) );
+				}
+			}
 
 			if ( 'text2col' === $type ) {
 				$entry['sub'] = array_values(
@@ -615,10 +657,16 @@ final class FormRenderer {
 			}
 		}
 
-		if ( $sum_all ) {
-			foreach ( $flat_fields as $field ) {
-				if ( in_array( $field['type'] ?? '', array( 'radio', 'checkbox', 'select' ), true ) ) {
-					$ids[ (string) ( $field['id'] ?? '' ) ] = true;
+		foreach ( $flat_fields as $field ) {
+			// RP-013/RP-014 — `sum_all` vede anche i campi a scelta delle righe; il subtotale di un gruppo tutti i suoi campi con prezzo.
+			$subtotal = RepeaterField::TYPE === ( $field['type'] ?? '' ) && RepeaterField::has_subtotal( $field );
+			$fields   = RepeaterField::TYPE === ( $field['type'] ?? '' ) ? RepeaterExpander::children( $field ) : array( $field );
+
+			foreach ( $fields as $candidate ) {
+				$type = (string) ( $candidate['type'] ?? '' );
+
+				if ( ( ( $sum_all || $subtotal ) && in_array( $type, array( 'radio', 'checkbox', 'select' ), true ) ) || ( $subtotal && 'quantity' === $type ) ) {
+					$ids[ (string) ( $candidate['id'] ?? '' ) ] = true;
 				}
 			}
 		}
@@ -662,6 +710,11 @@ final class FormRenderer {
 				$message_html,
 				$reference_html
 			);
+		}
+
+		// RP-009 — "Aggiungi"/"Rimuovi" senza JavaScript: il form torna senza errori e senza avviso.
+		if ( array() === $outcome['errors'] ) {
+			return '';
 		}
 
 		$items = '';
@@ -837,6 +890,10 @@ final class FormRenderer {
 	private function render_field( array $field, string $instance, ?array $outcome = null ): string {
 		$field_type = FieldTypeRegistry::get( (string) ( $field['type'] ?? '' ) );
 
+		if ( $field_type instanceof RepeaterField ) {
+			return $this->render_group( $field_type, $field, $instance, $outcome );
+		}
+
 		// UT-003 — qui arrivano solo i campi con una condizione (con un campo sempre visibile lo shortcode mostra già
 		// l'avviso al posto del form): l'avviso compare e scompare con la condizione, come avrebbe fatto il campo.
 		if ( null === $field_type ) {
@@ -870,6 +927,153 @@ final class FormRenderer {
 			esc_attr( (string) ( $field['id'] ?? '' ) ),
 			$field_type->render( $field, $context )
 		);
+	}
+
+	/**
+	 * Un figlio di un gruppo, con l'id della riga.
+	 *
+	 * @param array<string, mixed>      $child    Configurazione virtuale del figlio (`C__r{k}`).
+	 * @param string                    $instance Identificativo dell'istanza del form nella pagina.
+	 * @param array<string, mixed>|null $outcome  Esito di un invio senza JavaScript, `null` se assente.
+	 * @return string
+	 */
+	private function render_child( array $child, string $instance, ?array $outcome = null ): string {
+		// RP-019 — un tipo registrato che non si può usare in un gruppo mostra l'avviso di UT-003 al suo posto; l'invio
+		// si rifiuta in `SubmissionController` (`UnregisteredFields::in()`).
+		if ( null !== FieldTypeRegistry::get( (string) ( $child['type'] ?? '' ) ) && ! UnregisteredFields::usable( $child, true ) ) {
+			return UnavailableNotice::field( $child );
+		}
+
+		return $this->render_field( $child, $instance, $outcome );
+	}
+
+	/**
+	 * Gruppo ripetibile (`ARCHITECTURE.md` §31.4): righe iniziali (il minimo, oppure quelle ripresentate dopo un invio
+	 * senza JavaScript) e riga modello; ogni figlio si rende come un campo normale con l'id della riga (`C__r{k}`),
+	 * quindi valori ed errori ripresentati arrivano da soli.
+	 *
+	 * @param RepeaterField             $field_type Tipo del gruppo.
+	 * @param array<string, mixed>      $field      Configurazione del gruppo (con `_lf_min`/`_lf_max`).
+	 * @param string                    $instance   Identificativo dell'istanza del form nella pagina.
+	 * @param array<string, mixed>|null $outcome    Esito di un invio senza JavaScript, `null` se assente.
+	 * @return string
+	 */
+	private function render_group( RepeaterField $field_type, array $field, string $instance, ?array $outcome ): string {
+		$group_id = (string) ( $field['id'] ?? '' );
+		$children = RepeaterExpander::children( $field );
+		$min      = (int) ( $field['_lf_min'] ?? 1 );
+		$keys     = $min > 0 ? range( 0, $min - 1 ) : array();
+		$values   = array();
+
+		if ( null !== $outcome && ! $outcome['success'] ) {
+			$values = (array) $outcome['values'];
+
+			if ( isset( $values[ $group_id ] ) && is_array( $values[ $group_id ] ) ) {
+				$keys = RepeaterExpander::parse_row_keys( implode( ',', array_map( 'strval', $values[ $group_id ] ) ) );
+			}
+		}
+
+		$rows     = array();
+		$position = 0;
+
+		foreach ( $keys as $key ) {
+			++$position;
+			$html       = '';
+			$row_values = array();
+
+			foreach ( $children as $child ) {
+				$virtual = RepeaterExpander::virtual_child( $child, $key );
+				$html   .= $this->render_child( $virtual, $instance, $outcome );
+
+				$row_values[ (string) $child['id'] ] = $values[ $virtual['id'] ] ?? '';
+			}
+
+			$rows[] = array(
+				'key'   => $key,
+				'title' => RepeaterExpander::row_label( $field, $children, $row_values, $position ),
+				'html'  => $html,
+			);
+		}
+
+		$template = '';
+
+		foreach ( $children as $child ) {
+			$template .= $this->render_child( RepeaterExpander::virtual_child( $child, RepeaterExpander::TEMPLATE_KEY ), $instance );
+		}
+
+		$field['_dom_instance'] = $instance;
+
+		if ( null !== $outcome && ! $outcome['success'] ) {
+			$field['_errors'] = array_map( 'strval', (array) ( $outcome['field_errors'][ $group_id ] ?? array() ) );
+		}
+
+		return sprintf(
+			'<div class="logicoo-form-field-col logicoo-form-field-col--full" data-logicoo-form-field="%1$s">%2$s</div>',
+			esc_attr( $group_id ),
+			$field_type->render(
+				$field,
+				array(
+					'rows'     => $rows,
+					'template' => $template,
+				)
+			)
+		);
+	}
+
+	/**
+	 * Gruppi pronti per il rendering: tolti se la funzione `repeater` del form è spenta (RP-001), con il minimo e il
+	 * massimo effettivi (`_lf_min`/`_lf_max`, tetto del plugin, RP-005).
+	 *
+	 * @param int                              $form_id Id del form.
+	 * @param array<int, array<string, mixed>> $pages   Pagine attive.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function prepare_groups( int $form_id, array $pages ): array {
+		if ( ! self::has_groups( $pages ) ) {
+			return $pages;
+		}
+
+		$enabled = FormFeatures::is_enabled( $form_id, RepeaterField::TYPE );
+
+		/** @var SettingsRepository $settings */
+		$settings = Plugin::instance()->container()->get( 'settings.repository' );
+		$ceiling  = RepeaterField::ceiling( $settings->get( 'logicoo_form_repeater_ceiling' ) );
+
+		foreach ( $pages as $page_index => $page ) {
+			$fields = array();
+
+			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
+				if ( is_array( $field ) && RepeaterField::TYPE === ( $field['type'] ?? '' ) ) {
+					if ( ! $enabled ) {
+						continue;
+					}
+
+					list( $field['_lf_min'], $field['_lf_max'] ) = RepeaterField::bounds( $field, $ceiling );
+				}
+
+				$fields[] = $field;
+			}
+
+			$pages[ $page_index ]['fields'] = $fields;
+		}
+
+		return $pages;
+	}
+
+	/**
+	 * @param array<int, array<string, mixed>> $pages Pagine attive.
+	 * @return bool
+	 */
+	private static function has_groups( array $pages ): bool {
+		foreach ( $pages as $page ) {
+			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
+				if ( is_array( $field ) && RepeaterField::TYPE === ( $field['type'] ?? '' ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**

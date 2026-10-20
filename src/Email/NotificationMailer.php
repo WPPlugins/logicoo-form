@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Conditions\ConditionEvaluator;
+use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Logging\Logger;
 use LogicooForm\Plugin;
@@ -73,7 +74,15 @@ final class NotificationMailer {
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
 		$context      = PlaceholderReplacer::build_context( $fields_by_id, $entry_data, PlaceholderReplacer::resolve_page_titles( $structure ) );
 		$values       = self::values_only( $context );
-		$evaluator    = new ConditionEvaluator();
+
+		// RP-012 (d) — un gruppo come bersaglio vale il numero di righe: la condizione legge le righe salvate.
+		foreach ( $fields_by_id as $field_id => $field ) {
+			if ( RepeaterField::TYPE === ( $field['type'] ?? '' ) ) {
+				$values[ $field_id ] = $entry_data[ $field_id ] ?? array();
+			}
+		}
+
+		$evaluator = new ConditionEvaluator();
 
 		foreach ( $notifications as $notification ) {
 			if ( ! self::condition_met( $notification, $fields_by_id, $values, $evaluator ) ) {

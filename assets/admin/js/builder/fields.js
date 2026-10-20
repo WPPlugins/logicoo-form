@@ -245,6 +245,22 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		 * sceglie da sé la variante "solo campi Quantità" in base a
 		 * `field.type` (vedi `source-fields.js`).
 		 */
+		// RP-004 (docs/ARCHITECTURE.md §31.5): testi vuoti = default tradotti nel form ("Add", "Item {n}", "Remove").
+		repeater: [
+			{ key: 'min', type: 'number', label: 'repeaterMin' },
+			{ key: 'max', type: 'number', label: 'repeaterMax' },
+			{ key: 'add_label', type: 'text', label: 'repeaterAddLabel', placeholder: 'repeaterAddPlaceholder' },
+			{ key: 'item_title', type: 'text', label: 'repeaterItemTitle', placeholder: 'repeaterItemPlaceholder', hint: 'repeaterItemTitleHint' },
+			{ key: 'remove_label', type: 'text', label: 'repeaterRemoveLabel', placeholder: 'repeaterRemovePlaceholder' },
+			// RP-030…033 — spente di default: il gruppo resta com'era. Un pulsante nascosto non si stampa nel form.
+			{ key: 'add_full_width', type: 'checkbox', label: 'repeaterAddFullWidth' },
+			{ key: 'hide_duplicate', type: 'checkbox', label: 'repeaterHideDuplicate' },
+			{ key: 'hide_collapse', type: 'checkbox', label: 'repeaterHideCollapse' },
+			{ key: 'hide_move', type: 'checkbox', label: 'repeaterHideMove' },
+			// RP-014 — subtotale per riga, moltiplicato facoltativamente per una Quantità della riga.
+			{ key: 'subtotal', type: 'checkbox', label: 'repeaterSubtotal' },
+			{ key: 'subtotal_quantity_field_id', type: 'field-select', label: 'repeaterSubtotalQuantity', fieldTypes: [ 'quantity' ], groupChildren: true }
+		],
 		total_quantity: [
 			{ key: 'display_mode', type: 'select', label: 'totalDisplayMode', options: [ [ 'number', 'totalDisplayModeNumber' ], [ 'currency', 'totalDisplayModeCurrency' ] ] },
 			{ key: 'decimals', type: 'number', label: 'totalDecimals' },
@@ -364,8 +380,14 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 		var inputType = 'number' === spec.type ? 'number' : 'text';
 		var safeValue = undefined === value || null === value ? '' : value;
+		var placeholder = spec.placeholder ? ' placeholder="' + escAttr( i18n[ spec.placeholder ] || '' ) + '"' : '';
+		var hint = spec.hint ? '<p class="description">' + esc( i18n[ spec.hint ] || '' ) + '</p>' : '';
 
-		return '<div class="logicoo-form-settings-field"><label>' + label + '</label><input type="' + inputType + '" data-key="' + key + '" value="' + escAttr( safeValue ) + '"></div>';
+		if ( 'repeaterMax' === spec.label ) {
+			label = esc( ( i18n.repeaterMax || '' ).replace( '%d', String( LFB.cfg.repeaterCeiling || 20 ) ) );
+		}
+
+		return '<div class="logicoo-form-settings-field"><label>' + label + '</label><input type="' + inputType + '" data-key="' + key + '" value="' + escAttr( safeValue ) + '"' + placeholder + '>' + hint + '</div>';
 	}
 
 	/*
@@ -402,8 +424,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				'<option value="after_field"' + ( 'after_field' === field.desc_position ? ' selected' : '' ) + '>' + esc( i18n.descAfterField ) + '</option>' +
 			'</select></div>';
 
-		html += '<div class="logicoo-form-settings-field"><label><input type="checkbox" data-key="required"' +
-			( field.required ? ' checked' : '' ) + '> ' + esc( i18n.required ) + '</label></div>';
+		// Un gruppo ripetibile non è "obbligatorio": lo dice il suo minimo di righe (RP-004).
+		if ( 'repeater' !== field.type ) {
+			html += '<div class="logicoo-form-settings-field"><label><input type="checkbox" data-key="required"' +
+				( field.required ? ' checked' : '' ) + '> ' + esc( i18n.required ) + '</label></div>';
+		}
 
 		html += '<div class="logicoo-form-settings-field"><label><input type="checkbox" data-key="exclude_from_data"' +
 			( field.exclude_from_data ? ' checked' : '' ) + '> ' + esc( i18n.excludeFromData ) + '</label></div>';
@@ -478,7 +503,10 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 		var fieldSettingsHtml = 'text2col' === field.type
 			? textTwoColSubFields( i18n, field )
-			: ( TYPE_FIELDS[ field.type ] || [] ).map( function ( spec ) {
+			: ( TYPE_FIELDS[ field.type ] || [] ).filter( function ( spec ) {
+				// QC-003: righe legate a una funzione del form spenta non si mostrano.
+				return ! spec.feature || LFB.Features.isEnabled( spec.feature );
+			} ).map( function ( spec ) {
 				return renderRow( i18n, spec, field[ spec.key ], field );
 			} ).join( '' );
 
@@ -689,7 +717,14 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		var current = 'string' === typeof value ? value : '';
 		var choices = [];
 
-		LFB.State.getAllFieldsFlat().forEach( function ( entry ) {
+		// RP-014 — `groupChildren`: solo i campi del gruppo di cui si mostra il pannello.
+		var entries = spec.groupChildren
+			? ( Array.isArray( field.fields ) ? field.fields : [] ).map( function ( child ) {
+				return { field: child };
+			} )
+			: LFB.State.getAllFieldsFlat();
+
+		entries.forEach( function ( entry ) {
 			var f = entry.field;
 
 			if ( 'text2col' === f.type ) {
@@ -699,7 +734,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				return;
 			}
 
-			if ( f.id !== field.id && 'section' !== f.type && 'html' !== f.type ) {
+			if ( f.id !== field.id && 'section' !== f.type && 'html' !== f.type && 'repeater' !== f.type ) {
 				choices.push( { id: f.id, label: f.label, type: f.type } );
 			}
 		} );
@@ -730,7 +765,9 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	var RESERVED_KEYS = [ 'id', 'type', 'label', 'description', 'desc_position', 'required', 'exclude_from_data', 'col_width', 'conditions', 'cond_logic', 'sub', 'options' ];
 	var KEY_PATTERN = /^[a-z0-9_]+$/;
 
-	function registerTypeRows( typeKey, rows ) {
+	function registerTypeRows( typeKey, rows, options ) {
+		var feature = options && 'string' === typeof options.feature ? options.feature : '';
+
 		if ( 'string' !== typeof typeKey || ! KEY_PATTERN.test( typeKey ) || ! Array.isArray( rows ) ) {
 			window.console.warn( 'Logicoo Form: registerTypeRows() richiede un typeKey /^[a-z0-9_]+$/ e un array di righe.' );
 			return false;
@@ -749,6 +786,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			}
 
 			var spec = { key: row.key, type: row.type, label: String( row.label || row.key ), literal: true };
+
+			// QC-003: `registerTypeRows( type, rows, { feature: 'slug' } )` mostra le righe solo con la funzione accesa.
+			if ( '' !== feature ) {
+				spec.feature = feature;
+			}
 
 			if ( 'field-select' === row.type && Array.isArray( row.fieldTypes ) ) {
 				spec.fieldTypes = row.fieldTypes.map( String );

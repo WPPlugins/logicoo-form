@@ -23,11 +23,18 @@ final class EntryDataKeys {
 	public const ACCESSORY = '_accessory';
 
 	/**
+	 * Subtotale di una riga di un gruppo ripetibile (RP-014): chiave dentro la riga, mai al primo livello.
+	 *
+	 * @var string
+	 */
+	public const SUBTOTAL = '_subtotal';
+
+	/**
 	 * @param int|string $key Chiave di `entry_data`.
 	 * @return bool
 	 */
 	public static function is_reserved( $key ): bool {
-		return self::REFERENCE === $key || self::ACCESSORY === $key;
+		return self::REFERENCE === $key || self::ACCESSORY === $key || self::SUBTOTAL === $key;
 	}
 
 	/**

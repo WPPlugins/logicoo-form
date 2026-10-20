@@ -11,11 +11,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Storage\ProtectedFileStorage;
 
 /**
  * File da allegare a una notifica (`Email\NotificationMailer`, SG-007): i
- * valori dei campi `file` e `signature` non esclusi dai dati. Ogni percorso
+ * valori dei campi `file` e `signature` non esclusi dai dati, anche nelle
+ * righe di un gruppo ripetibile. Ogni percorso
  * passa da `ProtectedFileStorage::absolute_path()`, che verifica il
  * contenimento nella cartella privata.
  *
@@ -49,46 +51,72 @@ final class EntryAttachmentResolver {
 		$paths = array();
 
 		foreach ( $fields_by_id as $field_id => $field ) {
-			$type = (string) ( $field['type'] ?? '' );
-
-			if ( ! in_array( $type, self::ATTACHABLE_FIELD_TYPES, true ) || ! empty( $field['exclude_from_data'] ) ) {
-				continue;
-			}
-
-			if ( 'signature' === $type ) {
-				$value = $entry_data[ $field_id ] ?? null;
-				$path  = is_array( $value ) ? self::attachment_path_from_storage( (string) ( $value['path'] ?? '' ) ) : null;
-
-				if ( null !== $path ) {
-					$paths[] = $path;
+			if ( RepeaterField::TYPE === ( $field['type'] ?? '' ) && empty( $field['exclude_from_data'] ) ) {
+				// File e firme delle righe (RP-011): stesse regole dei campi di primo livello, riga per riga.
+				foreach ( (array) ( $entry_data[ $field_id ] ?? array() ) as $row ) {
+					foreach ( (array) ( $field['fields'] ?? array() ) as $child ) {
+						if ( is_array( $row ) && is_array( $child ) ) {
+							$paths = self::collect( $child, $row[ (string) ( $child['id'] ?? '' ) ] ?? null, $paths );
+						}
+					}
 				}
 
 				continue;
 			}
 
-			foreach ( (array) ( $entry_data[ $field_id ] ?? array() ) as $file ) {
-				if ( ! is_array( $file ) ) {
-					continue;
-				}
+			$paths = self::collect( $field, $entry_data[ $field_id ] ?? null, $paths );
+		}
 
-				// Solo `{name, path, type}` con `path` nello storage privato (B-07/D-09): un
-				// descrittore con `url` (formato di prima dello storage privato) o con un
-				// percorso fuori dalla cartella non viene né allegato né cancellato.
-				$path = self::attachment_path_from_storage( (string) ( $file['path'] ?? '' ) );
+		return $paths;
+	}
 
-				if ( null === $path ) {
-					continue;
-				}
+	/**
+	 * Aggiunge ai percorsi raccolti i file del valore di un campo `file` o `signature` non escluso.
+	 *
+	 * @param array<string, mixed>      $field Configurazione del campo.
+	 * @param mixed                     $value Valore salvato per il campo.
+	 * @param array<int|string, string> $paths Percorsi già raccolti.
+	 * @return array<int|string, string>
+	 */
+	private static function collect( array $field, $value, array $paths ): array {
+		$type = (string) ( $field['type'] ?? '' );
 
-				$name = sanitize_file_name( (string) ( $file['name'] ?? '' ) );
+		if ( ! in_array( $type, self::ATTACHABLE_FIELD_TYPES, true ) || ! empty( $field['exclude_from_data'] ) ) {
+			return $paths;
+		}
 
-				if ( '' === $name ) {
-					$paths[] = $path;
-					continue;
-				}
+		if ( 'signature' === $type ) {
+			$path = is_array( $value ) ? self::attachment_path_from_storage( (string) ( $value['path'] ?? '' ) ) : null;
 
-				$paths[ self::unique_name( $name, $paths ) ] = $path;
+			if ( null !== $path ) {
+				$paths[] = $path;
 			}
+
+			return $paths;
+		}
+
+		foreach ( (array) ( $value ?? array() ) as $file ) {
+			if ( ! is_array( $file ) ) {
+				continue;
+			}
+
+			// Solo `{name, path, type}` con `path` nello storage privato (B-07/D-09): un
+			// descrittore con `url` (formato di prima dello storage privato) o con un
+			// percorso fuori dalla cartella non viene né allegato né cancellato.
+			$path = self::attachment_path_from_storage( (string) ( $file['path'] ?? '' ) );
+
+			if ( null === $path ) {
+				continue;
+			}
+
+			$name = sanitize_file_name( (string) ( $file['name'] ?? '' ) );
+
+			if ( '' === $name ) {
+				$paths[] = $path;
+				continue;
+			}
+
+			$paths[ self::unique_name( $name, $paths ) ] = $path;
 		}
 
 		return $paths;
@@ -101,7 +129,7 @@ final class EntryAttachmentResolver {
 	 * @param array<int|string, string> $taken Allegati già raccolti.
 	 * @return string
 	 */
-	private static function unique_name( string $name, array $taken ): string {
+	public static function unique_name( string $name, array $taken ): string {
 		$dot       = strrpos( $name, '.' );
 		$base      = false !== $dot && $dot > 0 ? substr( $name, 0, $dot ) : $name;
 		$extension = false !== $dot && $dot > 0 ? substr( $name, $dot ) : '';

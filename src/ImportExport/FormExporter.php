@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Email\NotificationRepository;
+use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
 use LogicooForm\Form\LimitRuleRepository;
@@ -139,6 +140,7 @@ final class FormExporter {
 			'notifications'               => $notifications->get_notifications( $post_id ),
 			'config'                      => $settings->get_all( $post_id ),
 			'limits'                      => ( new LimitRuleRepository() )->get_limits( $post_id ),
+			'features'                    => FormFeatures::stored( $post_id ),
 		);
 	}
 

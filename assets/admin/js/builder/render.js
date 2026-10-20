@@ -91,7 +91,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 		var buttons = typeKeys.map( function ( key ) {
 			var info = LFB.cfg.fieldTypes[ key ];
-			return '<button type="button" class="logicoo-form-palette-button" data-add-type="' + escAttr( key ) + '">' + esc( info.label ) + '</button>';
+			return '<button type="button" class="logicoo-form-palette-button" data-add-type="' + escAttr( key ) + '"' + ( LFB.Features.isTypeAvailable( key ) ? '' : ' hidden' ) + '>' + esc( info.label ) + '</button>';
 		} ).join( '' );
 
 		paletteEl.innerHTML =
@@ -126,6 +126,13 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			if ( 'add-page' === action ) {
 				LFB.State.addPage();
 			}
+		} );
+	}
+
+	// QC-003: le voci di tavolozza legate a una funzione seguono subito l'interruttore della meta box.
+	function applyPaletteGates() {
+		paletteEl.querySelectorAll( '[data-add-type]' ).forEach( function ( button ) {
+			button.hidden = ! LFB.Features.isTypeAvailable( button.getAttribute( 'data-add-type' ) );
 		} );
 	}
 
@@ -167,7 +174,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		return '<span class="logicoo-form-field-row-width" title="' + escAttr( i18n[ labelKey ] || width ) + '">' + esc( width ) + '</span>';
 	}
 
-	function fieldRowHtml( field ) {
+	function fieldRowHtml( field, featureOff ) {
 		var i18n = LFB.cfg.i18n;
 		var isActive = field.id === LFB.State.activeFieldId;
 		var typeLabel = ( LFB.cfg.fieldTypes[ field.type ] || {} ).label || field.type;
@@ -218,6 +225,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			'<span class="logicoo-form-field-row-type"' + ( unregistered ? ' title="' + escAttr( i18n.unregisteredFieldType ) + '"' : '' ) + '>' + esc( typeLabel ) +
 				( unregistered ? '<span class="screen-reader-text"> ' + esc( i18n.unregisteredFieldType ) + '</span>' : '' ) + '</span>' +
 			fieldWidthBadgeHtml( i18n, field ) +
+			( featureOff ? '<span class="logicoo-form-page-badge">' + esc( i18n.featureDisabled ) + '</span>' : '' ) +
 			'<button type="button" class="logicoo-form-field-row-label" data-action="edit-field">' + esc( field.label || field.id ) + '</button>' +
 			'<div class="logicoo-form-field-row-actions">' +
 				'<span class="logicoo-form-field-row-drag-handle" data-action="drag-handle" aria-hidden="true"><span class="logicoo-form-icon" aria-hidden="true"></span></span>' +
@@ -229,13 +237,53 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		'</div>';
 	}
 
+	/**
+	 * RP-002 (docs/ARCHITECTURE.md §31.5): un gruppo ripetibile è la sua riga più un riquadro con i figli, un menu per
+	 * aggiungervi un campo e una zona di rilascio. Con la funzione spenta (RP-001) il gruppo resta, in grigio.
+	 *
+	 * @param {Object} field Campo.
+	 * @return {string}
+	 */
+	function fieldBlockHtml( field ) {
+		if ( ! LFB.State.isGroup( field ) ) {
+			return fieldRowHtml( field, false );
+		}
+
+		var i18n = LFB.cfg.i18n;
+		var off = ! LFB.Features.isEnabled( 'repeater' );
+		var children = Array.isArray( field.fields ) ? field.fields : [];
+		var selectId = 'logicoo-form-group-add-' + field.id;
+		var typeOptions = ( LFB.cfg.repeaterChildTypes || [] ).filter( function ( key ) {
+			return LFB.cfg.fieldTypes[ key ];
+		} ).map( function ( key ) {
+			return '<option value="' + escAttr( key ) + '">' + esc( LFB.cfg.fieldTypes[ key ].label ) + '</option>';
+		} ).join( '' );
+
+		return '<div class="logicoo-form-group-block' + ( off ? ' logicoo-form-group-block--off' : '' ) + '">' +
+			fieldRowHtml( field, off ) +
+			'<div class="logicoo-form-group-body" data-group-drop="' + escAttr( field.id ) + '">' +
+				( children.length
+					? children.map( function ( child ) {
+						return fieldRowHtml( child, false );
+					} ).join( '' )
+					: '<p class="logicoo-form-empty-page">' + esc( i18n.groupEmpty ) + '</p>' ) +
+				'<div class="logicoo-form-group-add">' +
+					'<label for="' + escAttr( selectId ) + '">' + esc( i18n.groupAddField ) + '</label>' +
+					'<select id="' + escAttr( selectId ) + '" data-action="group-add-type" data-group-id="' + escAttr( field.id ) + '">' +
+						'<option value="">' + esc( i18n.fieldSelectNone ) + '</option>' + typeOptions +
+					'</select>' +
+				'</div>' +
+			'</div>' +
+		'</div>';
+	}
+
 	function pageCardHtml( page, pageIndex, collapsedSet ) {
 		var i18n = LFB.cfg.i18n;
 		var collapsed = collapsedSet.has( pageIndex );
 		var canDelete = LFB.State.data.pages.length > 1;
 
 		var fieldsHtml = page.fields.length
-			? page.fields.map( fieldRowHtml ).join( '' )
+			? page.fields.map( fieldBlockHtml ).join( '' )
 			: '<p class="logicoo-form-empty-page">' + esc( i18n.noFields ) + '</p>';
 
 		return '<div class="logicoo-form-page-card' +
@@ -308,16 +356,12 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	}
 
 	function countFields() {
-		return LFB.State.data.pages.reduce( function ( total, page ) {
-			return total + page.fields.length;
-		}, 0 );
+		return LFB.State.getAllFieldsDeep().length;
 	}
 
 	function countConditions() {
-		return LFB.State.data.pages.reduce( function ( total, page ) {
-			return total + page.fields.reduce( function ( subtotal, field ) {
-				return subtotal + ( Array.isArray( field.conditions ) ? field.conditions.length : 0 );
-			}, 0 );
+		return LFB.State.getAllFieldsDeep().reduce( function ( total, entry ) {
+			return total + ( Array.isArray( entry.field.conditions ) ? entry.field.conditions.length : 0 );
 		}, 0 );
 	}
 
@@ -639,7 +683,9 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			}
 
 			if ( 'delete-field' === action ) {
-				if ( window.confirm( LFB.cfg.i18n.deleteFieldConfirm ) ) {
+				var deleting = LFB.State.getField( fieldId );
+
+				if ( window.confirm( LFB.State.isGroup( deleting ) ? LFB.cfg.i18n.deleteGroupConfirm : LFB.cfg.i18n.deleteFieldConfirm ) ) {
 					LFB.State.removeField( fieldId );
 				}
 			}
@@ -700,7 +746,21 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 			var row = event.target.closest( '[data-field-id]' );
 
-			if ( ! row || row.getAttribute( 'data-field-id' ) === draggedFieldId ) {
+			// RP-002: sopra il riquadro di un gruppo, fuori dalle righe dei figli, il campo entra in fondo al gruppo.
+			if ( ! row ) {
+				var body = event.target.closest( '[data-group-drop]' );
+				var dragged = LFB.State.getField( draggedFieldId );
+
+				if ( body && dragged && LFB.State.canNest( dragged.type ) ) {
+					event.preventDefault();
+					event.dataTransfer.dropEffect = 'move';
+					body.classList.add( 'logicoo-form-group-body--drag-over' );
+				}
+
+				return;
+			}
+
+			if ( row.getAttribute( 'data-field-id' ) === draggedFieldId ) {
 				return;
 			}
 
@@ -719,6 +779,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 		canvasEl.addEventListener( 'dragleave', function ( event ) {
 			var row = event.target.closest( '[data-field-id]' );
+			var leftBody = event.target.closest( '[data-group-drop]' );
+
+			if ( leftBody && ! leftBody.contains( event.relatedTarget ) ) {
+				leftBody.classList.remove( 'logicoo-form-group-body--drag-over' );
+			}
 
 			if ( row ) {
 				row.classList.remove( 'logicoo-form-field-row--drag-over-before', 'logicoo-form-field-row--drag-over-after' );
@@ -742,6 +807,13 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			event.preventDefault();
 
 			if ( ! row ) {
+				var body = event.target.closest( '[data-group-drop]' );
+
+				if ( body ) {
+					body.classList.remove( 'logicoo-form-group-body--drag-over' );
+					LFB.State.moveIntoGroup( sourceFieldId, body.getAttribute( 'data-group-drop' ) );
+				}
+
 				return;
 			}
 
@@ -772,13 +844,21 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			draggedFieldId = null;
 
 			canvasEl.querySelectorAll(
-				'.logicoo-form-field-row--dragging, .logicoo-form-field-row--drag-over-before, .logicoo-form-field-row--drag-over-after'
+				'.logicoo-form-field-row--dragging, .logicoo-form-field-row--drag-over-before, .logicoo-form-field-row--drag-over-after, .logicoo-form-group-body--drag-over'
 			).forEach( function ( el ) {
-				el.classList.remove( 'logicoo-form-field-row--dragging', 'logicoo-form-field-row--drag-over-before', 'logicoo-form-field-row--drag-over-after' );
+				el.classList.remove( 'logicoo-form-field-row--dragging', 'logicoo-form-field-row--drag-over-before', 'logicoo-form-field-row--drag-over-after', 'logicoo-form-group-body--drag-over' );
 			} );
 		} );
 
 		canvasEl.addEventListener( 'change', function ( event ) {
+			if ( 'group-add-type' === event.target.getAttribute( 'data-action' ) ) {
+				if ( event.target.value ) {
+					LFB.State.quickAddToGroup( event.target.value, event.target.getAttribute( 'data-group-id' ) );
+				}
+
+				return;
+			}
+
 			if ( 'page-title' === event.target.getAttribute( 'data-action' ) ) {
 				var pageCard = event.target.closest( '[data-page-index]' );
 				var pageIndex = parseInt( pageCard.getAttribute( 'data-page-index' ), 10 );
@@ -863,6 +943,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		// La meta box "Notifiche Email" è un modulo indipendente (nessuna dipendenza JS reciproca):
 		// solo il conteggio del riepilogo deve reagire ai suoi cambiamenti.
 		document.addEventListener( 'logicoo-form:notifications-changed', renderSummary );
+
+		document.addEventListener( 'logicoo-form-builder:feature-changed', function () {
+			applyPaletteGates();
+			renderAll();
+		} );
 	}
 
 	if ( 'loading' === document.readyState ) {

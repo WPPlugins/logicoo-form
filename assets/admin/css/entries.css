@@ -263,6 +263,13 @@
 	letter-spacing: 0.04em;
 }
 
+/* Titolo di una ripetizione di un gruppo (RP-015), sotto l'intestazione della pagina. */
+.logicoo-form-entries-modal-table th.logicoo-form-entries-modal-item {
+	width: auto;
+	border-left: 3px solid var(--lf-border);
+	font-weight: 600;
+}
+
 .logicoo-form-entries-modal-footer {
 	padding: 12px 20px;
 	border-top: 1px solid var(--lf-border);

@@ -15,9 +15,12 @@ use LogicooForm\Database\EntryRepository;
 use LogicooForm\Database\SaveContinueRepository;
 use LogicooForm\Fields\AccessoryDataInterface;
 use LogicooForm\Fields\FieldTypeRegistry;
+use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Fields\RepopulatableInterface;
 use LogicooForm\Fields\UnregisteredFields;
+use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
+use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Frontend\UnavailableNotice;
 use LogicooForm\Form\FormSettingsRepository;
 use LogicooForm\Form\LimitRuleRepository;
@@ -324,9 +327,17 @@ final class SubmissionController {
 			return $this->blocked_result( $early_stop, $form_id, $request );
 		}
 
-		$structure    = $this->forms->get_structure( $form_id );
-		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
-		$submitted    = ServerValidationPipeline::collect_submitted_values( $fields_by_id, $request );
+		// RP — i gruppi ripetibili passano alla forma espansa: da qui in poi ogni campo di una riga è un campo normale.
+		$state        = $this->submission_state( $form_id, $request );
+		$fields_by_id = $state['fields_by_id'];
+		$submitted    = $state['submitted'];
+
+		// RP-005 — più righe del massimo del gruppo o del tetto: senza JavaScript non può accadere.
+		if ( $state['tampered'] ) {
+			$this->rate_limiter->record_failure( $request->ip(), $form_id );
+
+			return SubmissionResult::failure_with_input( array( self::generic_error() ), array(), self::repopulation_values( VisibleFields::resolve( $fields_by_id, $submitted ), $fields_by_id, $submitted ) );
+		}
 
 		// M-05 — visibilità calcolata una volta sola: validazione, allegati, firma e dati salvati
 		// vedono solo questi campi.
@@ -371,7 +382,8 @@ final class SubmissionController {
 		}
 
 		$reference  = ReferenceNumberGenerator::generate( (string) wp_date( 'Ymd' ) );
-		$entry_data = $this->collect_entry_data( $visible_fields, $fields_by_id, $submitted, $uploaded_files, $extra_inputs );
+		$entry_data = RepeaterExpander::fold( $this->collect_entry_data( $visible_fields, $fields_by_id, $submitted, $uploaded_files, $extra_inputs ), $fields_by_id );
+		$entry_data = RepeaterField::add_subtotals( $entry_data, $fields_by_id, $submitted );
 
 		// D-04 — limite complessivo dei dati di una risposta (le firme sono file, non testo).
 		if ( strlen( (string) wp_json_encode( $entry_data ) ) > self::MAX_ENTRY_DATA_BYTES ) {
@@ -422,7 +434,7 @@ final class SubmissionController {
 					$form_id,
 					$request,
 					array(
-						'fields_by_id' => $fields_by_id,
+						'fields_by_id' => $state['form_fields'],
 						'entry_data'   => $entry_data,
 					)
 				);
@@ -502,6 +514,71 @@ final class SubmissionController {
 	}
 
 	/**
+	 * RP-009 — "Aggiungi" o "Rimuovi" di un gruppo senza JavaScript: nessuna validazione né salvataggio, il form si
+	 * ripresenta (`ClassicOutcomeStore`) con i valori inviati e una riga in più o in meno. Le righe vuote restano
+	 * (chi aggiunge due righe le vuole vedere entrambe); file e firme si riselezionano, come dopo un errore (M-17).
+	 *
+	 * @param SubmissionRequest $request  Richiesta col pulsante premuto.
+	 * @param string            $group_id Id del gruppo.
+	 * @param int|null          $remove   Chiave della riga da togliere, `null` per aggiungerne una.
+	 * @return array{result: SubmissionResult, key: int|null}|null `key` = riga aggiunta (o `null`); `null` se il
+	 *                                                              form o il gruppo non esistono.
+	 */
+	public function change_rows( SubmissionRequest $request, string $group_id, ?int $remove ): ?array {
+		$form_id = $request->form_id();
+		$form    = $form_id > 0 ? get_post( $form_id ) : null;
+
+		if ( null === $form || FormPostType::POST_TYPE !== $form->post_type || 'publish' !== $form->post_status ) {
+			return null;
+		}
+
+		$state = $this->submission_state( $form_id, $request, false );
+		$group = $state['fields_by_id'][ $group_id ] ?? null;
+
+		if ( null === $group || RepeaterField::TYPE !== ( $group['type'] ?? '' ) ) {
+			return null;
+		}
+
+		$keys  = array_slice( array_map( 'intval', (array) $group[ RepeaterExpander::ROWS ] ), 0, (int) $group[ RepeaterExpander::MAX ] );
+		$added = null;
+
+		if ( null === $remove ) {
+			if ( count( $keys ) < (int) $group[ RepeaterExpander::MAX ] ) {
+				$added  = self::free_row_key( $keys );
+				$keys[] = $added;
+			}
+		} elseif ( count( $keys ) > (int) $group[ RepeaterExpander::MIN ] ) {
+			$keys = array_values( array_diff( $keys, array( $remove ) ) );
+		}
+
+		$values              = self::repopulation_values( VisibleFields::resolve( $state['fields_by_id'], $state['submitted'] ), $state['fields_by_id'], $state['submitted'] );
+		$values[ $group_id ] = $keys;
+
+		return array(
+			'result' => SubmissionResult::failure_with_input( array(), array(), $values ),
+			'key'    => $added,
+		);
+	}
+
+	/**
+	 * Chiave per una riga nuova: la successiva alla più alta, o la prima libera se si è arrivati al limite.
+	 *
+	 * @param int[] $keys Chiavi in uso.
+	 * @return int
+	 */
+	private static function free_row_key( array $keys ): int {
+		$next = array() === $keys ? 0 : max( $keys ) + 1;
+
+		if ( $next <= RepeaterExpander::MAX_ROW_KEY ) {
+			return $next;
+		}
+
+		$free = array_values( array_diff( range( 0, RepeaterExpander::MAX_ROW_KEY ), $keys ) );
+
+		return $free[0] ?? 0;
+	}
+
+	/**
 	 * Elimina la bozza di "Salva e continua" indicata dal token di ripresa
 	 * inviato col form, se appartiene a questo formulario.
 	 *
@@ -574,10 +651,69 @@ final class SubmissionController {
 	 * @return array<string, mixed>
 	 */
 	private function request_values( int $form_id, SubmissionRequest $request ): array {
-		$fields_by_id = ServerValidationPipeline::flatten_fields( $this->forms->get_structure( $form_id ) );
-		$submitted    = ServerValidationPipeline::collect_submitted_values( $fields_by_id, $request );
+		$state = $this->submission_state( $form_id, $request );
 
-		return self::repopulation_values( VisibleFields::resolve( $fields_by_id, $submitted ), $fields_by_id, $submitted );
+		return self::repopulation_values( VisibleFields::resolve( $state['fields_by_id'], $state['submitted'] ), $state['fields_by_id'], $state['submitted'] );
+	}
+
+	/**
+	 * Campi e valori dell'invio in forma espansa (`Form\RepeaterExpander`, `ARCHITECTURE.md` §31.3): righe vuote
+	 * oltre il minimo scartate (RP-010), gruppi tolti con la funzione spenta (RP-001).
+	 *
+	 * @param int               $form_id    ID del formulario.
+	 * @param SubmissionRequest $request    Richiesta di submission.
+	 * @param bool              $drop_empty Se scartare le righe vuote oltre il minimo (no per Aggiungi/Rimuovi, RP-009).
+	 * @return array{form_fields: array<string, array<string, mixed>>, fields_by_id: array<string, array<string, mixed>>, submitted: array<string, mixed>, tampered: bool}
+	 */
+	private function submission_state( int $form_id, SubmissionRequest $request, bool $drop_empty = true ): array {
+		$form_fields = ServerValidationPipeline::flatten_fields( $this->forms->get_structure( $form_id ) );
+		$submitted   = ServerValidationPipeline::collect_submitted_values( $form_fields, $request );
+		$enabled     = FormFeatures::is_enabled( $form_id, RepeaterField::TYPE );
+		$ceiling     = RepeaterField::ceiling( $this->settings->get( 'logicoo_form_repeater_ceiling' ) );
+		$tampered    = false;
+
+		$has_files = static function ( array $field ) use ( $request ): bool {
+			$errors = (array) ( $request->files_for_field( $field )['error'] ?? array() );
+
+			foreach ( $errors as $error ) {
+				if ( UPLOAD_ERR_NO_FILE !== (int) $error ) {
+					return true;
+				}
+			}
+
+			return false;
+		};
+
+		foreach ( $form_fields as $field_id => $field ) {
+			if ( ! $enabled || RepeaterField::TYPE !== ( $field['type'] ?? '' ) ) {
+				continue;
+			}
+
+			list( $min, $max ) = RepeaterField::bounds( $field, $ceiling );
+			$rows              = is_array( $submitted[ $field_id ] ?? null ) ? $submitted[ $field_id ] : array();
+
+			if ( count( $rows ) > $max ) {
+				$tampered = true;
+			}
+
+			$submitted[ $field_id ] = $drop_empty ? RepeaterExpander::drop_empty_rows( $field, $rows, $min, $has_files ) : $rows;
+		}
+
+		$expanded = RepeaterExpander::expand(
+			$form_fields,
+			$submitted,
+			array(
+				'enabled' => $enabled,
+				'ceiling' => $ceiling,
+			)
+		);
+
+		return array(
+			'form_fields'  => $form_fields,
+			'fields_by_id' => $expanded['fields_by_id'],
+			'submitted'    => $expanded['submitted'],
+			'tampered'     => $tampered,
+		);
 	}
 
 	/**
@@ -630,6 +766,13 @@ final class SubmissionController {
 	 */
 	private static function repopulation_values( array $visible_fields, array $fields_by_id, array $submitted ): array {
 		$values = array();
+
+		// RP-009 — le righe da ripresentare (chiavi nell'ordine), anche di un gruppo nascosto.
+		foreach ( $fields_by_id as $field_id => $field ) {
+			if ( RepeaterField::TYPE === ( $field['type'] ?? '' ) && isset( $field[ RepeaterExpander::ROWS ] ) ) {
+				$values[ (string) $field_id ] = array_map( 'intval', (array) $field[ RepeaterExpander::ROWS ] );
+			}
+		}
 
 		foreach ( $visible_fields as $field_id => $field ) {
 			$type       = (string) ( $field['type'] ?? '' );
@@ -860,7 +1003,7 @@ final class SubmissionController {
 			$parts[] = sprintf( '%1$s ("%2$s")', self::log_safe( (string) $field_id ), self::log_safe( (string) ( $field['type'] ?? '' ) ) );
 		}
 
-		Logger::warning( sprintf( 'Submission to form #%1$d refused: field %2$s has a type that no active plugin registers.', $form_id, implode( ', ', $parts ) ) );
+		Logger::warning( sprintf( 'Submission to form #%1$d refused: field %2$s has a type that no active plugin registers, or that cannot be used inside a repeatable group.', $form_id, implode( ', ', $parts ) ) );
 	}
 
 	/**

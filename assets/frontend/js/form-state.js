@@ -210,6 +210,17 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		}
 
 		controller.fieldConfigs.forEach( function ( field ) {
+			// RP-018: un gruppo si fotografa come lista di righe `{ id_figlio: valore }`, in ordine; i suoi campi virtuali
+			// (`C__r{k}`, chiavi che cambiano a ogni caricamento) non entrano da soli.
+			if ( field._lf_parent ) {
+				return;
+			}
+
+			if ( 'repeater' === field.type ) {
+				values[ field.id ] = captureRows( controller, field, all, withSignature );
+				return;
+			}
+
 			if ( withSignature && 'signature' === field.type ) {
 				var input = controller.form.querySelector( '[name="field_' + fieldNameId( field.id ) + '"]' );
 
@@ -247,8 +258,14 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		var result = { restored: [], skipped: [] };
 
-		controller.fieldConfigs.forEach( function ( field ) {
-			if ( ! Object.prototype.hasOwnProperty.call( state.values, field.id ) ) {
+		// Copia: ripristinare un gruppo cambia le righe e quindi `controller.fieldConfigs`.
+		controller.fieldConfigs.slice().forEach( function ( field ) {
+			if ( field._lf_parent || ! Object.prototype.hasOwnProperty.call( state.values, field.id ) ) {
+				return;
+			}
+
+			if ( 'repeater' === field.type ) {
+				result[ applyRows( controller, field, state.values[ field.id ] ) ? 'restored' : 'skipped' ].push( field.id );
 				return;
 			}
 
@@ -272,9 +289,103 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		return result;
 	}
 
+	/**
+	 * Righe di un gruppo nella forma a righe (RP-018): per ogni riga mostrata, in ordine, `{ id_figlio: valore }` dei
+	 * figli con un valore da fotografare (la firma solo con `{ signature: true }`).
+	 *
+	 * @param {Object}  controller    Istanza `Controller`.
+	 * @param {Object}  group         Configurazione del gruppo.
+	 * @param {Object}  all           Valori di `collectValues()` (forma espansa).
+	 * @param {boolean} withSignature Se fotografare anche le firme.
+	 * @return {Object[]}
+	 */
+	function captureRows( controller, group, all, withSignature ) {
+		var rows = [];
+
+		controller.fieldConfigs.forEach( function ( field ) {
+			if ( field._lf_parent !== group.id ) {
+				return;
+			}
+
+			var index = ( parseInt( field._lf_position, 10 ) || 1 ) - 1;
+
+			rows[ index ] = rows[ index ] || {};
+
+			if ( 'signature' === field.type ) {
+				var input = withSignature ? controller.form.querySelector( '[name="field_' + fieldNameId( field.id ) + '"]' ) : null;
+
+				if ( input && input.value ) {
+					rows[ index ][ field._lf_child ] = input.value;
+				}
+				return;
+			}
+
+			if ( -1 === SKIPPED_TYPES.indexOf( field.type ) && Object.prototype.hasOwnProperty.call( all, field.id ) ) {
+				rows[ index ][ field._lf_child ] = all[ field.id ];
+			}
+		} );
+
+		for ( var i = 0; i < rows.length; i++ ) {
+			rows[ i ] = rows[ i ] || {};
+		}
+
+		return rows;
+	}
+
+	/**
+	 * Ripristina le righe di un gruppo (RP-018): stesso numero di righe (entro minimo e massimo), poi i valori di ogni
+	 * riga nei suoi campi. Usata da `apply()` e dal prefill di "Salva e continua", che riceve la stessa forma salvata.
+	 *
+	 * @param {Object} controller Istanza `Controller`.
+	 * @param {Object} group      Configurazione del gruppo.
+	 * @param {*}      rows       Lista di righe `{ id_figlio: valore }`.
+	 * @return {boolean} Se il gruppo è stato ripristinato.
+	 */
+	function applyRows( controller, group, rows ) {
+		if ( ! Array.isArray( rows ) || ! LFF.Repeater || 'function' !== typeof LFF.Repeater.setRowCount ) {
+			return false;
+		}
+
+		var keys = LFF.Repeater.setRowCount( controller, group.id, rows.length );
+
+		if ( ! keys ) {
+			return false;
+		}
+
+		keys.forEach( function ( key, index ) {
+			var row = rows[ index ];
+
+			if ( ! row || 'object' !== typeof row ) {
+				return;
+			}
+
+			Object.keys( row ).forEach( function ( childId ) {
+				var field = controller.fieldsById[ childId + '__r' + key ];
+
+				if ( ! field || field._lf_parent !== group.id ) {
+					return;
+				}
+
+				if ( 'signature' === field.type ) {
+					if ( LFF.SignatureField ) {
+						LFF.SignatureField.restore( controller.root, field.id, row[ childId ] );
+					}
+					return;
+				}
+
+				if ( -1 === SKIPPED_TYPES.indexOf( field.type ) ) {
+					setFieldValue( controller.form, field, row[ childId ] );
+				}
+			} );
+		} );
+
+		return true;
+	}
+
 	LFF.FormState = {
 		VERSION: STATE_VERSION,
 		setFieldValue: setFieldValue,
+		applyRows: applyRows,
 		capture: capture,
 		apply: apply
 	};

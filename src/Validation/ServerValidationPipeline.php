@@ -160,7 +160,7 @@ final class ServerValidationPipeline {
 
 			if ( $max_length > 0 && mb_strlen( (string) $item ) > $max_length ) {
 				return sprintf(
-					/* translators: 1: etichetta del campo, 2: numero massimo di caratteri. */
+					/* translators: 1: field label, 2: maximum number of characters. */
 					__( 'The field "%1$s" must not exceed %2$d characters.', 'logicoo-form' ),
 					(string) ( $field['label'] ?? '' ),
 					$max_length
@@ -177,7 +177,7 @@ final class ServerValidationPipeline {
 	 */
 	private static function invalid_value_error( array $field ): string {
 		return sprintf(
-			/* translators: %s: etichetta del campo. */
+			/* translators: %s: field label. */
 			__( 'The field "%s" contains an invalid value.', 'logicoo-form' ),
 			(string) ( $field['label'] ?? '' )
 		);

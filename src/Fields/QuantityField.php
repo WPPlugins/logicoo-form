@@ -189,7 +189,7 @@ final class QuantityField extends AbstractField {
 			return ValidationResult::failure(
 				array(
 					sprintf(
-						/* translators: %s: etichetta del campo. */
+						/* translators: %s: field label. */
 						__( 'The field "%s" must contain a number.', 'logicoo-form' ),
 						(string) ( $field['label'] ?? '' )
 					),
@@ -206,7 +206,7 @@ final class QuantityField extends AbstractField {
 			return ValidationResult::failure(
 				array(
 					sprintf(
-						/* translators: 1: etichetta del campo, 2: minimo, 3: massimo. */
+						/* translators: 1: field label, 2: minimum, 3: maximum. */
 						__( 'The field "%1$s" must be between %2$d and %3$d.', 'logicoo-form' ),
 						(string) ( $field['label'] ?? '' ),
 						$min,
@@ -220,7 +220,7 @@ final class QuantityField extends AbstractField {
 			return ValidationResult::failure(
 				array(
 					sprintf(
-						/* translators: 1: etichetta del campo, 2: incremento consentito. */
+						/* translators: 1: field label, 2: allowed step. */
 						__( 'The "%1$s" field must increase in steps of %2$d from the minimum.', 'logicoo-form' ),
 						(string) ( $field['label'] ?? '' ),
 						$step
@@ -254,7 +254,7 @@ final class QuantityField extends AbstractField {
 				'<span class="logicoo-form-quantity-limits">%s</span>',
 				esc_html(
 					sprintf(
-						/* translators: 1: quantità minima, 2: quantità massima. */
+						/* translators: 1: minimum quantity, 2: maximum quantity. */
 						__( 'min %1$d / max %2$d', 'logicoo-form' ),
 						(int) ( $field['qty_min'] ?? 0 ),
 						(int) ( $field['qty_max'] ?? 10 )

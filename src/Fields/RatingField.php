@@ -95,7 +95,7 @@ final class RatingField extends AbstractField {
 				return ValidationResult::failure(
 					array(
 						sprintf(
-							/* translators: %s: etichetta del campo. */
+							/* translators: %s: field label. */
 							__( 'The field "%s" is required.', 'logicoo-form' ),
 							(string) ( $field['label'] ?? '' )
 						),
@@ -110,7 +110,7 @@ final class RatingField extends AbstractField {
 			return ValidationResult::failure(
 				array(
 					sprintf(
-						/* translators: 1: etichetta del campo, 2: massimo consentito. */
+						/* translators: 1: field label, 2: maximum allowed. */
 						__( 'The field "%1$s" must be a rating between 1 and %2$d.', 'logicoo-form' ),
 						(string) ( $field['label'] ?? '' ),
 						$max
@@ -179,7 +179,7 @@ final class RatingField extends AbstractField {
 				$required ? ' required' : '',
 				esc_html(
 					sprintf(
-						/* translators: %d: numero di stelle (1-5). */
+						/* translators: %d: number of stars (1-5). */
 						_n( '%d star', '%d stars', $star, 'logicoo-form' ),
 						$star
 					)

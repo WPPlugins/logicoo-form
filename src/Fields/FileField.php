@@ -162,13 +162,13 @@ final class FileField extends AbstractField {
 		);
 
 		$parts[] = sprintf(
-			/* translators: %d: numero massimo di file consentiti. */
+			/* translators: %d: maximum number of files allowed. */
 			__( 'Max. %d files', 'logicoo-form' ),
 			$max_count
 		);
 
 		$parts[] = sprintf(
-			/* translators: %d: dimensione massima in MB per singolo file. */
+			/* translators: %d: maximum size of each file, in MB. */
 			__( '%d MB per file', 'logicoo-form' ),
 			$max_size
 		);

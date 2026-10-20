@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Sanitization\NumericValueSanitizer;
 
 /**
@@ -135,6 +136,34 @@ final class FormStructure {
 	}
 
 	/**
+	 * Tutti i campi delle pagine attive, compresi i figli dei gruppi ripetibili subito dopo il loro gruppo, ciascuno
+	 * con `_lf_group` = id del gruppo (vuoto per i campi di primo livello). Per chi deve vedere anche i figli: unicità
+	 * degli id, selettori del builder, importazione (`ARCHITECTURE.md` §31.2). `flatten_fields()` resta invece al primo
+	 * livello.
+	 *
+	 * @return array<string, array<string, mixed>> Campi indicizzati per id.
+	 */
+	public function all_fields_deep(): array {
+		$fields = array();
+
+		foreach ( $this->active_pages() as $page ) {
+			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
+				$fields[ (string) $field['id'] ] = array_merge( $field, array( '_lf_group' => '' ) );
+
+				if ( RepeaterField::TYPE !== $field['type'] ) {
+					continue;
+				}
+
+				foreach ( (array) ( $field['fields'] ?? array() ) as $child ) {
+					$fields[ (string) $child['id'] ] = array_merge( $child, array( '_lf_group' => (string) $field['id'] ) );
+				}
+			}
+		}
+
+		return $fields;
+	}
+
+	/**
 	 * @return array<string, mixed>
 	 */
 	private static function empty_page(): array {
@@ -168,10 +197,11 @@ final class FormStructure {
 	}
 
 	/**
-	 * @param mixed $field Campo grezzo.
-	 * @return array<string, mixed>|null `null` se il campo va scartato (id malformato o tipo assente).
+	 * @param mixed $field    Campo grezzo.
+	 * @param bool  $in_group Se il campo è un figlio di un gruppo ripetibile (RP-003).
+	 * @return array<string, mixed>|null `null` se il campo va scartato (id malformato, tipo assente o non ammesso nel gruppo).
 	 */
-	private static function normalize_field( $field ): ?array {
+	private static function normalize_field( $field, bool $in_group = false ): ?array {
 		if ( ! is_array( $field ) ) {
 			return null;
 		}
@@ -183,8 +213,27 @@ final class FormStructure {
 			return null;
 		}
 
+		// RP-003 — un figlio di un tipo non ammesso (gruppo annidato, totale) si scarta come un campo malformato.
+		if ( $in_group && ! RepeaterField::accepts_child_type( $type ) ) {
+			return null;
+		}
+
 		$field['id']   = $id;
 		$field['type'] = $type;
+
+		if ( RepeaterField::TYPE === $type ) {
+			$children = array();
+
+			foreach ( (array) ( $field['fields'] ?? array() ) as $child ) {
+				$normalized = self::normalize_field( $child, true );
+
+				if ( null !== $normalized ) {
+					$children[] = $normalized;
+				}
+			}
+
+			$field['fields'] = $children;
+		}
 
 		if ( 'text2col' === $type && ! self::has_valid_sub_fields( $field ) ) {
 			return null;

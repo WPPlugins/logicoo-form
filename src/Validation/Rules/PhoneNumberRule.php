@@ -47,7 +47,7 @@ final class PhoneNumberRule implements RuleInterface {
 		}
 
 		if ( 1 !== preg_match( '/^[0-9]+$/', $number ) ) {
-			/* translators: %s: etichetta del campo. */
+			/* translators: %s: field label. */
 			return sprintf( __( 'The "%s" field only accepts digits (0-9) after the optional prefix.', 'logicoo-form' ), $label );
 		}
 
@@ -56,7 +56,7 @@ final class PhoneNumberRule implements RuleInterface {
 
 			if ( strlen( $number ) !== $expected_digits ) {
 				return sprintf(
-					/* translators: 1: etichetta del campo, 2: numero di cifre richieste. */
+					/* translators: 1: field label, 2: required number of digits. */
 					__( 'The "%1$s" field must contain exactly %2$d digits.', 'logicoo-form' ),
 					$label,
 					$expected_digits
@@ -81,7 +81,7 @@ final class PhoneNumberRule implements RuleInterface {
 				return null;
 			}
 
-			/* translators: 1: etichetta del campo, 2: prefisso richiesto (es. +39). */
+			/* translators: 1: field label, 2: required country code (e.g. +39). */
 			return sprintf( __( 'The "%1$s" field requires the %2$s prefix.', 'logicoo-form' ), $label, $expected );
 		}
 
@@ -89,7 +89,7 @@ final class PhoneNumberRule implements RuleInterface {
 			return null;
 		}
 
-		/* translators: %s: etichetta del campo. */
+		/* translators: %s: field label. */
 		return sprintf( __( 'The "%s" field requires a valid international prefix.', 'logicoo-form' ), $label );
 	}
 }

@@ -217,7 +217,25 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var hideTotal = '1' === root.getAttribute( 'data-summary-hide-total' );
 
 		controller.fieldConfigs.forEach( function ( field ) {
-			if ( 'section' === field.type || 'html' === field.type || field.exclude ) {
+			var start = rows.length;
+
+			readField( field );
+
+			// RP-015: le righe di un campo di un gruppo portano la sezione (gruppo e titolo della riga).
+			if ( field._lf_parent && rows.length > start ) {
+				var section = sectionOf( root, field );
+
+				for ( var i = start; i < rows.length; i++ ) {
+					rows[ i ].section = section;
+				}
+			}
+		} );
+
+		return rows;
+
+		function readField( field ) {
+			// Il gruppo non ha un valore proprio: i suoi campi arrivano come campi virtuali, uno per riga.
+			if ( 'section' === field.type || 'html' === field.type || 'repeater' === field.type || field.exclude ) {
 				return;
 			}
 
@@ -272,9 +290,57 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			if ( '' !== value ) {
 				rows.push( { label: label, value: value, pageIndex: pageIndex } );
 			}
-		} );
+		}
+	}
 
-		return rows;
+	/**
+	 * Sezione di un campo virtuale di un gruppo (RP-015): etichetta del gruppo e titolo attuale della riga (con `{n}` e i
+	 * valori già sostituiti da `repeater.js`). `key` distingue le righe.
+	 *
+	 * @param {HTMLElement} root  Contenitore `.logicoo-form`.
+	 * @param {Object}      field Configurazione del campo virtuale (`_lf_parent`, `_lf_row`).
+	 * @return {{key: string, group: string, title: string}}
+	 */
+	function sectionOf( root, field ) {
+		var groupLabelEl = root.querySelector( '[data-logicoo-form-field="' + field._lf_parent + '"] .logicoo-form-field-label' );
+		var wrapper      = root.querySelector( '[data-logicoo-form-field="' + field.id + '"]' );
+		var rowEl        = wrapper ? wrapper.closest( '[data-lf-row]' ) : null;
+		var titleEl      = rowEl ? rowEl.querySelector( '[data-lf-row-title]' ) : null;
+
+		return {
+			key: field._lf_parent + ':' + ( rowEl ? rowEl.getAttribute( 'data-lf-row' ) : '' ),
+			group: groupLabelEl ? groupLabelEl.textContent.trim() : '',
+			title: titleEl ? titleEl.textContent.trim() : ''
+		};
+	}
+
+	/**
+	 * Riga di intestazione di una sezione (RP-015) prima del primo campo di una riga di un gruppo: `dt` = gruppo,
+	 * `dd` = titolo della riga. `null` se il campo non apre una sezione nuova.
+	 *
+	 * @param {Object}      row       Riga del riepilogo.
+	 * @param {Object|null} previous  Riga precedente.
+	 * @param {string}      className Classe della riga (`…-summary-row` o `…-review-row`).
+	 * @return {HTMLElement|null}
+	 */
+	function sectionHeading( row, previous, className ) {
+		if ( ! row.section || ( previous && previous.section && previous.section.key === row.section.key ) ) {
+			return null;
+		}
+
+		var rowEl = document.createElement( 'div' );
+		rowEl.className = className + ' ' + className + '--item';
+
+		var dt = document.createElement( 'dt' );
+		dt.textContent = row.section.group;
+
+		var dd = document.createElement( 'dd' );
+		dd.textContent = row.section.title;
+
+		rowEl.appendChild( dt );
+		rowEl.appendChild( dd );
+
+		return rowEl;
 	}
 
 	/**
@@ -333,7 +399,13 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		listEl.hidden = false;
 		emptyEl.hidden = true;
 
-		rows.forEach( function ( row ) {
+		rows.forEach( function ( row, index ) {
+			var heading = sectionHeading( row, rows[ index - 1 ] || null, 'logicoo-form-summary-row' );
+
+			if ( heading ) {
+				listEl.appendChild( heading );
+			}
+
 			var rowEl = document.createElement( 'div' );
 			rowEl.className = 'logicoo-form-summary-row';
 
@@ -493,7 +565,13 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			return;
 		}
 
-		rows.forEach( function ( row ) {
+		rows.forEach( function ( row, index ) {
+			var heading = sectionHeading( row, rows[ index - 1 ] || null, 'logicoo-form-review-row' );
+
+			if ( heading ) {
+				list.appendChild( heading );
+			}
+
 			var rowEl = document.createElement( 'div' );
 			rowEl.className = 'logicoo-form-review-row';
 

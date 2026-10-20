@@ -13,6 +13,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Email\NotificationRepository;
 use LogicooForm\Email\RecipientResolver;
+use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormMetaSchema;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
@@ -21,6 +23,7 @@ use LogicooForm\Form\LimitRuleRepository;
 use LogicooForm\Form\StructureSanitizer;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
+use LogicooForm\Settings\SettingsRepository;
 use LogicooForm\Validation\ServerValidationPipeline;
 
 /**
@@ -173,6 +176,8 @@ final class FormImporter {
 		self::apply_config( $post_id, $data['config'] ?? null );
 		// `custom_css` di un export precedente si ignora: il CSS personalizzato per form non esiste più.
 		self::apply_limits( $post_id, $data['limits'] ?? null );
+		// QC-001 — un file senza la chiave (versione precedente) lascia tutte le funzioni spente.
+		FormFeatures::import( $post_id, $data['features'] ?? null );
 
 		return array(
 			'success' => true,
@@ -226,7 +231,7 @@ final class FormImporter {
 
 		if ( ! empty( $data['post_title'] ) && is_string( $data['post_title'] ) ) {
 			return sprintf(
-				/* translators: %s: titolo originale del form importato. */
+				/* translators: %s: original title of the imported form. */
 				__( '%s (imported)', 'logicoo-form' ),
 				sanitize_text_field( $data['post_title'] )
 			);
@@ -246,7 +251,36 @@ final class FormImporter {
 
 		$structure = StructureSanitizer::sanitize( is_array( $raw ) ? FormStructure::from_array( $raw ) : FormStructure::empty_structure() );
 
-		$forms->save_structure( $post_id, $structure );
+		/** @var SettingsRepository $settings */
+		$settings = Plugin::instance()->container()->get( 'settings.repository' );
+
+		$forms->save_structure( $post_id, self::apply_repeater_ceiling( $structure, RepeaterField::ceiling( $settings->get( 'logicoo_form_repeater_ceiling' ) ) ) );
+	}
+
+	/**
+	 * RP-021: minimo e massimo di ogni gruppo importato riportati entro il tetto del sito (RP-005), come li accetta il
+	 * builder; il resto della struttura resta com'è.
+	 *
+	 * @param FormStructure $structure Struttura già sanitizzata.
+	 * @param int           $ceiling   Tetto delle righe del sito.
+	 * @return FormStructure
+	 */
+	public static function apply_repeater_ceiling( FormStructure $structure, int $ceiling ): FormStructure {
+		$data = $structure->to_array();
+
+		foreach ( $data['pages'] as &$page ) {
+			foreach ( $page['fields'] as &$field ) {
+				if ( RepeaterField::TYPE === ( $field['type'] ?? '' ) ) {
+					list( $field['min'], $field['max'] ) = RepeaterField::bounds( $field, $ceiling );
+				}
+			}
+
+			unset( $field );
+		}
+
+		unset( $page );
+
+		return FormStructure::from_array( $data );
 	}
 
 	/**

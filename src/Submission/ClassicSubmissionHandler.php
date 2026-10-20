@@ -67,7 +67,12 @@ final class ClassicSubmissionHandler {
 
 		/** @var SubmissionController $controller */
 		$controller = Plugin::instance()->container()->get( 'submission.controller' );
-		$result     = $controller->process( $request );
+
+		if ( self::maybe_change_rows( $controller, $request ) ) {
+			return;
+		}
+
+		$result = $controller->process( $request );
 
 		if ( $result->is_success() && self::maybe_redirect_to_configured_url( $request->form_id() ) ) {
 			return;
@@ -80,6 +85,45 @@ final class ClassicSubmissionHandler {
 
 		// M-21 — la bozza di ripresa è stata cancellata: il suo token non torna nella pagina (return_url lo toglie).
 		wp_safe_redirect( $redirect . '#logicoo-form-' . $request->form_id() );
+		exit;
+	}
+
+	/**
+	 * RP-009 — pulsanti "Aggiungi" (`lf_repeat_add` = id del gruppo) e "Rimuovi" (`lf_repeat_remove` = `id:chiave`)
+	 * di un gruppo ripetibile: il form torna con una riga in più o in meno, senza invio. L'ancora porta alla riga
+	 * aggiunta o al gruppo.
+	 *
+	 * @param SubmissionController $controller Controller dell'invio.
+	 * @param SubmissionRequest    $request    Richiesta classica.
+	 * @return bool `true` se la richiesta era un cambio di righe (e lo script è terminato).
+	 */
+	private static function maybe_change_rows( SubmissionController $controller, SubmissionRequest $request ): bool {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nessun dato salvato: il form si ripresenta con i valori del visitatore (stesso dato di un errore di validazione, ClassicOutcomeStore).
+		$add    = isset( $_POST['lf_repeat_add'] ) && is_string( $_POST['lf_repeat_add'] ) ? sanitize_text_field( wp_unslash( $_POST['lf_repeat_add'] ) ) : '';
+		$remove = isset( $_POST['lf_repeat_remove'] ) && is_string( $_POST['lf_repeat_remove'] ) ? sanitize_text_field( wp_unslash( $_POST['lf_repeat_remove'] ) ) : '';
+		$post   = wp_unslash( $_POST );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		if ( '' !== $add ) {
+			$change = $controller->change_rows( $request, $add, null );
+			$group  = $add;
+		} elseif ( 1 === preg_match( '/^([A-Za-z0-9_-]{1,64}):(\d{1,3})$/', $remove, $parts ) ) {
+			$change = $controller->change_rows( $request, $parts[1], (int) $parts[2] );
+			$group  = $parts[1];
+		} else {
+			return false;
+		}
+
+		if ( null === $change ) {
+			return false;
+		}
+
+		$token  = ClassicOutcomeStore::save( $request->form_id(), $change['result'] );
+		$anchor = 'logicoo-form-field-' . sanitize_html_class( $group ) . '-' . $request->form_id() . '-1';
+
+		$anchor .= null !== $change['key'] ? '-row-' . $change['key'] : '-label';
+
+		wp_safe_redirect( add_query_arg( ClassicOutcomeStore::QUERY_PARAM, $token, SafeRedirect::return_url( is_array( $post ) ? $post : array() ) ) . '#' . $anchor );
 		exit;
 	}
 

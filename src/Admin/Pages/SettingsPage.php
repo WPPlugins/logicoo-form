@@ -15,6 +15,7 @@ use LogicooForm\Plugin;
 use LogicooForm\Settings\SettingsRepository;
 use LogicooForm\Settings\SettingsSchema;
 use LogicooForm\Support\Capabilities;
+use LogicooForm\Support\EntryAttachmentArchive;
 use LogicooForm\Support\Nonces;
 use LogicooForm\Storage\OrphanFiles;
 use LogicooForm\Storage\ProtectedFileStorage;
@@ -289,6 +290,11 @@ final class SettingsPage {
 		);
 		echo '</p>';
 
+		// AZ-006: il pulsante "Download attachments" delle risposte richiede l'estensione PHP zip.
+		if ( ! EntryAttachmentArchive::is_available() ) {
+			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'The PHP zip extension (ZipArchive) is not available on this server, so the "Download attachments" button is not shown in the entry details. Each attachment can still be downloaded on its own. Ask your host to enable the extension.', 'logicoo-form' ) . '</p></div>';
+		}
+
 		self::render_protection_tool();
 		self::render_orphans_tool();
 	}
@@ -338,11 +344,11 @@ final class SettingsPage {
 			$message = __( 'The private folder can be read from the web: anyone who knows the name of a file can download it. Add the rule for your server shown above, then check again.', 'logicoo-form' );
 		} elseif ( PublicAccessCheck::PROTECTED === $result['status'] ) {
 			$class = 'notice-success';
-			/* translators: %s: esito tecnico della richiesta, ad esempio "HTTP 403". */
+			/* translators: %s: technical result of the request, e.g. "HTTP 403". */
 			$message = sprintf( __( 'The private folder cannot be read from the web (%s).', 'logicoo-form' ), $result['detail'] );
 		} else {
 			$class = 'notice-warning';
-			/* translators: %s: esito tecnico della richiesta, ad esempio "HTTP 401" o un messaggio di errore. */
+			/* translators: %s: technical result of the request, e.g. "HTTP 401" or an error message. */
 			$message = sprintf( __( 'The check could not be completed (%s). The site may not be able to send requests to itself, or it may be protected by a password. You can open this address in a private browser window: the file must not be shown.', 'logicoo-form' ), $result['detail'] );
 		}
 
@@ -398,7 +404,7 @@ final class SettingsPage {
 
 			echo esc_html(
 				sprintf(
-					/* translators: %d: numero di file. */
+					/* translators: %d: number of files. */
 					_n( '%d orphaned file deleted.', '%d orphaned files deleted.', (int) $result['deleted'], 'logicoo-form' ),
 					(int) $result['deleted']
 				)
@@ -407,7 +413,7 @@ final class SettingsPage {
 			if ( $remaining > 0 ) {
 				echo ' ' . esc_html(
 					sprintf(
-						/* translators: %d: numero di file. */
+						/* translators: %d: number of files. */
 						_n( '%d file is left: click "Delete orphaned files" again.', '%d files are left: click "Delete orphaned files" again.', $remaining, 'logicoo-form' ),
 						$remaining
 					)
@@ -418,7 +424,7 @@ final class SettingsPage {
 
 			echo esc_html(
 				sprintf(
-					/* translators: 1: numero di file, 2: dimensione totale (es. "3 MB"). */
+					/* translators: 1: number of files, 2: total size (e.g. "3 MB"). */
 					_n( '%1$d orphaned file found (%2$s).', '%1$d orphaned files found (%2$s).', count( $files ), 'logicoo-form' ),
 					count( $files ),
 					size_format( array_sum( $files ) )

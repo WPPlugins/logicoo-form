@@ -13,6 +13,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Conditions\ConditionEvaluator;
 use LogicooForm\Fields\QuantityField;
+use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Form\RepeaterExpander;
 
 /**
  * Mirror semplificato di `TotalCalculator` (stessa costruzione: nessuna
@@ -43,6 +45,9 @@ final class TotalQuantityCalculator {
 	 * @return float
 	 */
 	public function compute( array $field, array $fields_by_id, array $submitted_values ): float {
+		// RP-013 — con i gruppi in forma a righe si calcola sulla forma espansa.
+		list( $field, $fields_by_id, $submitted_values ) = RepeaterExpander::ensure_expanded( $field, $fields_by_id, $submitted_values );
+
 		$evaluator = new ConditionEvaluator();
 		$total     = 0.0;
 
@@ -74,6 +79,15 @@ final class TotalQuantityCalculator {
 			}
 
 			$source_field = $fields_by_id[ $source_id ];
+
+			// RP-013 — un gruppo come sorgente conta le sue righe (nessuna se è nascosto).
+			if ( RepeaterField::TYPE === ( $source_field['type'] ?? '' ) ) {
+				if ( $evaluator->is_field_visible( $source_field, $fields_by_id, $submitted_values ) ) {
+					$total += RepeaterExpander::row_count( $submitted_values[ $source_id ] ?? '' );
+				}
+
+				continue;
+			}
 
 			if ( 'quantity' !== ( $source_field['type'] ?? '' ) ) {
 				continue;

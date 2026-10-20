@@ -1058,8 +1058,12 @@
  * serviva intercettare i click su un'area intera, qui la stella visibile è
  * l'intera `<label for="...">`, che attiva il radio nativamente al click
  * senza bisogno di alcun posizionamento assoluto sopra un altro elemento.
+ * Il secondo selettore batte i temi che stilizzano `input[type=radio]`
+ * (Twenty Twenty-One: `position: relative` e larghezza fissa, con cui
+ * `clip` non ha effetto e il radio resta visibile accanto alla stella).
  */
-.logicoo-form-visually-hidden {
+.logicoo-form-visually-hidden,
+.logicoo-form-form .logicoo-form-visually-hidden {
 	position: absolute;
 	width: 1px;
 	height: 1px;
@@ -1687,6 +1691,17 @@
 	word-break: break-word;
 }
 
+/* Intestazione di una riga di un gruppo ripetibile (RP-015): gruppo e titolo della riga, prima dei suoi campi. */
+.logicoo-form-summary-row--item,
+.logicoo-form-review-row--item {
+	border-top-width: 2px;
+}
+
+.logicoo-form-summary-row--item dd,
+.logicoo-form-review-row--item dd {
+	font-weight: var(--lf-summary-label-weight, 600);
+}
+
 @media (min-width: 641px) {
 	.logicoo-form-summary--sidebar {
 		float: right;
@@ -1940,4 +1955,115 @@
 .logicoo-form-save-continue-actions .logicoo-form-button--save-continue-cancel,
 .logicoo-form-save-continue-actions .logicoo-form-button--save-continue-confirm {
 	flex: 0 0 calc(50% - 0.3em);
+}
+
+/*
+ * ---- Gruppo ripetibile (RP-006) -------------------------------------------
+ * Un riquadro per riga con titolo e azioni, con le variabili del form. Le
+ * azioni della riga sono pulsanti testuali piccoli (stesso schema di
+ * "Cancella" della firma); "Aggiungi" è un pulsante del form.
+ */
+.logicoo-form-repeater-rows {
+	display: flex;
+	flex-direction: column;
+	gap: var(--lf-field-spacing, 16px);
+}
+
+.logicoo-form-repeater-row {
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+	padding: 12px 16px;
+}
+
+.logicoo-form-repeater-row:focus {
+	outline: 2px solid var(--lf-accent);
+	outline-offset: 2px;
+}
+
+.logicoo-form-repeater-row-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.logicoo-form-repeater-row--collapsed .logicoo-form-repeater-row-header {
+	margin-bottom: 0;
+}
+
+.logicoo-form-repeater-row-title {
+	font-weight: 600;
+	color: var(--lf-label-color, inherit);
+}
+
+.logicoo-form-repeater-row-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.logicoo-form-repeater-action.logicoo-form-repeater-action {
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-button-radius, var(--lf-radius));
+	background: var(--lf-clear-bg, #ffffff) !important;
+	color: var(--lf-clear-text-color, #464646) !important;
+	font-size: 12px !important;
+	line-height: 1.4;
+	padding: 4px 10px !important;
+	cursor: pointer;
+}
+
+.logicoo-form-repeater-action[hidden] {
+	display: none;
+}
+
+/* Riga compressa: il corpo ha anche `.logicoo-form-fields` (`display: flex`), che vincerebbe sull'`[hidden]` del browser. */
+.logicoo-form-repeater-row-body[hidden] {
+	display: none !important;
+}
+
+.logicoo-form-repeater-action:disabled {
+	cursor: not-allowed;
+	opacity: 0.6;
+}
+
+.logicoo-form-repeater-action:focus-visible,
+.logicoo-form-repeater-add:focus-visible {
+	outline: 2px solid var(--lf-accent);
+	outline-offset: 2px;
+}
+
+.logicoo-form-repeater-footer {
+	margin-top: var(--lf-field-spacing, 16px);
+}
+
+.logicoo-form-repeater-add.logicoo-form-button {
+	background: var(--lf-accent) !important;
+	color: var(--lf-accent-contrast, #ffffff) !important;
+}
+
+/* Specificità (0,5,0): deve vincere sul padding (0,4,0) con `!important` di `.logicoo-form-button`. */
+.logicoo-form-repeater-add.logicoo-form-button.logicoo-form-button.logicoo-form-button.logicoo-form-button {
+	padding: 5px 10px !important;
+}
+
+/* RP-030 — "Add" a tutta larghezza, opzione del gruppo. */
+.logicoo-form-repeater-add--full.logicoo-form-button {
+	width: 100% !important;
+}
+
+.logicoo-form-repeater-add:disabled {
+	cursor: not-allowed;
+	opacity: 0.6;
+}
+
+.logicoo-form-repeater-status {
+	margin: 8px 0 0;
+	font-size: 0.9em;
+}
+
+.logicoo-form-repeater-status[hidden] {
+	display: none;
 }

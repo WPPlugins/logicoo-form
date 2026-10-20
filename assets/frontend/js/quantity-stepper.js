@@ -117,6 +117,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	LFF.QuantityStepper = {
-		init: init
+		init: init,
+		initIn: init
 	};
 } )( window.LogicooFormFrontend );

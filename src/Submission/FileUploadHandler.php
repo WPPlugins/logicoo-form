@@ -328,7 +328,7 @@ final class FileUploadHandler {
 	 */
 	private static function required_error( array $field ): string {
 		return sprintf(
-			/* translators: %s: etichetta del campo. */
+			/* translators: %s: field label. */
 			__( 'The field "%s" is required.', 'logicoo-form' ),
 			(string) ( $field['label'] ?? '' )
 		);
@@ -341,7 +341,7 @@ final class FileUploadHandler {
 	 */
 	private static function too_many_error( array $field, int $max_count ): string {
 		return sprintf(
-			/* translators: 1: etichetta del campo, 2: numero massimo di file. */
+			/* translators: 1: field label, 2: maximum number of files. */
 			__( 'The field "%1$s" accepts at most %2$d files.', 'logicoo-form' ),
 			(string) ( $field['label'] ?? '' ),
 			$max_count
@@ -355,7 +355,7 @@ final class FileUploadHandler {
 	 */
 	private static function rejected_error( array $field, string $name ): string {
 		return sprintf(
-			/* translators: 1: nome del file, 2: etichetta del campo. */
+			/* translators: 1: file name, 2: field label. */
 			__( 'The file "%1$s" is not allowed for the field "%2$s".', 'logicoo-form' ),
 			$name,
 			(string) ( $field['label'] ?? '' )
@@ -369,7 +369,7 @@ final class FileUploadHandler {
 	 */
 	private static function too_large_error( array $field, string $name ): string {
 		return sprintf(
-			/* translators: 1: nome del file, 2: etichetta del campo. */
+			/* translators: 1: file name, 2: field label. */
 			__( 'The file "%1$s" exceeds the maximum size allowed for the field "%2$s".', 'logicoo-form' ),
 			$name,
 			(string) ( $field['label'] ?? '' )

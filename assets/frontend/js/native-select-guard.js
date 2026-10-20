@@ -91,6 +91,11 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * @return {void}
 	 */
 	function guard( select ) {
+		if ( select.dataset.lfGuarded ) {
+			return;
+		}
+
+		select.dataset.lfGuarded = '1';
 		release( select );
 
 		new MutationObserver( function () {
@@ -107,6 +112,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	LFF.NativeSelectGuard = {
-		init: init
+		init: init,
+		initIn: init
 	};
 } )( window.LogicooFormFrontend );

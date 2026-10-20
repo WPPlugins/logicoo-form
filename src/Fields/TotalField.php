@@ -147,7 +147,7 @@ final class TotalField extends AbstractField {
 					&& null === QuantityField::price_for_quantity( $own_source, $qty )
 				) {
 					$errors[] = sprintf(
-						/* translators: 1: etichetta dell'opzione scelta, 2: etichetta del campo Quantità collegato. */
+						/* translators: 1: label of the chosen option, 2: label of the linked Quantity field. */
 						__( 'The quantity entered does not fall within any price tier configured for "%1$s" (field "%2$s").', 'logicoo-form' ),
 						(string) ( $own_source['label'] ?? '' ),
 						(string) ( $own_source['label'] ?? '' )
@@ -193,7 +193,7 @@ final class TotalField extends AbstractField {
 
 				if ( null === TieredPricingResolver::resolve( $option, $quantity ) ) {
 					$errors[] = sprintf(
-						/* translators: 1: etichetta dell'opzione scelta, 2: etichetta del campo Quantità collegato. */
+						/* translators: 1: label of the chosen option, 2: label of the linked Quantity field. */
 						__( 'The quantity entered does not fall within any price tier configured for "%1$s" (field "%2$s").', 'logicoo-form' ),
 						(string) $option['label'],
 						(string) ( $quantity_field['label'] ?? '' )
@@ -228,6 +228,24 @@ final class TotalField extends AbstractField {
 	}
 
 	/**
+	 * Proprietà di formato di un Totale (`format_total()`, `calculations.js::format()`), con i default se `$field` è
+	 * `null`: le usa anche il subtotale per riga dei gruppi (RP-014).
+	 *
+	 * @param array<string, mixed>|null $field Campo Totale, o `null`.
+	 * @return array{display_mode: string, decimals: int, currency_symbol: string, currency_position: string}
+	 */
+	public static function format_config( ?array $field ): array {
+		$field = $field ?? array();
+
+		return array(
+			'display_mode'      => 'currency' === ( $field['display_mode'] ?? 'number' ) ? 'currency' : 'number',
+			'decimals'          => RangeSanitizer::clamp_int( $field['decimals'] ?? 0, 0, 10, 0 ),
+			'currency_symbol'   => (string) ( $field['currency_symbol'] ?? '' ),
+			'currency_position' => 'after' === ( $field['currency_position'] ?? 'before' ) ? 'after' : 'before',
+		);
+	}
+
+	/**
 	 * Formattazione di visualizzazione (LF-004) — numero semplice o valuta,
 	 * decimali configurabili (0-10, bloccati con `RangeSanitizer::clamp_int()`
 	 * già esistente, nessun nuovo sanitizzatore per questo). Nessuna
@@ -237,7 +255,7 @@ final class TotalField extends AbstractField {
 	 * @param array<string, mixed> $field Configurazione del campo.
 	 * @return string
 	 */
-	private static function format_total( float $total, array $field ): string {
+	public static function format_total( float $total, array $field ): string {
 		$decimals = RangeSanitizer::clamp_int( $field['decimals'] ?? 0, 0, 10, 0 );
 		// M-06 — stesso arrotondamento del JS (`LFF.Numbers.roundHalfUp()`), prima della formattazione.
 		$number = number_format_i18n( NumberNormalizer::round_half_up( $total, $decimals ), $decimals );

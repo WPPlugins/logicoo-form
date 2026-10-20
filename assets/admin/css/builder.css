@@ -220,6 +220,13 @@ body.logicoo-form-builder-resizing {
 	top: 50px;
 }
 
+/* Nello stack a colonna singola la tavolozza sta sopra il canvas: se restasse sticky, il canvas le scorrerebbe sotto. */
+@media (max-width: 1100px) {
+	.logicoo-form-builder-palette {
+		position: static;
+	}
+}
+
 .logicoo-form-palette-title,
 .logicoo-form-properties-title {
 	margin: 0 0 8px;
@@ -1412,6 +1419,12 @@ label.logicoo-form-property-row-checkbox:last-of-type {
 	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cellipse cx='12' cy='12' rx='4' ry='9'/%3E%3Cline x1='3' y1='12' x2='21' y2='12'/%3E%3C/svg%3E");
 }
 
+/* Icona a "blocchi impilati" (tipo "Gruppo ripetibile", RP-002): due riquadri uguali, uno per ripetizione, coerente con lo stile outline delle altre icone della palette. */
+.logicoo-form-builder [data-add-type="repeater"]::before {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='7' rx='1'/%3E%3Crect x='3' y='14' width='18' height='7' rx='1'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='7' rx='1'/%3E%3Crect x='3' y='14' width='18' height='7' rx='1'/%3E%3C/svg%3E");
+}
+
 /*
  * Pulsanti azione riga campo (↑/↓/Sposta/Elimina) e "Elimina" pagina:
  * icona-soltanto. Il testo del pulsante è nascosto con la classe nativa
@@ -1786,4 +1799,47 @@ label.logicoo-form-property-row-checkbox:last-of-type {
 	.logicoo-form-builder-summary {
 		flex-basis: 100%;
 	}
+}
+
+/*
+ * Gruppo ripetibile (RP-002, docs/ARCHITECTURE.md §31.5): riga del gruppo, poi i figli rientrati in un riquadro
+ * tratteggiato che è anche zona di rilascio. Con la funzione del form spenta (RP-001) il gruppo resta, attenuato.
+ */
+.logicoo-form-group-block {
+	margin-bottom: 6px;
+}
+
+.logicoo-form-group-block > .logicoo-form-field-row {
+	margin-bottom: 0;
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+.logicoo-form-group-body {
+	padding: 8px 8px 8px 20px;
+	border: 1px dashed var(--lf-border-strong);
+	border-top: 0;
+	border-radius: 0 0 var(--lf-radius) var(--lf-radius);
+}
+
+.logicoo-form-group-body--drag-over {
+	border-color: var(--lf-accent);
+	box-shadow: inset 0 0 0 1px var(--lf-accent);
+}
+
+.logicoo-form-group-add {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 4px;
+}
+
+.logicoo-form-group-block--off {
+	opacity: 0.6;
+}
+
+/* QC-003: una voce di tavolozza legata a una funzione spenta non si mostra (lo stile dei pulsanti vincerebbe su `hidden`). */
+.logicoo-form-palette-button[hidden] {
+	display: none;
 }

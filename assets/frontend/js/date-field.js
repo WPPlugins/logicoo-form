@@ -266,6 +266,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	LFF.DateField = {
-		init: init
+		init: init,
+		initIn: init
 	};
 } )( window.LogicooFormFrontend );

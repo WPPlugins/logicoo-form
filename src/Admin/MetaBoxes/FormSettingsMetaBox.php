@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Admin\Notices;
+use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormMetaSchema;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
@@ -89,7 +90,58 @@ final class FormSettingsMetaBox {
 
 		foreach ( FormMetaSchema::groups() as $group_key => $group_label ) {
 			self::render_group( $group_key, $group_label, $values );
+
+			if ( 'general' === $group_key ) {
+				self::render_features( (int) $post->ID );
+			}
 		}
+	}
+
+	/**
+	 * Sezione "Funzioni" (QC-001): un interruttore per funzione registrata in `Form\FormFeatures`, con le sue
+	 * impostazioni subito sotto. `form-settings.js` nasconde le impostazioni di una funzione spenta e avvisa il builder
+	 * del cambio (QC-003); senza JavaScript restano tutte visibili.
+	 *
+	 * @param int $form_id Id del form.
+	 * @return void
+	 */
+	private static function render_features( int $form_id ): void {
+		echo '<fieldset class="logicoo-form-settings-group" data-group="features">';
+		echo '<legend>' . esc_html__( 'Features', 'logicoo-form' ) . '</legend>';
+
+		foreach ( FormFeatures::all() as $id => $feature ) {
+			$values = FormFeatures::values( $form_id, $id );
+			$name   = FormFeatures::REQUEST_KEY . '[' . $id . ']';
+
+			echo '<p class="logicoo-form-settings-field">';
+			printf(
+				'<label><input type="checkbox" name="%1$s" value="1" data-lf-feature-toggle="%2$s"%3$s> %4$s</label>',
+				esc_attr( $name . '[enabled]' ),
+				esc_attr( $id ),
+				checked( '1', (string) $values['enabled'], false ),
+				esc_html( $feature['label'] )
+			);
+
+			if ( '' !== $feature['description'] ) {
+				echo '<span class="description">' . esc_html( $feature['description'] ) . '</span>';
+			}
+
+			echo '</p>';
+
+			if ( array() === $feature['settings'] ) {
+				continue;
+			}
+
+			printf( '<div class="logicoo-form-feature-settings" data-lf-feature-settings="%s">', esc_attr( $id ) );
+
+			foreach ( $feature['settings'] as $key => $definition ) {
+				self::render_field_named( $name . '[' . $key . ']', $definition, $values[ $key ] ?? $definition['default'] );
+			}
+
+			echo '</div>';
+		}
+
+		echo '</fieldset>';
 	}
 
 	/**
@@ -131,8 +183,18 @@ final class FormSettingsMetaBox {
 	 * @return void
 	 */
 	private static function render_field( string $short_key, array $definition, $value ): void {
-		$field_name = FormMetaSchema::meta_key( $short_key );
+		self::render_field_named( FormMetaSchema::meta_key( $short_key ), $definition, $value );
+	}
 
+	/**
+	 * Un controllo con il nome dato (anche `logicoo_form_features[id][chiave]` per le funzioni).
+	 *
+	 * @param string               $field_name Nome e id del controllo.
+	 * @param array<string, mixed> $definition Definizione (`FormMetaSchema` o impostazione di `Form\FormFeatures`).
+	 * @param mixed                $value      Valore corrente, già sanitizzato.
+	 * @return void
+	 */
+	private static function render_field_named( string $field_name, array $definition, $value ): void {
 		echo '<p class="logicoo-form-settings-field">';
 
 		if ( 'checkbox' !== $definition['control'] ) {
@@ -229,7 +291,7 @@ final class FormSettingsMetaBox {
 		}
 
 		if ( '' !== $selected && ! isset( $options[ $selected ] ) ) {
-			/* translators: %s: identificativo del campo. */
+			/* translators: %s: field ID. */
 			$options[ $selected ] = sprintf( __( '%s (field removed)', 'logicoo-form' ), $selected );
 		}
 
@@ -352,9 +414,9 @@ final class FormSettingsMetaBox {
 			'<input type="number" id="%1$s" name="%1$s" value="%2$s" min="%3$s" max="%4$s" step="%5$s" class="small-text">',
 			esc_attr( $field_name ),
 			esc_attr( (string) $value ),
-			esc_attr( (string) $definition['min'] ),
-			esc_attr( (string) $definition['max'] ),
-			esc_attr( (string) $definition['step'] )
+			esc_attr( (string) ( $definition['min'] ?? '' ) ),
+			esc_attr( (string) ( $definition['max'] ?? '' ) ),
+			esc_attr( (string) ( $definition['step'] ?? 'any' ) )
 		);
 	}
 
@@ -397,6 +459,7 @@ final class FormSettingsMetaBox {
 		/** @var FormSettingsRepository $repository */
 		$repository = Plugin::instance()->container()->get( 'form.settings_repository' );
 		$repository->save_from_request( $post_id, $request );
+		FormFeatures::save_from_request( $post_id, $request[ FormFeatures::REQUEST_KEY ] ?? array() );
 
 		$saved_after_url = $repository->get( $post_id, 'after_url' );
 

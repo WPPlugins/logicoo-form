@@ -12,6 +12,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Fields\ChoiceOptions;
+use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Form\RepeaterExpander;
 
 /**
  * Usata da `Limits\Rules\CumulativeValueLimitRule` (LI-006, docs/ARCHITECTURE.md
@@ -39,6 +41,22 @@ final class EntryValueResolver {
 	public static function resolve( array $field, array $fields_by_id, array $entry_data ): float {
 		$field_id = (string) ( $field['id'] ?? '' );
 		$type     = (string) ( $field['type'] ?? '' );
+
+		// RP-023 — un gruppo vale il numero di righe; una Quantità dentro un gruppo (`_lf_parent`, messo dal chiamante)
+		// la somma delle righe.
+		if ( RepeaterField::TYPE === $type ) {
+			return (float) RepeaterExpander::row_count( $entry_data[ $field_id ] ?? array() );
+		}
+
+		if ( 'quantity' === $type && isset( $field[ RepeaterExpander::PARENT ] ) ) {
+			$sum = 0.0;
+
+			foreach ( (array) ( $entry_data[ (string) $field[ RepeaterExpander::PARENT ] ] ?? array() ) as $row ) {
+				$sum += is_array( $row ) && is_numeric( $row[ $field_id ] ?? null ) ? (float) $row[ $field_id ] : 0.0;
+			}
+
+			return $sum;
+		}
 
 		if ( 'quantity' === $type ) {
 			return (float) ( $entry_data[ $field_id ] ?? 0 );

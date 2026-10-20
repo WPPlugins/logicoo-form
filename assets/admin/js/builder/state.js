@@ -11,6 +11,19 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	'use strict';
 
 	var listeners = [];
+	var REPEATER = 'repeater';
+
+	function isGroup( field ) {
+		return !! field && REPEATER === field.type;
+	}
+
+	function childrenOf( field ) {
+		if ( ! Array.isArray( field.fields ) ) {
+			field.fields = [];
+		}
+
+		return field.fields;
+	}
 
 	function emptyPage() {
 		return { title: '', disabled: false, fields: [] };
@@ -102,18 +115,29 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		usedIds: function () {
 			var used = {};
 
-			this.data.pages.forEach( function ( page ) {
-				page.fields.forEach( function ( field ) {
-					used[ field.id ] = true;
+			this.getAllFieldsDeep().forEach( function ( entry ) {
+				used[ entry.field.id ] = true;
 
-					( Array.isArray( field.sub ) ? field.sub : [] ).forEach( function ( sub ) {
-						used[ sub.id ] = true;
-					} );
+				( Array.isArray( entry.field.sub ) ? entry.field.sub : [] ).forEach( function ( sub ) {
+					used[ sub.id ] = true;
 				} );
 			} );
 
 			return used;
 		},
+
+		/**
+		 * RP-002/RP-003 (docs/ARCHITECTURE.md §31.5): se un tipo può stare in un gruppo ripetibile. L'elenco arriva
+		 * dal PHP (`Fields\RepeaterField::builder_child_types()`).
+		 *
+		 * @param {string} typeKey Tipo di campo.
+		 * @return {boolean}
+		 */
+		canNest: function ( typeKey ) {
+			return -1 !== ( cfg.repeaterChildTypes || [] ).indexOf( typeKey );
+		},
+
+		isGroup: isGroup,
 
 		addPage: function () {
 			this.data.pages.push( emptyPage() );
@@ -158,7 +182,60 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				return null;
 			}
 
-			var field = JSON.parse( JSON.stringify( typeInfo['default'] ) );
+			var field = this.newField( typeKey, typeInfo );
+			var page = this.data.pages[ pageIndex ];
+
+			if ( ! page ) {
+				return null;
+			}
+
+			var after = afterFieldId && this.PLACE_AT_START !== afterFieldId ? this.locate( afterFieldId ) : null;
+
+			if ( after && after.groupId && ! this.canNest( typeKey ) ) {
+				// Un tipo che non entra in un gruppo va subito dopo il gruppo.
+				after = this.locate( after.groupId );
+			}
+
+			if ( this.PLACE_AT_START === afterFieldId ) {
+				page.fields.unshift( field );
+			} else if ( after ) {
+				after.list.splice( after.index + 1, 0, field );
+			} else {
+				page.fields.push( field );
+			}
+
+			this.activeFieldId = field.id;
+			this.notify();
+
+			return field;
+		},
+
+		/**
+		 * Aggiunge in fondo a un gruppo ripetibile un campo di un tipo ammesso (RP-002).
+		 *
+		 * @param {string} typeKey Tipo di campo.
+		 * @param {string} groupId Id del gruppo.
+		 * @return {Object|null} Il campo creato.
+		 */
+		quickAddToGroup: function ( typeKey, groupId ) {
+			var typeInfo = cfg.fieldTypes[ typeKey ];
+			var group = this.getField( groupId );
+
+			if ( ! typeInfo || ! isGroup( group ) || ! this.canNest( typeKey ) ) {
+				return null;
+			}
+
+			var field = this.newField( typeKey, typeInfo );
+
+			childrenOf( group ).push( field );
+			this.activeFieldId = field.id;
+			this.notify();
+
+			return field;
+		},
+
+		newField: function ( typeKey, typeInfo ) {
+			var field = JSON.parse( JSON.stringify( typeInfo[ 'default' ] ) );
 			field.id = this.randomId();
 			field.type = typeKey;
 
@@ -173,52 +250,53 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				} );
 			}
 
-			var page = this.data.pages[ pageIndex ];
-
-			if ( ! page ) {
-				return null;
-			}
-
-			if ( this.PLACE_AT_START === afterFieldId ) {
-				page.fields.unshift( field );
-			} else if ( afterFieldId ) {
-				var idx = page.fields.findIndex( function ( f ) {
-					return f.id === afterFieldId;
-				} );
-				page.fields.splice( idx + 1, 0, field );
-			} else {
-				page.fields.push( field );
-			}
-
-			this.activeFieldId = field.id;
-			this.notify();
-
 			return field;
 		},
 
 		removeField: function ( fieldId ) {
-			var loc = this.findFieldLocation( fieldId );
+			var loc = this.locate( fieldId );
 
 			if ( ! loc ) {
 				return;
 			}
 
-			this.data.pages[ loc.pageIndex ].fields.splice( loc.fieldIndex, 1 );
+			var removed = loc.list.splice( loc.index, 1 )[ 0 ];
+			var activeId = this.activeFieldId;
+			var removedActiveChild = isGroup( removed ) && childrenOf( removed ).some( function ( child ) {
+				return child.id === activeId;
+			} );
 
-			if ( this.activeFieldId === fieldId ) {
+			if ( activeId === fieldId || removedActiveChild ) {
 				this.activeFieldId = null;
 			}
 
 			this.notify();
 		},
 
-		findFieldLocation: function ( fieldId ) {
+		/**
+		 * Posizione di un campo, anche dentro un gruppo ripetibile: la lista che lo contiene (`page.fields` o
+		 * `group.fields`), l'indice e l'id del gruppo (`''` al primo livello).
+		 *
+		 * @param {string} fieldId Id del campo.
+		 * @return {{pageIndex: number, list: Object[], index: number, groupId: string}|null}
+		 */
+		locate: function ( fieldId ) {
 			for ( var p = 0; p < this.data.pages.length; p++ ) {
 				var fields = this.data.pages[ p ].fields;
 
 				for ( var f = 0; f < fields.length; f++ ) {
 					if ( fields[ f ].id === fieldId ) {
-						return { pageIndex: p, fieldIndex: f };
+						return { pageIndex: p, list: fields, index: f, groupId: '' };
+					}
+
+					if ( isGroup( fields[ f ] ) ) {
+						var children = childrenOf( fields[ f ] );
+
+						for ( var c = 0; c < children.length; c++ ) {
+							if ( children[ c ].id === fieldId ) {
+								return { pageIndex: p, list: children, index: c, groupId: fields[ f ].id };
+							}
+						}
 					}
 				}
 			}
@@ -226,12 +304,64 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			return null;
 		},
 
-		getField: function ( fieldId ) {
-			var loc = this.findFieldLocation( fieldId );
+		findFieldLocation: function ( fieldId ) {
+			var loc = this.locate( fieldId );
 
-			return loc ? this.data.pages[ loc.pageIndex ].fields[ loc.fieldIndex ] : null;
+			return loc ? { pageIndex: loc.pageIndex, fieldIndex: loc.index, groupId: loc.groupId } : null;
 		},
 
+		getField: function ( fieldId ) {
+			var loc = this.locate( fieldId );
+
+			return loc ? loc.list[ loc.index ] : null;
+		},
+
+		/**
+		 * @param {string} fieldId Id di un campo.
+		 * @return {string} Id del gruppo che lo contiene, `''` se è al primo livello o non esiste.
+		 */
+		groupIdOf: function ( fieldId ) {
+			var groupId = '';
+
+			this.getAllFieldsDeep().forEach( function ( entry ) {
+				if ( entry.field.id === fieldId ) {
+					groupId = entry.groupId;
+				}
+			} );
+
+			return groupId;
+		},
+
+		/**
+		 * Tutti i campi, con i figli di ogni gruppo subito dopo il gruppo (`groupId` = id del gruppo, `''` al primo
+		 * livello).
+		 *
+		 * @return {Array<{field: Object, pageIndex: number, groupId: string}>}
+		 */
+		getAllFieldsDeep: function () {
+			var all = [];
+
+			this.data.pages.forEach( function ( page, pageIndex ) {
+				page.fields.forEach( function ( field ) {
+					all.push( { field: field, pageIndex: pageIndex, groupId: '' } );
+
+					if ( isGroup( field ) ) {
+						childrenOf( field ).forEach( function ( child ) {
+							all.push( { field: child, pageIndex: pageIndex, groupId: field.id } );
+						} );
+					}
+				} );
+			} );
+
+			return all;
+		},
+
+		/**
+		 * Campi di primo livello. I figli dei gruppi ripetibili non ci sono (RP-020: i selettori di un campo singolo
+		 * non li offrono): chi li deve vedere usa `getAllFieldsDeep()`.
+		 *
+		 * @return {Array<{field: Object, pageIndex: number}>}
+		 */
 		getAllFieldsFlat: function () {
 			var all = [];
 
@@ -254,7 +384,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		 * @return {boolean}
 		 */
 		hasAnyTieredOption: function () {
-			return this.getAllFieldsFlat().some( function ( entry ) {
+			return this.getAllFieldsDeep().some( function ( entry ) {
 				var f = entry.field;
 
 				if ( -1 === [ 'radio', 'checkbox', 'select' ].indexOf( f.type ) || ! Array.isArray( f.options ) ) {
@@ -291,17 +421,33 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		},
 
 		moveWithinOrAcrossPages: function ( fieldId, direction ) {
-			var loc = this.findFieldLocation( fieldId );
+			var loc = this.locate( fieldId );
 
 			if ( ! loc ) {
 				return;
 			}
 
+			if ( loc.groupId ) {
+				var target = loc.index + direction;
+				var moving = loc.list.splice( loc.index, 1 )[ 0 ];
+
+				if ( target >= 0 && target <= loc.list.length ) {
+					loc.list.splice( target, 0, moving );
+				} else {
+					// Oltre il primo o l'ultimo figlio il campo esce dal gruppo, subito prima o dopo (RP-002).
+					var group = this.locate( loc.groupId );
+					group.list.splice( group.index + ( direction < 0 ? 0 : 1 ), 0, moving );
+				}
+
+				this.notify();
+				return;
+			}
+
 			var page = this.data.pages[ loc.pageIndex ];
-			var newIndex = loc.fieldIndex + direction;
+			var newIndex = loc.index + direction;
 
 			if ( newIndex >= 0 && newIndex < page.fields.length ) {
-				var field = page.fields.splice( loc.fieldIndex, 1 )[ 0 ];
+				var field = page.fields.splice( loc.index, 1 )[ 0 ];
 				page.fields.splice( newIndex, 0, field );
 				this.notify();
 				return;
@@ -313,7 +459,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				return;
 			}
 
-			var movedField = page.fields.splice( loc.fieldIndex, 1 )[ 0 ];
+			var movedField = page.fields.splice( loc.index, 1 )[ 0 ];
 			var targetPage = this.data.pages[ targetPageIndex ];
 
 			if ( direction < 0 ) {
@@ -326,15 +472,37 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		},
 
 		moveFieldToPageEnd: function ( fieldId, pageIndex ) {
-			var loc = this.findFieldLocation( fieldId );
+			var loc = this.locate( fieldId );
 
 			if ( ! loc ) {
 				return;
 			}
 
-			var field = this.data.pages[ loc.pageIndex ].fields.splice( loc.fieldIndex, 1 )[ 0 ];
+			var field = loc.list.splice( loc.index, 1 )[ 0 ];
 			this.data.pages[ pageIndex ].fields.push( field );
 			this.notify();
+		},
+
+		/**
+		 * Sposta un campo in fondo a un gruppo ripetibile, se il suo tipo vi è ammesso (RP-002, RP-003).
+		 *
+		 * @param {string} fieldId Id del campo.
+		 * @param {string} groupId Id del gruppo.
+		 * @return {boolean} Se lo spostamento è avvenuto.
+		 */
+		moveIntoGroup: function ( fieldId, groupId ) {
+			var loc = this.locate( fieldId );
+			var group = this.getField( groupId );
+
+			if ( ! loc || ! isGroup( group ) || fieldId === groupId || ! this.canNest( loc.list[ loc.index ].type ) ) {
+				return false;
+			}
+
+			var field = loc.list.splice( loc.index, 1 )[ 0 ];
+			childrenOf( group ).push( field );
+			this.notify();
+
+			return true;
 		},
 
 		moveFieldBefore: function ( fieldId, targetFieldId ) {
@@ -350,20 +518,22 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				return;
 			}
 
-			var loc = this.findFieldLocation( fieldId );
-			var targetLoc = this.findFieldLocation( targetFieldId );
+			var loc = this.locate( fieldId );
+			var targetLoc = this.locate( targetFieldId );
 
-			if ( ! loc || ! targetLoc ) {
+			if ( ! loc || ! targetLoc || targetLoc.groupId === fieldId ) {
 				return;
 			}
 
-			var field = this.data.pages[ loc.pageIndex ].fields.splice( loc.fieldIndex, 1 )[ 0 ];
-			var targetPage = this.data.pages[ targetLoc.pageIndex ];
-			var newTargetIndex = targetPage.fields.findIndex( function ( f ) {
-				return f.id === targetFieldId;
-			} );
+			// Un tipo che non entra in un gruppo (o un gruppo stesso) si mette prima o dopo il gruppo (RP-003).
+			if ( targetLoc.groupId && ! this.canNest( loc.list[ loc.index ].type ) ) {
+				targetFieldId = targetLoc.groupId;
+			}
 
-			targetPage.fields.splice( newTargetIndex + offset, 0, field );
+			var field = loc.list.splice( loc.index, 1 )[ 0 ];
+
+			targetLoc = this.locate( targetFieldId );
+			targetLoc.list.splice( targetLoc.index + offset, 0, field );
 			this.notify();
 		},
 
@@ -395,6 +565,45 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	LFB.escapeHtml = window.LogicooFormEscape.html;
 	LFB.escapeAttr = window.LogicooFormEscape.attr;
 
+	/*
+	 * QC-001/QC-003, RP-001 (docs/ARCHITECTURE.md §31.6): funzioni accese per il form. L'interruttore vive nella meta
+	 * box "Configurazione formulario", sulla stessa pagina: se c'è, è lui la fonte; altrimenti lo stato salvato
+	 * (`LogicooFormBuilderData.features`). `form-settings.js` annuncia ogni cambio con
+	 * `logicoo-form-builder:feature-changed`.
+	 */
+	var typeGates = { repeater: 'repeater' };
+	var FEATURE_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+	var Features = {
+		isEnabled: function ( id ) {
+			var toggle = document.querySelector( '[data-lf-feature-toggle="' + id + '"]' );
+
+			return toggle ? toggle.checked : !! ( cfg.features || {} )[ id ];
+		},
+
+		/**
+		 * Lega la voce di tavolozza di un tipo di campo a una funzione: si mostra solo con la funzione accesa.
+		 *
+		 * @param {string} typeKey   Tipo di campo.
+		 * @param {string} featureId Id della funzione (`Form\FormFeatures`).
+		 * @return {boolean} Se la chiamata è valida.
+		 */
+		gateType: function ( typeKey, featureId ) {
+			if ( 'string' !== typeof typeKey || 'string' !== typeof featureId || ! FEATURE_PATTERN.test( featureId ) ) {
+				return false;
+			}
+
+			typeGates[ typeKey ] = featureId;
+
+			return true;
+		},
+
+		isTypeAvailable: function ( typeKey ) {
+			return ! typeGates[ typeKey ] || this.isEnabled( typeGates[ typeKey ] );
+		}
+	};
+
 	LFB.cfg = cfg;
 	LFB.State = State;
+	LFB.Features = Features;
 } )( window.LogicooFormBuilder, window.LogicooFormBuilderData || { fieldTypes: {}, i18n: {} } );

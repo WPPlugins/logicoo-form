@@ -157,6 +157,25 @@ final class ProtectedFileStorage {
 	}
 
 	/**
+	 * Path assoluto libero nella cartella protetta per un file di lavoro che vive una sola richiesta (ZIP degli
+	 * allegati, AZ-005): nome casuale come `write()`, nessun file creato. Lo cancella il chiamante.
+	 *
+	 * @param string $extension Estensione del file, senza punto — ripulita come in `write()`.
+	 * @return string|null Path assoluto, o `null` se la cartella non si può creare.
+	 */
+	public static function temporary_path( string $extension ): ?string {
+		$directory = self::ensure_directory();
+
+		if ( null === $directory ) {
+			return null;
+		}
+
+		$extension = preg_replace( '/[^a-z0-9]/', '', strtolower( $extension ) );
+
+		return $directory . DIRECTORY_SEPARATOR . bin2hex( random_bytes( 16 ) ) . '.' . $extension;
+	}
+
+	/**
 	 * Risolve un nome file relativo (già salvato in una riga esistente) nel
 	 * path assoluto reale, verificando **sempre** che il risultato resti
 	 * effettivamente dentro la cartella protetta prima di restituirlo

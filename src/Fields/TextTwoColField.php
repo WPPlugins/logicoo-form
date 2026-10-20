@@ -137,7 +137,7 @@ final class TextTwoColField extends AbstractField implements AcceptsArrayValue {
 
 			if ( ! empty( $sub['required'] ) && '' === $sub_value ) {
 				$errors[] = sprintf(
-					/* translators: %s: etichetta del sotto-campo. */
+					/* translators: %s: sub-field label. */
 					__( 'The field "%s" is required.', 'logicoo-form' ),
 					(string) ( $sub['label'] ?? '' )
 				);

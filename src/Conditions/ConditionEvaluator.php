@@ -60,6 +60,13 @@ final class ConditionEvaluator {
 			return true;
 		}
 
+		// RP-012 — un campo di una riga è nascosto se il suo gruppo è nascosto (`Form\RepeaterExpander`).
+		$parent_id = (string) ( $field['_lf_parent'] ?? '' );
+
+		if ( '' !== $parent_id && isset( $fields_by_id[ $parent_id ] ) && ! $this->is_field_visible( $fields_by_id[ $parent_id ], $fields_by_id, $submitted_values, $visiting ) ) {
+			return false;
+		}
+
 		$conditions = (array) ( $field['conditions'] ?? array() );
 
 		if ( array() === $conditions ) {
@@ -111,6 +118,13 @@ final class ConditionEvaluator {
 		$value = $submitted_values[ $target_id ] ?? '';
 		$type  = (string) ( $condition['type'] ?? 'any' );
 		$raw   = (string) ( $condition['val'] ?? '' );
+
+		// RP-012 (d) — un gruppo ripetibile vale il numero di righe: lista di righe (dati salvati, notifiche) o numero
+		// (forma espansa). "Qualsiasi valore" = almeno una riga; "valore specifico" `0` = nessuna riga.
+		if ( 'repeater' === ( $fields_by_id[ $target_id ]['type'] ?? '' ) ) {
+			$count = is_array( $value ) ? count( $value ) : ( is_numeric( $value ) ? max( 0, (int) $value ) : 0 );
+			$value = 'any' === $type ? ( $count > 0 ? '1' : '' ) : (string) $count;
+		}
 
 		switch ( $type ) {
 			case 'any':

@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Calculation\EntryValueResolver;
+use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Limits\CumulativeTotalStore;
 use LogicooForm\Limits\EntryLookup;
 use LogicooForm\Limits\LimitRuleInterface;
@@ -75,7 +76,7 @@ final class CumulativeValueLimitRule implements LimitRuleInterface {
 		}
 
 		$fields_by_id = (array) ( $context['fields_by_id'] ?? array() );
-		$field        = $fields_by_id[ $field_id ] ?? null;
+		$field        = $fields_by_id[ $field_id ] ?? RepeaterField::child_with_parent( $fields_by_id, $field_id );
 
 		if ( null === $field ) {
 			return null;

@@ -25,9 +25,11 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var input  = wrapper.querySelector( '.logicoo-form-rating-slider-input' );
 		var output = wrapper.querySelector( '.logicoo-form-rating-slider-value' );
 
-		if ( ! input || ! output ) {
+		if ( ! input || ! output || input.dataset.lfReady ) {
 			return;
 		}
+
+		input.dataset.lfReady = '1';
 
 		output.hidden = false;
 		output.textContent = input.value;
@@ -46,6 +48,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	LFF.RatingField = {
-		init: init
+		init: init,
+		initIn: init
 	};
 } )( window.LogicooFormFrontend );

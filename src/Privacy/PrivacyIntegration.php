@@ -161,7 +161,7 @@ final class PrivacyIntegration {
 			$parts      = EntryDataKeys::split( is_array( $entry_data ) ? $entry_data : array() );
 
 			$form_title = get_the_title( $form_id );
-			/* translators: %d: id del form. */
+			/* translators: %d: form ID. */
 			$form_label = '' !== $form_title ? $form_title : sprintf( __( 'Form #%d', 'logicoo-form' ), $form_id );
 
 			$export_fields = array(
@@ -273,7 +273,7 @@ final class PrivacyIntegration {
 
 		if ( $anonymized > 0 ) {
 			$messages[] = sprintf(
-				/* translators: %d: numero di risposte. */
+				/* translators: %d: number of entries. */
 				_n(
 					'%d form entry belongs to another person: only the values matching this email address were anonymized.',
 					'%d form entries belong to other people: only the values matching this email address were anonymized.',
@@ -389,7 +389,7 @@ final class PrivacyIntegration {
 			$draft_data = is_array( $draft_data ) ? $draft_data : array();
 
 			$form_title = get_the_title( $form_id );
-			/* translators: %d: id del form. */
+			/* translators: %d: form ID. */
 			$form_label = '' !== $form_title ? $form_title : sprintf( __( 'Form #%d', 'logicoo-form' ), $form_id );
 
 			$export_fields = array(

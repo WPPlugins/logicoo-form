@@ -30,7 +30,7 @@ final class LengthRule implements RuleInterface {
 
 		if ( $min > 0 && $length < $min ) {
 			return sprintf(
-				/* translators: 1: etichetta del campo, 2: numero minimo di caratteri. */
+				/* translators: 1: field label, 2: minimum number of characters. */
 				__( 'The field "%1$s" must contain at least %2$d characters.', 'logicoo-form' ),
 				(string) ( $field['label'] ?? '' ),
 				$min
@@ -39,7 +39,7 @@ final class LengthRule implements RuleInterface {
 
 		if ( $max > 0 && $length > $max ) {
 			return sprintf(
-				/* translators: 1: etichetta del campo, 2: numero massimo di caratteri. */
+				/* translators: 1: field label, 2: maximum number of characters. */
 				__( 'The field "%1$s" must not exceed %2$d characters.', 'logicoo-form' ),
 				(string) ( $field['label'] ?? '' ),
 				$max

@@ -515,6 +515,17 @@ final class SettingsSchema {
 			// Unica impostazione booleana disattivata di default: la pagina
 			// "Statistiche" compare solo a chi la attiva.
 			'logicoo_form_enable_statistics_page'          => self::checkbox_field( 'general', __( 'Enable the "Statistics" page', 'logicoo-form' ), false ),
+			// RP-005 — tetto delle righe di un gruppo ripetibile, in ogni form; il massimo del gruppo non lo supera mai.
+			'logicoo_form_repeater_ceiling'                => self::select_field(
+				'general',
+				__( 'Maximum number of items in a repeatable group', 'logicoo-form' ),
+				array(
+					'20'  => '20',
+					'50'  => '50',
+					'100' => '100',
+				),
+				'20'
+			),
 
 			// Mittente delle email del plugin (AU-M4): vuoto = indirizzo amministratore / nome del sito.
 			'logicoo_form_mail_from_email'                 => array(

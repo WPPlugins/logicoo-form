@@ -193,6 +193,13 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var type  = condition.type || 'any';
 		var raw   = condition.val || '';
 
+		// RP-012 (d) — un gruppo ripetibile vale il numero di righe (mirror di `ConditionEvaluator::evaluate_condition()`).
+		if ( 'repeater' === fieldsById[ targetId ].type ) {
+			var count = Array.isArray( value ) ? value.length : Math.max( 0, parseInt( value, 10 ) || 0 );
+
+			value = 'any' === type ? ( count > 0 ? '1' : '' ) : String( count );
+		}
+
 		switch ( type ) {
 			case 'any':
 				return isFilled( value );
@@ -231,6 +238,13 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		if ( '' !== fieldId && visiting[ fieldId ] ) {
 			return true;
+		}
+
+		// RP-012 — un campo di una riga è nascosto se il suo gruppo è nascosto (`repeater-expand.js`).
+		var parentId = String( field._lf_parent || '' );
+
+		if ( '' !== parentId && fieldsById[ parentId ] && ! isFieldVisible( fieldsById[ parentId ], fieldsById, submittedValues, visiting ) ) {
+			return false;
 		}
 
 		var conditions = Array.isArray( field.conditions ) ? field.conditions : [];

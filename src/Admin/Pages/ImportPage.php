@@ -183,7 +183,7 @@ final class ImportPage {
 			'<p class="description">%s</p>',
 			esc_html(
 				sprintf(
-					/* translators: %s: dimensione massima del file, es. "2 MB". */
+					/* translators: %s: maximum file size, e.g. "2 MB". */
 					__( 'Select a .json file exported from Logicoo Form (maximum %s).', 'logicoo-form' ),
 					size_format( FormImporter::MAX_FILE_SIZE )
 				)
@@ -270,12 +270,12 @@ final class ImportPage {
 		foreach ( $recipients as $index => $recipient ) {
 			$subject = '' !== $recipient['subject']
 				? $recipient['subject']
-				/* translators: %d: numero progressivo della notifica. */
+				/* translators: %d: sequential number of the notification. */
 				: sprintf( __( 'Notification %d', 'logicoo-form' ), $index + 1 );
 
 			if ( null !== $recipient['field_label'] ) {
 				$to = sprintf(
-					/* translators: %s: etichetta del campo del form. */
+					/* translators: %s: label of the form field. */
 					__( 'the address typed by the visitor in the field "%s"', 'logicoo-form' ),
 					'' !== $recipient['field_label'] ? $recipient['field_label'] : $recipient['to']
 				);
@@ -300,7 +300,7 @@ final class ImportPage {
 			FormImporter::ERROR_NO_FILE          => __( 'No file received, or an error occurred during upload.', 'logicoo-form' ),
 			FormImporter::ERROR_BAD_EXTENSION    => __( 'The file must have a .json extension, exported from Logicoo Form.', 'logicoo-form' ),
 			FormImporter::ERROR_TOO_LARGE        => sprintf(
-				/* translators: %s: dimensione massima del file, es. "2 MB". */
+				/* translators: %s: maximum file size, e.g. "2 MB". */
 				__( 'File too large (maximum %s).', 'logicoo-form' ),
 				size_format( FormImporter::MAX_FILE_SIZE )
 			),

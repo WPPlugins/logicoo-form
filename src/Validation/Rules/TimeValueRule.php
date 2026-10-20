@@ -65,7 +65,7 @@ final class TimeValueRule implements RuleInterface {
 
 		if ( 0 !== $minute % $step ) {
 			return sprintf(
-				/* translators: 1: etichetta del campo, 2: intervallo minuti consentito (es. 15). */
+				/* translators: 1: field label, 2: allowed minute interval (e.g. 15). */
 				__( 'The "%1$s" field only accepts minutes that are multiples of %2$d.', 'logicoo-form' ),
 				$label,
 				$step
@@ -80,7 +80,7 @@ final class TimeValueRule implements RuleInterface {
 	 * @return string
 	 */
 	private function format_error( string $label ): string {
-		/* translators: %s: etichetta del campo. */
+		/* translators: %s: field label. */
 		return sprintf( __( 'The "%s" field must be a valid time.', 'logicoo-form' ), $label );
 	}
 }

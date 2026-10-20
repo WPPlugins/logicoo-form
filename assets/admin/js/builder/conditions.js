@@ -29,13 +29,39 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		[ 'less', 'conditionTypeLess' ]
 	];
 
+	/**
+	 * Bersagli possibili (RP-012): per un campo dentro un gruppo i campi esterni e i fratelli della stessa riga; per un
+	 * campo esterno o un gruppo i campi esterni e il numero di righe degli altri gruppi, mai un campo di una riga
+	 * (ambiguo).
+	 *
+	 * @param {Object} field Campo di cui si modificano le condizioni.
+	 * @return {Object[]} Voci `{ id, label }`.
+	 */
 	function otherFieldOptions( field ) {
-		return LFB.State.getAllFieldsFlat()
-			.map( function ( entry ) {
-				return entry.field;
+		var ownGroup = LFB.State.groupIdOf( field.id );
+		var i18n     = LFB.cfg.i18n;
+
+		return LFB.State.getAllFieldsDeep()
+			.filter( function ( entry ) {
+				var f = entry.field;
+
+				if ( f.id === field.id ) {
+					return false;
+				}
+
+				if ( 'repeater' === f.type ) {
+					return '' === ownGroup;
+				}
+
+				return '' === entry.groupId || ( '' !== ownGroup && entry.groupId === ownGroup );
 			} )
-			.filter( function ( f ) {
-				return f.id !== field.id;
+			.map( function ( entry ) {
+				var f = entry.field;
+
+				return {
+					id: f.id,
+					label: 'repeater' === f.type ? ( i18n.numberOfItemsIn || '%s' ).replace( '%s', f.label || f.id ) : f.label
+				};
 			} );
 	}
 

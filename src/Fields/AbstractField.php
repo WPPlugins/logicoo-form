@@ -258,7 +258,7 @@ abstract class AbstractField implements FieldTypeInterface {
 				return ValidationResult::failure(
 					array(
 						sprintf(
-							/* translators: %s: etichetta del campo. */
+							/* translators: %s: field label. */
 							__( 'The field "%s" contains an invalid value.', 'logicoo-form' ),
 							(string) ( $field['label'] ?? '' )
 						),
@@ -287,7 +287,7 @@ abstract class AbstractField implements FieldTypeInterface {
 	 */
 	private function required_message( array $field ): string {
 		return sprintf(
-			/* translators: %s: etichetta del campo. */
+			/* translators: %s: field label. */
 			__( 'The field "%s" is required.', 'logicoo-form' ),
 			(string) ( $field['label'] ?? '' )
 		);

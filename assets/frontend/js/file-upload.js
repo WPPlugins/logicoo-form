@@ -214,6 +214,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	LFF.FileUpload = {
-		init: init
+		init: init,
+		initIn: init
 	};
 } )( window.LogicooFormFrontend );

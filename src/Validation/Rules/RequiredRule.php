@@ -33,7 +33,7 @@ final class RequiredRule implements RuleInterface {
 		}
 
 		return sprintf(
-			/* translators: %s: etichetta del campo. */
+			/* translators: %s: field label. */
 			__( 'The field "%s" is required.', 'logicoo-form' ),
 			(string) ( $field['label'] ?? '' )
 		);

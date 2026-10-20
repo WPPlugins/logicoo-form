@@ -61,7 +61,12 @@ final class EntryPdfBuilder {
 
 		foreach ( $context as $field_id => $entry ) {
 			// M-05 — un campo nascosto al momento dell'invio non è nei dati: nessuna riga vuota.
-			if ( false === ( $entry['present'] ?? true ) ) {
+			if ( false === ( $entry['present'] ?? true ) || ! empty( $entry['placeholder_only'] ) ) {
+				continue;
+			}
+
+			if ( isset( $entry['rows'] ) ) {
+				$rows_html .= self::group_html( $entry );
 				continue;
 			}
 
@@ -85,6 +90,45 @@ final class EntryPdfBuilder {
 		}
 
 		return self::document_html( $form_title, $rows_html, $header_text, $footer_text, $reference, self::formatted_date(), self::logo_html( $logo_id ) );
+	}
+
+	/**
+	 * Righe della tabella per un gruppo ripetibile (RP-015): l'etichetta del gruppo, poi per ogni riga il suo titolo e i
+	 * suoi campi (firma come immagine, come fuori dal gruppo), l'informazione accessoria e il subtotale.
+	 *
+	 * @param array<string, mixed> $entry Voce di `PlaceholderReplacer::build_context()` con `rows`.
+	 * @return string
+	 */
+	private static function group_html( array $entry ): string {
+		$html = sprintf( '<tr><th colspan="2" class="lf-pdf-group">%s</th></tr>', esc_html( $entry['label'] ) );
+
+		foreach ( $entry['rows'] as $row ) {
+			$html .= sprintf( '<tr><th colspan="2" class="lf-pdf-item">%s</th></tr>', esc_html( $row['title'] ) );
+
+			foreach ( $row['fields'] as $field ) {
+				$signature_img = 'signature' === $field['type'] ? self::signature_cell_html( $field['raw'] ) : null;
+
+				$html .= sprintf(
+					'<tr><th>%1$s</th><td>%2$s</td></tr>',
+					esc_html( $field['label'] ),
+					null !== $signature_img ? $signature_img : nl2br( esc_html( $field['value'] ), false )
+				);
+
+				if ( isset( $field['accessory'] ) ) {
+					$html .= sprintf(
+						'<tr><th>%1$s</th><td>%2$s</td></tr>',
+						esc_html( PlaceholderReplacer::accessory_label( $field ) ),
+						esc_html( $field['accessory']['value'] )
+					);
+				}
+			}
+
+			if ( '' !== $row['subtotal'] ) {
+				$html .= sprintf( '<tr><th>%1$s</th><td>%2$s</td></tr>', esc_html__( 'Subtotal', 'logicoo-form' ), esc_html( $row['subtotal'] ) );
+			}
+		}
+
+		return $html;
 	}
 
 	/**
@@ -205,7 +249,7 @@ final class EntryPdfBuilder {
 		$footer_html = '' !== trim( $footer_text ) ? '<p>' . nl2br( esc_html( $footer_text ) ) . '</p>' : '';
 
 		$meta_line = sprintf(
-			/* translators: 1: numero di riferimento della submission, 2: data e ora dell'invio. */
+			/* translators: 1: reference number of the entry, 2: date and time of the submission. */
 			esc_html__( 'Reference: %1$s — Date: %2$s', 'logicoo-form' ),
 			esc_html( $reference ),
 			esc_html( $formatted_date )
@@ -237,6 +281,8 @@ final class EntryPdfBuilder {
 			. 'table.lf-pdf-table{width:100%;border-collapse:collapse;}'
 			. 'table.lf-pdf-table th,table.lf-pdf-table td{text-align:left;padding:6px 8px;border-bottom:1px solid #dddddd;vertical-align:top;}'
 			. 'table.lf-pdf-table th{width:35%;font-weight:600;background:#f5f5f5;}'
+			. 'table.lf-pdf-table th.lf-pdf-group{width:auto;background:#e8e8e8;text-transform:uppercase;font-size:11px;}'
+			. 'table.lf-pdf-table th.lf-pdf-item{width:auto;background:#ffffff;border-bottom:2px solid #dddddd;}'
 			. '.lf-pdf-footer{margin-top:20px;padding-top:8px;border-top:1px solid #dddddd;font-size:9pt;color:#777777;}';
 	}
 }

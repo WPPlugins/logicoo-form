@@ -14,6 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 use LogicooForm\Conditions\ConditionEvaluator;
 use LogicooForm\Fields\ChoiceOptions;
 use LogicooForm\Fields\QuantityField;
+use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Form\RepeaterExpander;
 
 /**
  * Stesso principio di `Conditions\ConditionEvaluator` ("due implementazioni
@@ -83,6 +85,9 @@ final class TotalCalculator {
 	 * @return float
 	 */
 	public function compute( array $field, array $fields_by_id, array $submitted_values ): float {
+		// RP-013 — con i gruppi in forma a righe (addon, dati salvati) si calcola sulla forma espansa.
+		list( $field, $fields_by_id, $submitted_values ) = RepeaterExpander::ensure_expanded( $field, $fields_by_id, $submitted_values );
+
 		$evaluator = new ConditionEvaluator();
 		$total     = 0.0;
 
@@ -146,6 +151,16 @@ final class TotalCalculator {
 			$quantity_id    = (string) ( $source['quantity_field_id'] ?? '' );
 			$quantity_field = '' !== $quantity_id ? ( $fields_by_id[ $quantity_id ] ?? null ) : null;
 
+			// RP-013 — un gruppo come moltiplicatore vale il numero di righe (nessuna se è nascosto); per le opzioni a
+			// scaglioni è la quantità con cui si sceglie la fascia, come un campo Quantità.
+			if ( null !== $quantity_field && RepeaterField::TYPE === ( $quantity_field['type'] ?? '' ) ) {
+				$rows   = $evaluator->is_field_visible( $quantity_field, $fields_by_id, $submitted_values ) ? RepeaterExpander::row_count( $submitted_values[ $quantity_id ] ?? '' ) : 0;
+				$result = self::sum_selected_option_values( $source_field, $submitted_values[ $source_id ] ?? '', $rows );
+				$total += $result['fixed_sum'] * $rows + $result['tiered_sum'];
+
+				continue;
+			}
+
 			// Un Quantità con prezzo proprio è autonomo (QP-004): mai usato
 			// come moltiplicatore di un campo di scelta (nessun doppio
 			// conteggio), il collegamento è ignorato.
@@ -164,6 +179,69 @@ final class TotalCalculator {
 			}
 
 			$total += $sum + $result['tiered_sum'];
+		}
+
+		return $total;
+	}
+
+	/**
+	 * Subtotale di una riga di un gruppo (RP-014), sulla forma espansa: somma i campi con prezzo **visibili** della
+	 * riga come `sum_all` ristretto alla riga (campi a scelta con valore numerico, Quantità con prezzo proprio). Se il
+	 * gruppo indica una Quantità della riga (`subtotal_quantity_field_id`), le opzioni a prezzo fisso sono moltiplicate
+	 * per essa e quelle a scaglioni scelgono la fascia con essa (come una riga sorgente del Totale con moltiplicatore);
+	 * senza, un'opzione a scaglioni non contribuisce. Una Quantità con prezzo proprio non è mai un moltiplicatore
+	 * (QP-004) e conta col suo prezzo.
+	 *
+	 * Gemello JS: `calculations.js::computeRowSubtotal()`, vettori in `tests/fixtures/parity/repeater.json`.
+	 *
+	 * @param array<string, mixed>                $group        Gruppo (configurazione, anche espansa).
+	 * @param array<string, array<string, mixed>> $fields_by_id Campi in forma espansa.
+	 * @param array<string, mixed>                $values       Valori in forma espansa.
+	 * @param int|string                          $row_key      Chiave della riga.
+	 * @return float
+	 */
+	public function compute_row_subtotal( array $group, array $fields_by_id, array $values, $row_key ): float {
+		$evaluator      = new ConditionEvaluator();
+		$group_id       = (string) ( $group['id'] ?? '' );
+		$multiplier_id  = (string) ( $group['subtotal_quantity_field_id'] ?? '' );
+		$multiplier_id  = '' !== $multiplier_id ? RepeaterExpander::virtual_id( $multiplier_id, $row_key ) : '';
+		$multiplier     = '' !== $multiplier_id ? ( $fields_by_id[ $multiplier_id ] ?? null ) : null;
+		$quantity_value = null;
+		$total          = 0.0;
+
+		if ( null !== $multiplier && ( 'quantity' !== ( $multiplier['type'] ?? '' ) || QuantityField::has_own_pricing( $multiplier ) ) ) {
+			$multiplier = null;
+		}
+
+		if ( null !== $multiplier ) {
+			$quantity_value = self::resolve_quantity_value( $multiplier, $values[ $multiplier_id ] ?? '' );
+		}
+
+		foreach ( $fields_by_id as $field_id => $field ) {
+			$parent = (string) ( $field[ RepeaterExpander::PARENT ] ?? '' );
+			$row    = (string) ( $field[ RepeaterExpander::ROW ] ?? '' );
+
+			if ( $parent !== $group_id || $row !== (string) $row_key ) {
+				continue;
+			}
+
+			$type = (string) ( $field['type'] ?? '' );
+
+			if ( ! in_array( $type, array( 'radio', 'checkbox', 'select', 'quantity' ), true ) || ! $evaluator->is_field_visible( $field, $fields_by_id, $values ) ) {
+				continue;
+			}
+
+			if ( 'quantity' === $type ) {
+				if ( QuantityField::has_own_pricing( $field ) ) {
+					$qty    = (int) ( new QuantityField() )->sanitize_value( $values[ $field_id ] ?? '', $field );
+					$total += QuantityField::price_for_quantity( $field, $qty ) ?? 0.0;
+				}
+
+				continue;
+			}
+
+			$result = self::sum_selected_option_values( $field, $values[ $field_id ] ?? '', $quantity_value );
+			$total += ( null !== $quantity_value ? $result['fixed_sum'] * $quantity_value : $result['fixed_sum'] ) + $result['tiered_sum'];
 		}
 
 		return $total;

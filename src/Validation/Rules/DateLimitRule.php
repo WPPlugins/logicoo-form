@@ -56,7 +56,7 @@ final class DateLimitRule implements RuleInterface {
 
 		if ( 'before' === $limit_type && $entered_ts > $limit_ts ) {
 			return sprintf(
-				/* translators: 1: etichetta del campo, 2: data limite. */
+				/* translators: 1: field label, 2: limit date. */
 				__( 'The field "%1$s" must contain a date earlier than %2$s.', 'logicoo-form' ),
 				(string) ( $field['label'] ?? '' ),
 				date_i18n( 'd/m/Y', $limit_ts )
@@ -65,7 +65,7 @@ final class DateLimitRule implements RuleInterface {
 
 		if ( 'after' === $limit_type && $entered_ts < $limit_ts ) {
 			return sprintf(
-				/* translators: 1: etichetta del campo, 2: data limite. */
+				/* translators: 1: field label, 2: limit date. */
 				__( 'The field "%1$s" must contain a date later than %2$s.', 'logicoo-form' ),
 				(string) ( $field['label'] ?? '' ),
 				date_i18n( 'd/m/Y', $limit_ts )

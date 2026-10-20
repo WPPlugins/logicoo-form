@@ -77,8 +77,15 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * @return {void}
 	 */
 	function prefillFields( controller, entryData ) {
-		controller.fieldConfigs.forEach( function ( field ) {
-			if ( ! Object.prototype.hasOwnProperty.call( entryData, field.id ) ) {
+		// Copia: ripristinare un gruppo cambia le righe e quindi `controller.fieldConfigs`.
+		controller.fieldConfigs.slice().forEach( function ( field ) {
+			if ( field._lf_parent || ! Object.prototype.hasOwnProperty.call( entryData, field.id ) ) {
+				return;
+			}
+
+			// RP-018: la bozza salva il gruppo come lista di righe, come una risposta.
+			if ( 'repeater' === field.type ) {
+				LFF.FormState.applyRows( controller, field, entryData[ field.id ] );
 				return;
 			}
 

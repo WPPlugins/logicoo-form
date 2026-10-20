@@ -138,7 +138,7 @@ final class CsvEntriesExporter {
 		// BOM UTF-8, così Excel (e simili) riconoscono la codifica invece di mostrare caratteri accentati corrotti.
 		fwrite( $out, chr( 0xEF ) . chr( 0xBB ) . chr( 0xBF ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- flusso diretto verso l'output HTTP (download), non un file su disco: WP_Filesystem non si applica (stesso motivo del fopen() sopra).
 
-		$column_ids = array_keys( $columns );
+		$column_ids = self::order_columns( array_keys( $columns ) );
 
 		$header = array(
 			__( 'ID', 'logicoo-form' ),
@@ -235,6 +235,50 @@ final class CsvEntriesExporter {
 			'date'      => EntriesPage::format_date( (string) $entry->created_at ),
 			'values'    => $values,
 			'labels'    => $labels,
+		);
+	}
+
+	/**
+	 * Ordine delle colonne (RP-017): quello di prima apparizione, tranne le colonne di un gruppo ripetibile
+	 * (`{G}:{N}:{C}`, `Database\EntryDataFormatter`), che restano tutte insieme dove compare il gruppo, ordinate per riga N
+	 * e, dentro la riga, per prima apparizione del campo. Così una risposta con più righe delle precedenti non sposta le
+	 * sue colonne in fondo al file.
+	 *
+	 * @param array<int, int|string> $column_ids Id delle colonne nell'ordine di prima apparizione.
+	 * @return array<int, int|string>
+	 */
+	public static function order_columns( array $column_ids ): array {
+		$group_start = array();
+		$child_order = array();
+		$keys        = array();
+
+		foreach ( $column_ids as $index => $column_id ) {
+			$parts = explode( ':', (string) $column_id, 3 );
+
+			if ( 3 === count( $parts ) && ctype_digit( $parts[1] ) ) {
+				$group_start[ $parts[0] ]              = $group_start[ $parts[0] ] ?? $index;
+				$child_order[ $parts[0] ][ $parts[2] ] = $child_order[ $parts[0] ][ $parts[2] ] ?? $index;
+				$keys[ $index ]                        = array( $group_start[ $parts[0] ], (int) $parts[1], $child_order[ $parts[0] ][ $parts[2] ] );
+				continue;
+			}
+
+			$keys[ $index ] = array( $index, 0, 0 );
+		}
+
+		$indexes = array_keys( $column_ids );
+
+		usort(
+			$indexes,
+			static function ( int $a, int $b ) use ( $keys ): int {
+				return $keys[ $a ] <=> $keys[ $b ];
+			}
+		);
+
+		return array_map(
+			static function ( int $index ) use ( $column_ids ) {
+				return $column_ids[ $index ];
+			},
+			$indexes
 		);
 	}
 

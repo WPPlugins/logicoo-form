@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Support\Capabilities;
 
 /**
@@ -74,14 +75,15 @@ final class UnavailableNotice {
 		$html = '';
 
 		foreach ( $fields as $field ) {
-			$html .= '<p>' . esc_html(
-				sprintf(
-					/* translators: 1: label of the field, 2: ID of the field. */
-					__( 'Field "%1$s" (%2$s) needs an add-on that is not active.', 'logicoo-form' ),
-					(string) ( $field['label'] ?? '' ),
-					(string) ( $field['id'] ?? '' )
-				)
-			) . '</p>';
+			if ( null !== FieldTypeRegistry::get( (string) ( $field['type'] ?? '' ) ) ) {
+				/* translators: 1: label of the field, 2: ID of the field. */
+				$format = __( 'Field "%1$s" (%2$s) cannot be used inside a repeatable group: move it out of the group.', 'logicoo-form' );
+			} else {
+				/* translators: 1: label of the field, 2: ID of the field. */
+				$format = __( 'Field "%1$s" (%2$s) needs an add-on that is not active.', 'logicoo-form' );
+			}
+
+			$html .= '<p>' . esc_html( sprintf( $format, (string) ( $field['label'] ?? '' ), (string) ( $field['id'] ?? '' ) ) ) . '</p>';
 		}
 
 		return $html;

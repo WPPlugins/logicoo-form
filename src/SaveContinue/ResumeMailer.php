@@ -33,7 +33,7 @@ final class ResumeMailer {
 		$subject = __( 'Continue filling in your form', 'logicoo-form' );
 
 		$body = sprintf(
-			/* translators: %s: link di ripresa della compilazione. */
+			/* translators: %s: link to resume filling in the form. */
 			__( 'You can continue filling in the form from where you left off using this link: %s', 'logicoo-form' ),
 			$resume_url
 		);

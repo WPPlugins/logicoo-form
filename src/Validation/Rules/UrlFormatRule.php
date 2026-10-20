@@ -32,7 +32,7 @@ final class UrlFormatRule implements RuleInterface {
 		}
 
 		return sprintf(
-			/* translators: %s: etichetta del campo. */
+			/* translators: %s: field label. */
 			__( 'The field "%s" must contain a valid web address (e.g. https://example.com).', 'logicoo-form' ),
 			(string) ( $field['label'] ?? '' )
 		);

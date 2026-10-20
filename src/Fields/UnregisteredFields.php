@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Form\RepeaterExpander;
+
 /**
  * Unico punto che riconosce i campi di un tipo non registrato (UT-001…UT-009, `docs/ARCHITECTURE.md` §30.1): di
  * solito il campo di un addon disattivato. Invio, pagina e wp-admin passano tutti da qui, così decidono allo stesso
@@ -19,7 +21,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class UnregisteredFields {
 
 	/**
-	 * Campi il cui tipo (anche vuoto) non è in `FieldTypeRegistry`.
+	 * Campi il cui tipo (anche vuoto) non è in `FieldTypeRegistry`, più i campi delle righe di un gruppo (forma
+	 * espansa, con `_lf_parent`) di un tipo che non si può usare in un gruppo (RP-019: un tipo di un addon che non
+	 * implementa `RepeatableInterface`, arrivato con un'importazione).
 	 *
 	 * @param array<string, array<string, mixed>> $fields_by_id Campi indicizzati per id.
 	 * @return array<string, array<string, mixed>> Gli stessi campi filtrati, nello stesso ordine.
@@ -28,12 +32,31 @@ final class UnregisteredFields {
 		$unregistered = array();
 
 		foreach ( $fields_by_id as $field_id => $field ) {
-			if ( null === FieldTypeRegistry::get( (string) ( $field['type'] ?? '' ) ) ) {
+			$in_group = isset( $field[ RepeaterExpander::PARENT ] );
+
+			if ( ! self::usable( $field, $in_group ) ) {
 				$unregistered[ $field_id ] = $field;
 			}
 		}
 
 		return $unregistered;
+	}
+
+	/**
+	 * Se un campo si può usare: tipo registrato e, dentro un gruppo, ammesso nelle righe.
+	 *
+	 * @param array<string, mixed> $field    Configurazione del campo.
+	 * @param bool                 $in_group Se il campo è figlio di un gruppo.
+	 * @return bool
+	 */
+	public static function usable( array $field, bool $in_group = false ): bool {
+		$field_type = FieldTypeRegistry::get( (string) ( $field['type'] ?? '' ) );
+
+		if ( null === $field_type ) {
+			return false;
+		}
+
+		return ! $in_group || RepeaterField::supports_child( $field_type );
 	}
 
 	/**

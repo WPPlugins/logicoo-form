@@ -30,19 +30,19 @@ final class PatternRule implements RuleInterface {
 		switch ( $input_type ) {
 			case 'numbers':
 				$pattern = '/^[0-9]+$/';
-				/* translators: %s: etichetta del campo. */
+				/* translators: %s: field label. */
 				$message = __( 'The field "%s" only accepts digits (0-9).', 'logicoo-form' );
 				break;
 
 			case 'letters':
 				$pattern = '/^[\p{L} ]+$/u';
-				/* translators: %s: etichetta del campo. */
+				/* translators: %s: field label. */
 				$message = __( 'The field "%s" only accepts letters.', 'logicoo-form' );
 				break;
 
 			case 'alphanumeric':
 				$pattern = '/^[\p{L}0-9 ]+$/u';
-				/* translators: %s: etichetta del campo. */
+				/* translators: %s: field label. */
 				$message = __( 'The field "%s" only accepts letters and numbers.', 'logicoo-form' );
 				break;
 

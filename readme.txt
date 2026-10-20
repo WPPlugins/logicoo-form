@@ -5,7 +5,7 @@ Tags: form builder, contact form, multi-step form, conditional logic, pdf
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,10 +20,11 @@ Every form works with plain HTML first: JavaScript only adds enhancements (step 
 = Features =
 
 * **Visual form builder** (meta box in the form editor): multiple pages, drag and drop field ordering, column widths, and AND/OR conditional logic between fields.
-* **Field types**: text, email, textarea, select, checkbox, radio buttons, two-column text, phone number, website (URL), date, time, quantity, rating (stars or slider), total, total quantity, file upload, digital signature, section and free HTML.
+* **Field types**: text, email, textarea, select, checkbox, radio buttons, two-column text, phone number, website (URL), date, time, quantity, rating (stars or slider), total, total quantity, file upload, digital signature, section, free HTML and repeatable group.
+* **Repeatable groups** (enabled per form): visitors add the same group of fields as many times as they need, for example one block per participant, product or contact, within a minimum and maximum you choose. Each item can be moved, duplicated, collapsed or removed, and each of these buttons except Remove can be hidden per group; the Add button can span the full width. Totals, conditions, notifications, PDF, CSV export, summary and "Save and continue later" handle every item, with an optional subtotal per item. Adding and removing items also works without JavaScript.
 * **Works without JavaScript**: a single server-side submission handler processes AJAX and classic POST submissions in exactly the same way; after an error the form comes back with the answers filled in and each error next to its field. JavaScript progressively adds step navigation, page-by-page validation, the attachment dropzone and the +/- quantity buttons. Forms with reCAPTCHA or a digital signature field require JavaScript.
 * **Email notifications**: several independent notifications per form, with fixed recipients or a recipient taken from a field, Reply-To, placeholders (`{field_id}`, `{ref}`, `{all_fields}`, `{summary}`) and AND/OR sending conditions. Uploaded files are attached by default only to notifications sent to a fixed address; the generated PDF can be attached to any notification.
-* **Entries screen**: paginated list filterable by form, single and bulk deletion, details window and CSV export.
+* **Entries screen**: paginated list filterable by form, single and bulk deletion, details window and CSV export. The details window downloads every attachment, signature and PDF of an entry in one ZIP file (requires the PHP zip extension, available on almost every hosting).
 * **Numeric values and "Total" field**: assign a numeric value to each option of a select, checkbox or radio field, or a price to a Quantity field; a dedicated Total field sums the selected values (optionally multiplied by a linked Quantity field) with a live preview while the visitor fills in the form. The saved total is always recalculated on the server.
 * **Quantity-based pricing**: price tiers per option or per Quantity field (per unit, progressive or package price), applied automatically in the Total field.
 * **Live summary and review step**: a real-time summary of the values entered, and a review of all answers before the final submission.
@@ -95,6 +96,14 @@ The built-in PDF generator (the `dompdf/dompdf` library, bundled with the plugin
 
 Yes, with the free add-on [Logicoo Form Payments & Shop](https://wordpress.org/plugins/logicoo-form-payments-shop/), also published in the WordPress.org directory. It adds Stripe and PayPal payments (one-off and subscriptions) and an optional WooCommerce integration that creates orders from form submissions. Logicoo Form works fully on its own: the add-on is only needed if you want to collect payments.
 
+= Can visitors fill in the same fields several times, for example one block per participant? =
+
+Yes. Turn on "Repeatable fields" in the form's Features settings, add a "Repeatable group" field and put the fields to repeat inside it. You choose the minimum and maximum number of items (the highest maximum is set in the plugin settings: 20, 50 or 100). Items added but left untouched beyond the minimum are not saved. Notifications can list every item (`{all_fields}`) or a single value with `{group_id:N:field_id}`, and the entries screen, PDF and CSV export show one section or set of columns per item.
+
+= Where can I get support? =
+
+Please use the support form on our website: https://logicoo.dev/wordpress-solutions/logicoo-form-support/ — it is the fastest way to reach the development team, and you can attach screenshots and your system report. Short questions are also welcome in the WordPress.org support forum, where we answer publicly.
+
 == Screenshots ==
 
 1. A catering order form on the front end: package choice, guest quantity, automatic total and a live summary of the answers.
@@ -103,8 +112,17 @@ Yes, with the free add-on [Logicoo Form Payments & Shop](https://wordpress.org/p
 4. The Entries screen lists every submission, with form filter, CSV export and bulk delete.
 5. The entry details window shows all submitted answers, grouped by form page.
 6. The Statistics screen: daily submissions, views and conversion rate for one form or all forms.
+7. A repeatable group on the front end: one item per participant, each with its own subtotal and move, duplicate, collapse and remove actions, plus the form total.
+8. A repeatable group in the form builder: add fields to the group and set its options in the field properties.
 
 == Changelog ==
+
+= 1.3.0 =
+* New: repeatable groups, enabled per form: visitors add the same group of fields several times (one item per participant, product or contact), with minimum and maximum, move, duplicate, collapse and remove actions, and an optional subtotal per item. Totals, conditions, submission limits, notifications and placeholders, PDF, CSV export, summary, "Save and continue later", privacy tools, form import and export, and file and signature fields all work with the items.
+* New: options to hide the Duplicate, Collapse and Move buttons of a repeatable group and to make its Add button full width.
+* New: "Download attachments" in the entry details window, one ZIP file with all the files, signatures and PDF of the entry. Status and Support reports when the PHP zip extension is missing.
+* New: a "Features" section in the form settings, where add-ons can also offer options that are switched on per form.
+* New: extension points for add-on field types inside repeatable groups.
 
 = 1.2.0 =
 * Changed: a form with a visible field of an add-on that is not active is no longer sent without that field. Visitors see a "temporarily unavailable" notice (instead of the whole form when the field is always shown), and form managers also see which field needs the add-on.
@@ -120,6 +138,9 @@ Yes, with the free add-on [Logicoo Form Payments & Shop](https://wordpress.org/p
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Adds repeatable groups of fields, switched on per form, and a ZIP download of all the attachments of an entry. Existing forms and entries are not changed. No database changes.
 
 = 1.2.0 =
 Forms with a visible field of an inactive add-on (for example a payment field) are no longer sent without it. No database changes.

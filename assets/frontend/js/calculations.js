@@ -223,6 +223,75 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	/**
+	 * Mirror di `RepeaterExpander::row_count()`: lista di righe o numero (vuoto con 0 righe).
+	 *
+	 * @param {*} value Valore del gruppo.
+	 * @return {number}
+	 */
+	function rowCount( value ) {
+		if ( Array.isArray( value ) ) {
+			return value.length;
+		}
+
+		return Math.max( 0, parseInt( value, 10 ) || 0 );
+	}
+
+	/**
+	 * Subtotale di una riga (RP-014, mirror di `TotalCalculator::compute_row_subtotal()`) sulla forma espansa.
+	 *
+	 * @param {Object}        group           Configurazione del gruppo (`subtotal_quantity_field_id`).
+	 * @param {Object}        fieldsById      Campi in forma espansa, indicizzati per id.
+	 * @param {Object}        submittedValues Valori correnti.
+	 * @param {number|string} rowKey          Chiave della riga.
+	 * @return {number}
+	 */
+	function computeRowSubtotal( group, fieldsById, submittedValues, rowKey ) {
+		var multiplierId  = String( group.subtotal_quantity_field_id || '' );
+		var multiplier    = null;
+		var quantityValue = null;
+		var total         = 0;
+
+		multiplierId = '' !== multiplierId ? multiplierId + '__r' + String( rowKey ) : '';
+		multiplier   = '' !== multiplierId ? fieldsById[ multiplierId ] || null : null;
+
+		if ( multiplier && ( 'quantity' !== multiplier.type || multiplier.own_priced ) ) {
+			multiplier = null;
+		}
+
+		if ( multiplier ) {
+			quantityValue = resolveQuantityValue( multiplier, submittedValues[ multiplierId ] );
+		}
+
+		Object.keys( fieldsById ).forEach( function ( fieldId ) {
+			var field = fieldsById[ fieldId ];
+
+			if ( String( group.id ) !== String( field._lf_parent || '' ) || String( rowKey ) !== String( field._lf_row ) ) {
+				return;
+			}
+
+			if ( -1 === [ 'radio', 'checkbox', 'select', 'quantity' ].indexOf( field.type ) || ! LFF.Conditions.isFieldVisible( field, fieldsById, submittedValues ) ) {
+				return;
+			}
+
+			if ( 'quantity' === field.type ) {
+				if ( field.pricing ) {
+					var own = resolveOwnPrice( field.pricing, toQuantity( submittedValues[ fieldId ] ) );
+
+					total += null === own ? 0 : own;
+				}
+
+				return;
+			}
+
+			var result = sumSelectedOptionValues( field, submittedValues[ fieldId ], quantityValue );
+
+			total += ( null !== quantityValue ? result.fixedSum * quantityValue : result.fixedSum ) + result.tieredSum;
+		} );
+
+		return total;
+	}
+
+	/**
 	 * Mirror di `TotalCalculator::resolve_quantity_value()` (§15.3) — a
 	 * differenza di `quantityMultiplier()` (che ritorna `1` come "nessun
 	 * effetto" quando il riferimento è assente/non valido), qui `null`
@@ -265,6 +334,27 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	/**
+	 * RP-019 — campi di base con valori in forma espansa (un addon che passa `data-lf-fields`): stessa espansione di
+	 * `RepeaterExpander::ensure_expanded()`. Il form stesso passa già la configurazione espansa.
+	 *
+	 * @param {Object} field           Campo che chiede il calcolo.
+	 * @param {Object} fieldsById      Campi indicizzati per id.
+	 * @param {Object} submittedValues Valori per id.
+	 * @return {Array} `[ field, fieldsById, submittedValues ]`.
+	 */
+	function ensureExpanded( field, fieldsById, submittedValues ) {
+		if ( ! LFF.RepeaterExpand ) {
+			return [ field, fieldsById, submittedValues ];
+		}
+
+		var ready = LFF.RepeaterExpand.ensureExpanded( field, fieldsById, submittedValues );
+		// RP-010 — le righe vuote oltre il minimo non contano, come nel ricalcolo del server.
+		var kept  = LFF.RepeaterExpand.withoutEmptyRows( ready[ 1 ], submittedValues );
+
+		return [ ready[ 0 ], kept[ 0 ], kept[ 1 ] ];
+	}
+
+	/**
 	 * @param {Object} totalField       Configurazione del campo Totale (con `source_fields`).
 	 * @param {Object} fieldsById       Tutti i campi di primo livello, indicizzati per id.
 	 * @param {Object} submittedValues  Valori correnti, indicizzati per id di campo.
@@ -272,6 +362,11 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 */
 	function compute( totalField, fieldsById, submittedValues ) {
 		var total = 0;
+		var ready = ensureExpanded( totalField, fieldsById, submittedValues );
+
+		totalField      = ready[ 0 ];
+		fieldsById      = ready[ 1 ];
+		submittedValues = ready[ 2 ];
 
 		if ( totalField.sum_all ) {
 			Object.keys( fieldsById ).forEach( function ( sourceId ) {
@@ -326,6 +421,16 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			var quantityId    = String( source.quantity_field_id || '' );
 			var quantityField = '' !== quantityId ? fieldsById[ quantityId ] : null;
 
+			// RP-013 — un gruppo come moltiplicatore vale il numero di righe (mirror di `TotalCalculator::compute()`).
+			if ( quantityField && 'repeater' === quantityField.type ) {
+				var rows      = LFF.Conditions.isFieldVisible( quantityField, fieldsById, submittedValues ) ? rowCount( submittedValues[ quantityId ] ) : 0;
+				var rowResult = sumSelectedOptionValues( sourceField, submittedValues[ sourceId ], rows );
+
+				total += rowResult.fixedSum * rows + rowResult.tieredSum;
+
+				return;
+			}
+
 			if ( quantityField && quantityField.own_priced ) {
 				quantityId    = '';
 				quantityField = null;
@@ -359,9 +464,23 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 */
 	function computeQuantity( totalQuantityField, fieldsById, submittedValues ) {
 		var total = 0;
+		var ready = ensureExpanded( totalQuantityField, fieldsById, submittedValues );
 
-		function addIfQuantity( sourceId ) {
+		totalQuantityField = ready[ 0 ];
+		fieldsById         = ready[ 1 ];
+		submittedValues    = ready[ 2 ];
+
+		function addIfQuantity( sourceId, countGroups ) {
 			var sourceField = fieldsById[ sourceId ];
+
+			// RP-013 — un gruppo come sorgente conta le sue righe (mai in `sum_all`).
+			if ( countGroups && sourceField && 'repeater' === sourceField.type ) {
+				if ( LFF.Conditions.isFieldVisible( sourceField, fieldsById, submittedValues ) ) {
+					total += rowCount( submittedValues[ sourceId ] );
+				}
+
+				return;
+			}
 
 			if ( ! sourceField || 'quantity' !== sourceField.type ) {
 				return;
@@ -375,7 +494,9 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		}
 
 		if ( totalQuantityField.sum_all ) {
-			Object.keys( fieldsById ).forEach( addIfQuantity );
+			Object.keys( fieldsById ).forEach( function ( sourceId ) {
+				addIfQuantity( sourceId, false );
+			} );
 			return total;
 		}
 
@@ -386,7 +507,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 				return;
 			}
 
-			addIfQuantity( String( source.field_id || '' ) );
+			addIfQuantity( String( source.field_id || '' ), true );
 		} );
 
 		return total;
@@ -439,6 +560,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	LFF.Calculations = {
 		compute: compute,
 		computeQuantity: computeQuantity,
+		computeRowSubtotal: computeRowSubtotal,
 		format: format,
 		resolveTieredOption: resolveTieredOption,
 		resolveQuantityValue: resolveQuantityValue,

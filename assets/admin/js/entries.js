@@ -135,12 +135,12 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 	 * @param {string} title Titolo di pagina già risolto.
 	 * @return {HTMLTableRowElement}
 	 */
-	function groupHeaderRow( title ) {
+	function groupHeaderRow( title, className ) {
 		var row = document.createElement( 'tr' );
 		var th  = document.createElement( 'th' );
 
 		th.colSpan     = 2;
-		th.className   = 'logicoo-form-entries-modal-group';
+		th.className   = className || 'logicoo-form-entries-modal-group';
 		th.textContent = title;
 
 		row.appendChild( th );
@@ -199,16 +199,27 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 
 		if ( entry.fields && entry.fields.length ) {
 			var currentGroup = null;
+			var currentItem  = null;
 
 			entry.fields.forEach( function ( field ) {
 				var group = field.page || cfg.otherFields;
 
 				if ( group !== currentGroup ) {
 					currentGroup = group;
+					currentItem  = null;
 					table.appendChild( groupHeaderRow( group ) );
 				}
 
-				table.appendChild( detailRow( field.label || field.id, field.value, field.type, field.files ) );
+				// Una sezione per ripetizione di un gruppo (RP-015): titolo della riga, poi le etichette dei soli figli.
+				var item = field.item || null;
+
+				if ( item && item !== currentItem ) {
+					table.appendChild( groupHeaderRow( item, 'logicoo-form-entries-modal-item' ) );
+				}
+
+				currentItem = item;
+
+				table.appendChild( detailRow( ( item && field.short_label ) || field.label || field.id, field.value, field.type, field.files ) );
 			} );
 		} else {
 			var emptyRow  = document.createElement( 'tr' );
@@ -231,6 +242,16 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 			pdfLink.className = 'button';
 			pdfLink.textContent = cfg.downloadPdf;
 			footer.appendChild( pdfLink );
+		}
+
+		// AZ-001: ZIP di tutti gli allegati, a sinistra di "Delete entry"; URL presente solo se ci sono allegati su
+		// disco e il server ha l'estensione zip (AZ-002). Un normale link con nonce, nessuna richiesta AJAX (AZ-007).
+		if ( entry.zipUrl ) {
+			var zipLink = document.createElement( 'a' );
+			zipLink.href = entry.zipUrl;
+			zipLink.className = 'button';
+			zipLink.textContent = cfg.downloadAttachments;
+			footer.appendChild( zipLink );
 		}
 
 		var deleteLink = document.createElement( 'a' );

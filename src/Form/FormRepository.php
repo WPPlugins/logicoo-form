@@ -109,7 +109,7 @@ final class FormRepository {
 
 			$options[ $form->ID ] = 'publish' === $form->post_status || null === $status
 				? $title
-				/* translators: 1: titolo del form, 2: stato del form (es. "Bozza", "Cestino"). */
+				/* translators: 1: form title, 2: form status (e.g. "Draft", "Trash"). */
 				: sprintf( __( '%1$s (%2$s)', 'logicoo-form' ), $title, $status->label );
 		}
 
@@ -127,7 +127,7 @@ final class FormRepository {
 	public static function plain_title( int $form_id ): string {
 		$title = html_entity_decode( get_the_title( $form_id ), ENT_QUOTES, 'UTF-8' );
 
-		/* translators: %d: id del form. */
+		/* translators: %d: form ID. */
 		return '' !== $title ? $title : sprintf( __( 'Form #%d', 'logicoo-form' ), $form_id );
 	}
 }

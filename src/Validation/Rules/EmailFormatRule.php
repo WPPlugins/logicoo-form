@@ -27,7 +27,7 @@ final class EmailFormatRule implements RuleInterface {
 		}
 
 		return sprintf(
-			/* translators: %s: etichetta del campo. */
+			/* translators: %s: field label. */
 			__( 'The field "%s" must contain a valid email address.', 'logicoo-form' ),
 			(string) ( $field['label'] ?? '' )
 		);

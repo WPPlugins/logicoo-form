@@ -13,6 +13,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Fields\ChoiceOptions;
 use LogicooForm\Fields\FieldTypeRegistry;
+use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Form\RepeaterExpander;
+use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
@@ -477,19 +480,20 @@ final class Assets {
 	 */
 	private static function entries_i18n_strings(): array {
 		return array(
-			'deleteConfirm'     => __( 'Delete this entry? This action cannot be undone.', 'logicoo-form' ),
-			'bulkDeleteConfirm' => __( 'Delete the selected entries? This action cannot be undone.', 'logicoo-form' ),
-			'modalTitlePrefix'  => __( 'Entry', 'logicoo-form' ),
-			'reference'         => __( 'Reference (REF)', 'logicoo-form' ),
-			'form'              => __( 'Form', 'logicoo-form' ),
-			'date'              => __( 'Date', 'logicoo-form' ),
-			'ip'                => __( 'IP address', 'logicoo-form' ),
-			'noFields'          => __( 'No entries saved for this form yet.', 'logicoo-form' ),
-			'delete'            => __( 'Delete entry', 'logicoo-form' ),
-			'closeModal'        => __( 'Close', 'logicoo-form' ),
-			'otherFields'       => __( 'Other fields', 'logicoo-form' ),
+			'deleteConfirm'       => __( 'Delete this entry? This action cannot be undone.', 'logicoo-form' ),
+			'bulkDeleteConfirm'   => __( 'Delete the selected entries? This action cannot be undone.', 'logicoo-form' ),
+			'modalTitlePrefix'    => __( 'Entry', 'logicoo-form' ),
+			'reference'           => __( 'Reference (REF)', 'logicoo-form' ),
+			'form'                => __( 'Form', 'logicoo-form' ),
+			'date'                => __( 'Date', 'logicoo-form' ),
+			'ip'                  => __( 'IP address', 'logicoo-form' ),
+			'noFields'            => __( 'No entries saved for this form yet.', 'logicoo-form' ),
+			'delete'              => __( 'Delete entry', 'logicoo-form' ),
+			'closeModal'          => __( 'Close', 'logicoo-form' ),
+			'otherFields'         => __( 'Other fields', 'logicoo-form' ),
 			// PD-006: link di download nel footer della modale di dettaglio.
-			'downloadPdf'       => __( 'Download PDF', 'logicoo-form' ),
+			'downloadPdf'         => __( 'Download PDF', 'logicoo-form' ),
+			'downloadAttachments' => __( 'Download attachments', 'logicoo-form' ),
 		);
 	}
 
@@ -538,7 +542,13 @@ final class Assets {
 
 				$type = (string) ( $field['type'] ?? '' );
 
-				if ( in_array( $type, array( 'section', 'html' ), true ) || ! empty( $field['exclude_from_data'] ) ) {
+				// RP-012 (d) — un gruppo è un bersaglio delle condizioni solo come numero di righe.
+				if ( RepeaterField::TYPE === $type && empty( $field['exclude_from_data'] ) ) {
+					$fields[] = self::group_count_entry( $field );
+					continue;
+				}
+
+				if ( in_array( $type, array( 'section', 'html', RepeaterField::TYPE ), true ) || ! empty( $field['exclude_from_data'] ) ) {
 					continue;
 				}
 
@@ -659,6 +669,12 @@ final class Assets {
 
 				$type = (string) ( $field['type'] ?? '' );
 
+				// RP-023 — il numero di righe di un gruppo e le Quantità al suo interno (sommate su tutte le righe).
+				if ( RepeaterField::TYPE === $type ) {
+					$fields = array_merge( $fields, self::group_count_and_quantities( $field ) );
+					continue;
+				}
+
 				if ( 'quantity' !== $type && 'total' !== $type && 'total_quantity' !== $type && ! self::has_numeric_choice_value( $field, $type ) ) {
 					continue;
 				}
@@ -667,6 +683,43 @@ final class Assets {
 					'id'    => (string) ( $field['id'] ?? '' ),
 					'label' => (string) ( $field['label'] ?? '' ),
 					'type'  => $type,
+				);
+			}
+		}
+
+		return $fields;
+	}
+
+	/**
+	 * Voce "numero di righe" di un gruppo per i selettori di notifiche e regole di limite (RP-012, RP-023).
+	 *
+	 * @param array<string, mixed> $group Configurazione del gruppo.
+	 * @return array<string, string>
+	 */
+	private static function group_count_entry( array $group ): array {
+		return array(
+			'id'    => (string) ( $group['id'] ?? '' ),
+			/* translators: %s: label of a repeatable group. */
+			'label' => sprintf( __( 'Number of items in %s', 'logicoo-form' ), (string) ( $group['label'] ?? '' ) ),
+			'type'  => RepeaterField::TYPE,
+		);
+	}
+
+	/**
+	 * Numero di righe di un gruppo e sue Quantità, per le regole di limite cumulative (RP-023).
+	 *
+	 * @param array<string, mixed> $group Configurazione del gruppo.
+	 * @return array<int, array<string, string>>
+	 */
+	private static function group_count_and_quantities( array $group ): array {
+		$fields = array( self::group_count_entry( $group ) );
+
+		foreach ( RepeaterExpander::children( $group ) as $child ) {
+			if ( 'quantity' === ( $child['type'] ?? '' ) ) {
+				$fields[] = array(
+					'id'    => (string) $child['id'],
+					'label' => (string) ( $group['label'] ?? '' ) . ' – ' . (string) ( $child['label'] ?? '' ),
+					'type'  => 'quantity',
 				);
 			}
 		}
@@ -746,10 +799,20 @@ final class Assets {
 			);
 		}
 
+		$post = get_post();
+
+		/** @var \LogicooForm\Settings\SettingsRepository $settings */
+		$settings = Plugin::instance()->container()->get( 'settings.repository' );
+
 		return array(
-			'fieldTypes'    => $field_types,
-			'i18n'          => self::i18n_strings(),
-			'phonePrefixes' => self::phone_prefix_options(),
+			'fieldTypes'         => $field_types,
+			'i18n'               => self::i18n_strings(),
+			'phonePrefixes'      => self::phone_prefix_options(),
+			// QC-001/QC-003, RP-001: stato iniziale degli interruttori; poi lo aggiorna la meta box sulla stessa pagina.
+			'features'           => $post instanceof \WP_Post ? FormFeatures::switches( $post->ID ) : array(),
+			// RP-002, RP-003, RP-005 (docs/ARCHITECTURE.md §31.5).
+			'repeaterChildTypes' => RepeaterField::builder_child_types( FieldTypeRegistry::all() ),
+			'repeaterCeiling'    => RepeaterField::ceiling( $settings->get( 'logicoo_form_repeater_ceiling' ) ),
 		);
 	}
 
@@ -807,11 +870,11 @@ final class Assets {
 			'moveAfter'                    => __( 'Move after…', 'logicoo-form' ),
 			'closeMenu'                    => __( 'Close menu', 'logicoo-form' ),
 			'placementTitle'               => __( 'Where do you want to place the field?', 'logicoo-form' ),
-			/* translators: %s: titolo della pagina del form (sostituito lato JS). */
+			/* translators: %s: title of the form page (replaced in JavaScript). */
 			'placementPageStart'           => __( 'Start of page "%s"', 'logicoo-form' ),
-			/* translators: %s: titolo della pagina del form (sostituito lato JS). */
+			/* translators: %s: title of the form page (replaced in JavaScript). */
 			'placementPageEnd'             => __( 'End of page "%s"', 'logicoo-form' ),
-			/* translators: %s: etichetta del campo dopo cui verrà inserito il nuovo campo (sostituito lato JS). */
+			/* translators: %s: label of the field after which the new field will be inserted (replaced in JavaScript). */
 			'placementAfterField'          => __( 'After: %s', 'logicoo-form' ),
 			'cancel'                       => __( 'Cancel', 'logicoo-form' ),
 			'closeModal'                   => __( 'Close', 'logicoo-form' ),
@@ -839,7 +902,7 @@ final class Assets {
 			'options'                      => __( 'Options (one per line)', 'logicoo-form' ),
 			'addOption'                    => __( '+ Add option', 'logicoo-form' ),
 			'removeOption'                 => __( 'Remove option', 'logicoo-form' ),
-			/* translators: %d: numero progressivo della nuova opzione aggiunta (sostituito lato JS). */
+			/* translators: %d: sequential number of the option just added (replaced in JavaScript). */
 			'newOptionLabel'               => __( 'Option %d', 'logicoo-form' ),
 			'optionValueLabel'             => __( 'Value', 'logicoo-form' ),
 			'optionValueInvalid'           => __( 'The value must be a number (e.g. 5 or -2.5), or empty.', 'logicoo-form' ),
@@ -848,9 +911,9 @@ final class Assets {
 			'tiersConfigure'               => __( 'Configure tiers', 'logicoo-form' ),
 			'tiersHide'                    => __( 'Hide tiers', 'logicoo-form' ),
 			'tiersDone'                    => __( 'Done', 'logicoo-form' ),
-			/* translators: %d: numero di fasce configurate (sostituito lato JS). Usata quando %d è 1. */
+			/* translators: %d: number of configured price tiers (replaced in JavaScript). Used when %d is 1. */
 			'tiersCountOne'                => __( '%d tier', 'logicoo-form' ),
-			/* translators: %d: numero di fasce configurate (sostituito lato JS). Usata quando %d è diverso da 1. */
+			/* translators: %d: number of configured price tiers (replaced in JavaScript). Used when %d is not 1. */
 			'tiersCountOther'              => __( '%d tiers', 'logicoo-form' ),
 			'addTier'                      => __( '+ Add tier', 'logicoo-form' ),
 			'tierRemove'                   => __( 'Remove tier', 'logicoo-form' ),
@@ -978,29 +1041,54 @@ final class Assets {
 			'sourceFieldQuantityLabel'     => __( 'Multiply by', 'logicoo-form' ),
 			'sourceFieldQuantityNone'      => __( 'Direct sum', 'logicoo-form' ),
 			'sourceFieldModeSum'           => __( 'Direct sum', 'logicoo-form' ),
-			/* translators: %s: etichetta del campo Quantità associato (sostituito lato JS). */
+			/* translators: %s: label of the linked Quantity field (replaced in JavaScript). */
 			'sourceFieldModeMultiply'      => __( '× %s', 'logicoo-form' ),
 			'sourceFieldRemove'            => __( 'Remove source field', 'logicoo-form' ),
-			/* translators: %d: massimo consigliato per il campo Quantità collegato, calcolato dall'ultima fascia (sostituito lato JS). */
+			/* translators: %d: recommended maximum for the linked Quantity field, calculated from the last price tier (replaced in JavaScript). */
 			'sourceFieldTierQtyMaxWarning' => __( 'A linked option has price tiers that block submission beyond a certain quantity: to avoid this, set "Maximum" on the linked Quantity field to %d or less.', 'logicoo-form' ),
 			'addSourceField'               => __( '+ Add source field', 'logicoo-form' ),
 			'sourceFieldsEmpty'            => __( 'No field available: add a numeric value to an option of a Select, Checkbox, or Radio button field to use it here.', 'logicoo-form' ),
 			'deleteFieldConfirm'           => __( 'Delete this field?', 'logicoo-form' ),
-			/* translators: %d: numero di campi presenti nel form (sostituito lato JS). Usata quando %d è 1. */
+			// RP-001…RP-005 (docs/ARCHITECTURE.md §31.5): gruppo ripetibile nel builder.
+			'deleteGroupConfirm'           => __( 'Delete this repeatable group and all its fields?', 'logicoo-form' ),
+			'featureDisabled'              => __( 'Feature disabled', 'logicoo-form' ),
+			'groupEmpty'                   => __( 'No fields in this group yet: add one below or drag a field here.', 'logicoo-form' ),
+			'groupAddField'                => __( 'Add a field to this group', 'logicoo-form' ),
+			'moveIntoGroup'                => __( 'Move into group', 'logicoo-form' ),
+			'repeaterMin'                  => __( 'Minimum number of items (0 = optional group)', 'logicoo-form' ),
+			/* translators: %d: highest number of items allowed by the plugin settings. */
+			'repeaterMax'                  => __( 'Maximum number of items (up to %d)', 'logicoo-form' ),
+			'repeaterAddLabel'             => __( '"Add" button text', 'logicoo-form' ),
+			'repeaterAddPlaceholder'       => __( 'Add', 'logicoo-form' ),
+			'repeaterItemTitle'            => __( 'Title of each item', 'logicoo-form' ),
+			/* translators: {n} is a placeholder kept as is: the number of the item. */
+			'repeaterItemPlaceholder'      => __( 'Item {n}', 'logicoo-form' ),
+			'repeaterItemTitleHint'        => __( '{n} = item number; {field_id} = value of a field of the same item.', 'logicoo-form' ),
+			'repeaterRemoveLabel'          => __( '"Remove" button text', 'logicoo-form' ),
+			'repeaterRemovePlaceholder'    => __( 'Remove', 'logicoo-form' ),
+			'repeaterAddFullWidth'         => __( 'Full-width "Add" button', 'logicoo-form' ),
+			'repeaterHideDuplicate'        => __( 'Hide the "Duplicate" button', 'logicoo-form' ),
+			'repeaterHideCollapse'         => __( 'Hide the "Collapse" / "Expand" button', 'logicoo-form' ),
+			'repeaterHideMove'             => __( 'Hide the "Move up" / "Move down" buttons', 'logicoo-form' ),
+			'repeaterSubtotal'             => __( 'Show a subtotal in each item', 'logicoo-form' ),
+			'repeaterSubtotalQuantity'     => __( 'Multiply the subtotal by (Quantity of the item)', 'logicoo-form' ),
+			/* translators: %s: label of a repeatable group (replaced in JavaScript). */
+			'numberOfItemsIn'              => __( 'Number of items in %s', 'logicoo-form' ),
+			/* translators: %d: number of fields in the form (replaced in JavaScript). Used when %d is 1. */
 			'summaryFieldsOne'             => __( '%d field', 'logicoo-form' ),
-			/* translators: %d: numero di campi presenti nel form (sostituito lato JS). Usata quando %d è diverso da 1. */
+			/* translators: %d: number of fields in the form (replaced in JavaScript). Used when %d is not 1. */
 			'summaryFieldsOther'           => __( '%d fields', 'logicoo-form' ),
-			/* translators: %d: numero di condizioni impostate nel form (sostituito lato JS). Usata quando %d è 1. */
+			/* translators: %d: number of conditions set in the form (replaced in JavaScript). Used when %d is 1. */
 			'summaryConditionsOne'         => __( '%d condition', 'logicoo-form' ),
-			/* translators: %d: numero di condizioni impostate nel form (sostituito lato JS). Usata quando %d è diverso da 1. */
+			/* translators: %d: number of conditions set in the form (replaced in JavaScript). Used when %d is not 1. */
 			'summaryConditionsOther'       => __( '%d conditions', 'logicoo-form' ),
-			/* translators: %d: numero di pagine del form (sostituito lato JS). Usata quando %d è 1. */
+			/* translators: %d: number of pages in the form (replaced in JavaScript). Used when %d is 1. */
 			'summaryPagesOne'              => __( '%d page', 'logicoo-form' ),
-			/* translators: %d: numero di pagine del form (sostituito lato JS). Usata quando %d è diverso da 1. */
+			/* translators: %d: number of pages in the form (replaced in JavaScript). Used when %d is not 1. */
 			'summaryPagesOther'            => __( '%d pages', 'logicoo-form' ),
-			/* translators: %d: numero di notifiche email del form (sostituito lato JS). Usata quando %d è 1. */
+			/* translators: %d: number of email notifications of the form (replaced in JavaScript). Used when %d is 1. */
 			'summaryNotificationsOne'      => __( '%d email notification', 'logicoo-form' ),
-			/* translators: %d: numero di notifiche email del form (sostituito lato JS). Usata quando %d è diverso da 1. */
+			/* translators: %d: number of email notifications of the form (replaced in JavaScript). Used when %d is not 1. */
 			'summaryNotificationsOther'    => __( '%d email notifications', 'logicoo-form' ),
 		);
 	}

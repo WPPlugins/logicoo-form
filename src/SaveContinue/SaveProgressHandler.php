@@ -13,8 +13,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Database\SaveContinueRepository;
 use LogicooForm\Fields\FieldTypeRegistry;
+use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
+use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Sanitization\IpSanitizer;
@@ -164,7 +167,7 @@ final class SaveProgressHandler {
 
 		$request    = SubmissionRequest::from_globals( true );
 		$submitted  = ServerValidationPipeline::collect_submitted_values( $fields_by_id, $request );
-		$entry_data = self::sanitize_entry_data( $fields_by_id, $submitted );
+		$entry_data = self::draft_data( $form_id, $fields_by_id, $submitted, (string) $settings->get( 'logicoo_form_repeater_ceiling' ) );
 
 		$page_index = isset( $post[ self::FIELD_PAGE_INDEX ] ) ? absint( $post[ self::FIELD_PAGE_INDEX ] ) : 0;
 		$token      = ResumeTokenGenerator::generate();
@@ -190,6 +193,39 @@ final class SaveProgressHandler {
 		}
 
 		wp_send_json_success( array( 'message' => self::success_message() ) );
+	}
+
+	/**
+	 * Dati della bozza (RP-018): i gruppi passano dalla stessa forma espansa dell'invio (`Form\RepeaterExpander`), così
+	 * ogni campo di una riga è sanitizzato come fuori dal gruppo, e tornano nella forma a righe, come in una risposta.
+	 * Righe oltre il massimo scartate (una bozza non dà errori); gruppi tolti con la funzione spenta (RP-001).
+	 *
+	 * @param int                                 $form_id      Id del form.
+	 * @param array<string, array<string, mixed>> $fields_by_id Campi di primo livello.
+	 * @param array<string, mixed>                $submitted    Valori grezzi inviati.
+	 * @param string                              $ceiling      Impostazione del tetto delle righe.
+	 * @return array<string, mixed>
+	 */
+	private static function draft_data( int $form_id, array $fields_by_id, array $submitted, string $ceiling ): array {
+		$enabled = FormFeatures::is_enabled( $form_id, RepeaterField::TYPE );
+		$ceiling = RepeaterField::ceiling( $ceiling );
+
+		foreach ( $fields_by_id as $field_id => $field ) {
+			if ( $enabled && RepeaterField::TYPE === ( $field['type'] ?? '' ) && is_array( $submitted[ $field_id ] ?? null ) ) {
+				$submitted[ $field_id ] = array_slice( $submitted[ $field_id ], 0, RepeaterField::bounds( $field, $ceiling )[1], true );
+			}
+		}
+
+		$expanded = RepeaterExpander::expand(
+			$fields_by_id,
+			$submitted,
+			array(
+				'enabled' => $enabled,
+				'ceiling' => $ceiling,
+			)
+		);
+
+		return RepeaterExpander::fold( self::sanitize_entry_data( $expanded['fields_by_id'], $expanded['submitted'] ), $expanded['fields_by_id'] );
 	}
 
 	/**

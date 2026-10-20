@@ -30,7 +30,7 @@ final class RealDateRule implements RuleInterface {
 
 		if ( 1 !== preg_match( DateFormatSupport::regex( $format ), $value ) ) {
 			return sprintf(
-				/* translators: 1: etichetta del campo, 2: formato atteso (es. gg/mm/aaaa). */
+				/* translators: 1: field label, 2: expected format (e.g. dd/mm/yyyy). */
 				__( 'The field "%1$s" must be in the %2$s format.', 'logicoo-form' ),
 				(string) ( $field['label'] ?? '' ),
 				DateFormatSupport::example( $format )
@@ -48,7 +48,7 @@ final class RealDateRule implements RuleInterface {
 		}
 
 		return sprintf(
-			/* translators: %s: etichetta del campo. */
+			/* translators: %s: field label. */
 			__( 'The field "%s" must contain a real, valid date.', 'logicoo-form' ),
 			(string) ( $field['label'] ?? '' )
 		);

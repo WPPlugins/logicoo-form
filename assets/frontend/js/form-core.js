@@ -120,14 +120,12 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			return;
 		}
 
-		this.fieldConfigs = parseFieldConfig( rootEl );
-		this.fieldsById = {};
-
-		this.fieldConfigs.forEach(
-			function ( field ) {
-				this.fieldsById[ field.id ] = field;
-			}.bind( this )
-		);
+		// RP — configurazione di primo livello; `fieldConfigs` è la forma espansa per le righe presenti
+		// (`refreshFieldConfigs()`), uguale alla prima in un form senza gruppi.
+		this.baseFieldConfigs = parseFieldConfig( rootEl );
+		this.fieldConfigs     = [];
+		this.fieldsById       = {};
+		this.refreshFieldConfigs();
 
 		this.pages           = Array.prototype.slice.call( rootEl.querySelectorAll( '.logicoo-form-page' ) );
 		this.currentPageIndex = 0;
@@ -157,33 +155,11 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 
 	Controller.prototype.init = function () {
 		this.setupIdempotencyKey();
+		this.initFieldModules( this.root );
 
-		if ( window.LogicooFormFrontend.NativeSelectGuard ) {
-			LFF.NativeSelectGuard.init( this.root );
-		}
-
-		if ( window.LogicooFormFrontend.FileUpload ) {
-			LFF.FileUpload.init( this.root );
-		}
-
-		if ( window.LogicooFormFrontend.QuantityStepper ) {
-			LFF.QuantityStepper.init( this.root );
-		}
-
-		if ( window.LogicooFormFrontend.DateField ) {
-			LFF.DateField.init( this.root, this.fieldConfigs );
-		}
-
-		if ( window.LogicooFormFrontend.RatingField ) {
-			LFF.RatingField.init( this.root );
-		}
-
-		if ( window.LogicooFormFrontend.SignatureField ) {
-			LFF.SignatureField.init( this.root );
-		}
-
-		if ( window.LogicooFormFrontend.SelectSearch ) {
-			LFF.SelectSearch.init( this.root );
+		// RP — gruppi ripetibili: azioni sulle righe (dopo i moduli dei campi, prima di condizioni e riepilogo).
+		if ( window.LogicooFormFrontend.Repeater ) {
+			LFF.Repeater.init( this );
 		}
 
 		if ( window.LogicooFormFrontend.Recaptcha ) {
@@ -228,6 +204,68 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		if ( 'function' === typeof window.CustomEvent ) {
 			this.root.dispatchEvent( new window.CustomEvent( 'logicoo-form:ready', { bubbles: true, detail: { formId: String( this.root.getAttribute( 'data-form-id' ) || '' ) } } ) );
 		}
+	};
+
+	/**
+	 * Moduli dei campi su un contenitore: il form all'avvio, poi ogni riga aggiunta a un gruppo (`initIn()`
+	 * idempotente, docs/ARCHITECTURE.md §31.4).
+	 *
+	 * @param {HTMLElement} container Contenitore da avviare.
+	 * @return {void}
+	 */
+	Controller.prototype.initFieldModules = function ( container ) {
+		[ 'NativeSelectGuard', 'FileUpload', 'QuantityStepper', 'RatingField', 'SignatureField', 'SelectSearch' ].forEach( function ( name ) {
+			if ( LFF[ name ] ) {
+				LFF[ name ][ container === this.root ? 'init' : 'initIn' ]( container );
+			}
+		}, this );
+
+		if ( LFF.DateField ) {
+			LFF.DateField[ container === this.root ? 'init' : 'initIn' ]( container, this.fieldConfigs );
+		}
+	};
+
+	/**
+	 * RP — ricalcola la forma espansa della configurazione dalle righe presenti nel DOM (`repeater-expand.js`).
+	 *
+	 * @return {void}
+	 */
+	Controller.prototype.refreshFieldConfigs = function () {
+		var rows = {};
+
+		if ( LFF.RepeaterExpand ) {
+			Array.prototype.forEach.call( this.root.querySelectorAll( '[data-lf-repeater]' ), function ( groupEl ) {
+				var input = groupEl.querySelector( '[data-lf-rows]' );
+
+				rows[ groupEl.getAttribute( 'data-lf-repeater' ) ] = input ? LFF.RepeaterExpand.parseRowKeys( input.value ) : [];
+			} );
+		}
+
+		this.fieldConfigs = LFF.RepeaterExpand ? LFF.RepeaterExpand.expand( this.baseFieldConfigs, rows ) : this.baseFieldConfigs;
+		this.fieldsById   = {};
+
+		this.fieldConfigs.forEach(
+			function ( field ) {
+				this.fieldsById[ field.id ] = field;
+			}.bind( this )
+		);
+	};
+
+	/**
+	 * RP — dopo un'aggiunta, rimozione o spostamento di righe: configurazione, moduli della riga nuova, condizioni,
+	 * calcoli e riepilogo.
+	 *
+	 * @param {HTMLElement|null} [rowEl] Riga appena aggiunta, da avviare.
+	 * @return {void}
+	 */
+	Controller.prototype.onRowsChanged = function ( rowEl ) {
+		this.refreshFieldConfigs();
+
+		if ( rowEl ) {
+			this.initFieldModules( rowEl );
+		}
+
+		this.onFieldChange();
 	};
 
 	/**
@@ -830,6 +868,25 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		this.fieldConfigs.forEach( function ( field ) {
 			var isTotal         = 'total' === field.type;
 			var isTotalQuantity = 'total_quantity' === field.type;
+
+			// RP-014 — subtotale di ogni riga del gruppo, con il formato del primo Totale del form.
+			if ( 'repeater' === field.type && field.subtotal && LFF.Calculations.computeRowSubtotal ) {
+				Array.prototype.forEach.call( root.querySelectorAll( '[data-lf-repeater="' + field.id + '"] [data-lf-row]' ), function ( rowEl ) {
+					var output = rowEl.querySelector( '[data-lf-row-subtotal]' );
+
+					if ( ! output || rowEl.closest( 'template' ) ) {
+						return;
+					}
+
+					output.textContent = LFF.Calculations.format(
+						LFF.Calculations.computeRowSubtotal( field, fieldsById, values, rowEl.getAttribute( 'data-lf-row' ) ),
+						field.subtotal_format || {}
+					);
+					output.parentNode.hidden = false;
+				} );
+
+				return;
+			}
 
 			if ( ! isTotal && ! isTotalQuantity ) {
 				return;

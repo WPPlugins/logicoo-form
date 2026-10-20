@@ -11,7 +11,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Form\FormStructure;
+use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Support\EntryDataKeys;
 
 /**
@@ -39,6 +41,11 @@ use LogicooForm\Support\EntryDataKeys;
  * al salvataggio (`NotificationRepository::normalize_notification()`) — non
  * viene mai ri-escapato qui, altrimenti il markup HTML legittimo
  * dell'amministratore verrebbe visualizzato come testo letterale.
+ *
+ * **RP-015/RP-016**: un gruppo ripetibile appare con la sua etichetta e una sezione per riga (titolo della riga, poi
+ * "Etichetta: valore" per ogni figlio salvato, poi il subtotale). `{id_gruppo}` stampa le stesse sezioni,
+ * `{id_gruppo:count}` il numero di righe, `{id_gruppo:N:id_campo}` il valore di un figlio nella riga N (da 1; vuoto se
+ * la riga non esiste).
  *
  * L'oggetto (M-07) è un'intestazione di testo semplice, non HTML: i valori entrano letterali
  * (`D'Angelo`, `Rossi & Figli`, mai `D&#039;Angelo`) e ridotti a una riga (`replace_subject()`).
@@ -70,7 +77,10 @@ final class PlaceholderReplacer {
 	 * **`accessory`** (AP-002): presente solo se il tipo ha salvato un'informazione accessoria (`label`/`value`);
 	 * `{all_fields}`, `{summary}` e il PDF la stampano dopo il campo, `{id}` usa solo `value`.
 	 *
-	 * @return array<string, array{label: string, value: string, page: string, present: bool, accessory?: array{label: string, value: string}}>
+	 * **`rows`** (RP-015): solo per un gruppo ripetibile, le sezioni per riga (`group_rows()`). Le voci `{G}:count` e
+	 * `{G}:{N}:{C}` servono solo ai segnaposto: hanno `placeholder_only` e i dump e il PDF le saltano.
+	 *
+	 * @return array<string, array{label: string, value: string, page: string, present: bool, accessory?: array{label: string, value: string}, rows?: array<int, array<string, mixed>>, placeholder_only?: bool}>
 	 */
 	public static function build_context( array $fields_by_id, array $entry_data, array $field_pages = array() ): array {
 		$context   = array();
@@ -81,6 +91,41 @@ final class PlaceholderReplacer {
 			$present = array_key_exists( $field_id, $entry_data );
 
 			if ( in_array( $type, array( 'section', 'html' ), true ) || ! empty( $field['exclude_from_data'] ) ) {
+				continue;
+			}
+
+			if ( RepeaterField::TYPE === $type ) {
+				$page = (string) ( $field_pages[ $field_id ] ?? '' );
+				$rows = $present ? self::group_rows( $field, $entry_data[ $field_id ], $accessory ) : array();
+
+				$context[ $field_id ] = array(
+					'label'   => (string) ( $field['label'] ?? '' ),
+					'value'   => self::rows_text( $rows ),
+					'page'    => $page,
+					'present' => $present,
+					'rows'    => $rows,
+				);
+
+				$context[ $field_id . ':count' ] = array(
+					'label'            => '',
+					'value'            => (string) count( $rows ),
+					'page'             => $page,
+					'present'          => $present,
+					'placeholder_only' => true,
+				);
+
+				foreach ( $rows as $index => $row ) {
+					foreach ( $row['fields'] as $child ) {
+						$context[ $field_id . ':' . ( $index + 1 ) . ':' . $child['id'] ] = array(
+							'label'            => $child['label'],
+							'value'            => $child['value'],
+							'page'             => $page,
+							'present'          => true,
+							'placeholder_only' => true,
+						);
+					}
+				}
+
 				continue;
 			}
 
@@ -146,7 +191,7 @@ final class PlaceholderReplacer {
 			$title = trim( (string) ( $page['title'] ?? '' ) );
 
 			if ( '' === $title ) {
-				/* translators: %d: numero di pagina, a partire da 1. */
+				/* translators: %d: page number, starting from 1. */
 				$title = sprintf( __( 'Page %d', 'logicoo-form' ), $index + 1 );
 			}
 
@@ -219,11 +264,12 @@ final class PlaceholderReplacer {
 		}
 
 		if ( is_array( $value ) ) {
+			// Un valore annidato non diventa mai "Array" (un gruppo ripetibile ha la propria resa: `group_rows()`).
 			return implode(
 				', ',
 				array_map(
 					static function ( $item ): string {
-						return (string) $item;
+						return is_array( $item ) ? self::format_value( '', $item ) : (string) $item;
 					},
 					$value
 				)
@@ -254,7 +300,7 @@ final class PlaceholderReplacer {
 			$replaced = str_replace( '{' . $field_id . '}', esc_html( $entry['value'] ), $replaced );
 		}
 
-		return $replaced;
+		return self::clear_missing_rows( $replaced, $context );
 	}
 
 	/**
@@ -274,7 +320,148 @@ final class PlaceholderReplacer {
 			$replaced = str_replace( '{' . $field_id . '}', self::single_line( $entry['value'] ), $replaced );
 		}
 
-		return $replaced;
+		return self::clear_missing_rows( $replaced, $context );
+	}
+
+	/**
+	 * Un segnaposto `{G:N:C}` di un gruppo noto rimasto nel testo (riga N assente, o campo non salvato in quella riga)
+	 * diventa vuoto (RP-016).
+	 *
+	 * @param string                              $text    Testo già sostituito.
+	 * @param array<string, array<string, mixed>> $context Valori (`build_context()`).
+	 * @return string
+	 */
+	private static function clear_missing_rows( string $text, array $context ): string {
+		foreach ( $context as $field_id => $entry ) {
+			if ( isset( $entry['rows'] ) && false !== strpos( $text, '{' . $field_id . ':' ) ) {
+				$text = (string) preg_replace( '/\{' . preg_quote( (string) $field_id, '/' ) . ':\d+:[A-Za-z0-9_-]+\}/', '', $text );
+			}
+		}
+
+		return $text;
+	}
+
+	/**
+	 * Sezioni di un gruppo ripetibile (RP-015): per ogni riga salvata il titolo, i figli presenti nella riga nell'ordine
+	 * del form (Due colonne espanso nei sotto-campi; esclusi dai dati, Sezione e HTML saltati), il valore formattato per
+	 * tipo (mai i nomi interni dei file), l'informazione accessoria (`C__{n}`) e il subtotale.
+	 *
+	 * @param array<string, mixed>                               $group     Configurazione del gruppo.
+	 * @param mixed                                              $value     Valore salvato (lista di righe).
+	 * @param array<string, array{label: string, value: string}> $accessory Informazioni accessorie della risposta.
+	 * @return array<int, array{title: string, fields: array<int, array<string, mixed>>, subtotal: string}>
+	 */
+	public static function group_rows( array $group, $value, array $accessory = array() ): array {
+		$children = RepeaterExpander::children( $group );
+		$sections = array();
+
+		foreach ( array_values( is_array( $value ) ? $value : array() ) as $index => $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+
+			$number = $index + 1;
+			$fields = array();
+
+			foreach ( $children as $child ) {
+				$child_id = (string) $child['id'];
+				$type     = (string) ( $child['type'] ?? '' );
+
+				if ( ! array_key_exists( $child_id, $row ) || in_array( $type, array( 'section', 'html' ), true ) || ! empty( $child['exclude_from_data'] ) ) {
+					continue;
+				}
+
+				if ( 'text2col' === $type ) {
+					$sub_values = (array) $row[ $child_id ];
+
+					foreach ( (array) ( $child['sub'] ?? array() ) as $sub ) {
+						$sub_id = (string) ( $sub['id'] ?? '' );
+
+						if ( '' !== $sub_id && empty( $sub['exclude_from_data'] ) ) {
+							$fields[] = array(
+								'id'    => $sub_id,
+								'label' => (string) ( $sub['label'] ?? '' ),
+								'value' => self::format_value( 'text', $sub_values[ $sub_id ] ?? '' ),
+								'type'  => 'text',
+								'raw'   => $sub_values[ $sub_id ] ?? '',
+							);
+						}
+					}
+
+					continue;
+				}
+
+				$item = array(
+					'id'    => $child_id,
+					'label' => (string) ( $child['label'] ?? '' ),
+					'value' => self::format_value( $type, $row[ $child_id ] ),
+					'type'  => $type,
+					'raw'   => $row[ $child_id ],
+				);
+
+				if ( isset( $accessory[ $child_id . '__' . $number ] ) ) {
+					$item['accessory'] = $accessory[ $child_id . '__' . $number ];
+				}
+
+				$fields[] = $item;
+			}
+
+			$sections[] = array(
+				'title'    => RepeaterExpander::row_label( $group, $children, $row, $number ),
+				'fields'   => $fields,
+				'subtotal' => isset( $row[ EntryDataKeys::SUBTOTAL ] ) && is_scalar( $row[ EntryDataKeys::SUBTOTAL ] ) ? (string) $row[ EntryDataKeys::SUBTOTAL ] : '',
+			);
+		}
+
+		return $sections;
+	}
+
+	/**
+	 * Testo delle sezioni di un gruppo, senza escape: righe separate da una riga vuota (valore di `{G}`).
+	 *
+	 * @param array<int, array<string, mixed>> $rows Sezioni (`group_rows()`).
+	 * @return string
+	 */
+	private static function rows_text( array $rows ): string {
+		return implode( "\n\n", array_map( array( self::class, 'row_lines_text' ), $rows ) );
+	}
+
+	/**
+	 * @param array<string, mixed> $row Sezione di una riga (`group_rows()`).
+	 * @return string Titolo, "Etichetta: valore" per figlio e subtotale, una riga ciascuno, senza escape.
+	 */
+	private static function row_lines_text( array $row ): string {
+		$lines = array( $row['title'] );
+
+		foreach ( $row['fields'] as $field ) {
+			$lines[] = $field['label'] . ': ' . $field['value'];
+
+			if ( isset( $field['accessory'] ) ) {
+				$lines[] = self::accessory_label( $field ) . ': ' . $field['accessory']['value'];
+			}
+		}
+
+		if ( '' !== $row['subtotal'] ) {
+			$lines[] = __( 'Subtotal', 'logicoo-form' ) . ': ' . $row['subtotal'];
+		}
+
+		return implode( "\n", $lines );
+	}
+
+	/**
+	 * Gruppo nei dump (RP-015): l'etichetta, poi una sezione per riga separata da una riga vuota, già con escape.
+	 *
+	 * @param array<string, mixed> $entry Voce di `build_context()` con `rows`.
+	 * @return string
+	 */
+	private static function group_dump( array $entry ): string {
+		$parts = array( esc_html( $entry['label'] ) . ':' );
+
+		foreach ( $entry['rows'] as $row ) {
+			$parts[] = esc_html( self::row_lines_text( $row ) );
+		}
+
+		return implode( "\n\n", $parts );
 	}
 
 	/**
@@ -302,7 +489,12 @@ final class PlaceholderReplacer {
 		$lines = array();
 
 		foreach ( $context as $entry ) {
-			if ( false === ( $entry['present'] ?? true ) ) {
+			if ( false === ( $entry['present'] ?? true ) || ! empty( $entry['placeholder_only'] ) ) {
+				continue;
+			}
+
+			if ( isset( $entry['rows'] ) ) {
+				$lines[] = self::group_dump( $entry );
 				continue;
 			}
 
@@ -333,11 +525,16 @@ final class PlaceholderReplacer {
 		$groups = array();
 
 		foreach ( $context as $entry ) {
-			if ( false === ( $entry['present'] ?? true ) ) {
+			if ( false === ( $entry['present'] ?? true ) || ! empty( $entry['placeholder_only'] ) ) {
 				continue;
 			}
 
 			$page = '' !== ( $entry['page'] ?? '' ) ? $entry['page'] : __( 'Other fields', 'logicoo-form' );
+
+			if ( isset( $entry['rows'] ) ) {
+				$groups[ $page ][] = self::group_dump( $entry );
+				continue;
+			}
 
 			$groups[ $page ][] = esc_html( $entry['label'] ) . ': ' . esc_html( $entry['value'] );
 

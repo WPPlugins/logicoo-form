@@ -52,6 +52,15 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			return '';
 		}
 
+		// RP — nella forma espansa il valore di un gruppo è il numero di righe, vuoto se nessuna
+		// (`Form\RepeaterExpander::expand()`).
+		if ( 'repeater' === field.type ) {
+			var rowsEl = form.querySelector( '[name="lf_rows_' + fieldNameId( field.id ) + '"]' );
+			var count  = rowsEl && LFF.RepeaterExpand ? LFF.RepeaterExpand.parseRowKeys( rowsEl.value ).length : 0;
+
+			return count > 0 ? String( count ) : '';
+		}
+
 		if ( 'text2col' === field.type ) {
 			var subValues = {};
 
@@ -151,6 +160,22 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 */
 	function collectValues( form, fieldConfigs ) {
 		var values = {};
+
+		// RP-019 — configurazione di base (`data-lf-fields`, come la legge un addon): i gruppi si espandono con le righe
+		// presenti nella pagina, così i valori arrivano nella stessa forma espansa che usa il form.
+		if ( LFF.RepeaterExpand && LFF.RepeaterExpand.needsExpansion( fieldConfigs ) ) {
+			var rowsByGroup = {};
+
+			fieldConfigs.forEach( function ( field ) {
+				if ( 'repeater' === field.type ) {
+					var rowsEl = form.querySelector( '[name="lf_rows_' + fieldNameId( field.id ) + '"]' );
+
+					rowsByGroup[ field.id ] = rowsEl ? LFF.RepeaterExpand.parseRowKeys( rowsEl.value ) : [];
+				}
+			} );
+
+			fieldConfigs = LFF.RepeaterExpand.expand( fieldConfigs, rowsByGroup );
+		}
 
 		fieldConfigs.forEach( function ( field ) {
 			values[ field.id ] = getFieldValue( form, field );

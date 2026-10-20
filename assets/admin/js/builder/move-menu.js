@@ -100,20 +100,42 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			} );
 		} );
 
-		var others = LFB.State.getAllFieldsFlat().filter( function ( entry ) {
-			return entry.field.id !== fieldId;
+		var moving = LFB.State.getField( fieldId );
+		var loc = LFB.State.locate( fieldId );
+		var nestable = !! moving && LFB.State.canNest( moving.type );
+
+		// RP-002: i figli dei gruppi compaiono (rientrati) solo per i tipi che possono entrare in un gruppo.
+		var others = LFB.State.getAllFieldsDeep().filter( function ( entry ) {
+			return entry.field.id !== fieldId && entry.groupId !== fieldId && ( ! entry.groupId || nestable );
 		} );
+
+		function itemLabel( entry ) {
+			return ( entry.groupId ? '↳ ' : '' ) + ( entry.field.label || entry.field.id );
+		}
+
+		var groups = nestable ? LFB.State.getAllFieldsFlat().filter( function ( entry ) {
+			return LFB.State.isGroup( entry.field ) && ( ! loc || loc.groupId !== entry.field.id );
+		} ) : [];
+
+		if ( groups.length ) {
+			addSectionTitle( menu, i18n.moveIntoGroup );
+			groups.forEach( function ( entry ) {
+				addMenuItem( menu, entry.field.label || entry.field.id, function () {
+					LFB.State.moveIntoGroup( fieldId, entry.field.id );
+				}, entry.field.type );
+			} );
+		}
 
 		addSectionTitle( menu, i18n.moveBefore );
 		others.forEach( function ( entry ) {
-			addMenuItem( menu, entry.field.label || entry.field.id, function () {
+			addMenuItem( menu, itemLabel( entry ), function () {
 				LFB.State.moveFieldBefore( fieldId, entry.field.id );
 			}, entry.field.type );
 		} );
 
 		addSectionTitle( menu, i18n.moveAfter );
 		others.forEach( function ( entry ) {
-			addMenuItem( menu, entry.field.label || entry.field.id, function () {
+			addMenuItem( menu, itemLabel( entry ), function () {
 				LFB.State.moveFieldAfter( fieldId, entry.field.id );
 			}, entry.field.type );
 		} );

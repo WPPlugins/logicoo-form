@@ -194,9 +194,37 @@ window.LogicooFormFormSettings = window.LogicooFormFormSettings || {};
 		} );
 	}
 
+	/*
+	 * QC-001/QC-003 — sezione "Funzioni": le impostazioni di una funzione spenta si nascondono, e ogni cambio
+	 * d'interruttore si annuncia con `logicoo-form-builder:feature-changed` (`detail: { id, enabled }`) perché il
+	 * builder, sulla stessa pagina, mostri o nasconda subito ciò che dipende dalla funzione.
+	 */
+	function initFeatureToggles() {
+		document.querySelectorAll( '[data-lf-feature-toggle]' ).forEach( function ( toggle ) {
+			var id = toggle.getAttribute( 'data-lf-feature-toggle' );
+			var settings = document.querySelector( '[data-lf-feature-settings="' + id + '"]' );
+
+			function apply() {
+				if ( settings ) {
+					settings.hidden = ! toggle.checked;
+				}
+			}
+
+			apply();
+
+			toggle.addEventListener( 'change', function () {
+				apply();
+				document.dispatchEvent(
+					new CustomEvent( 'logicoo-form-builder:feature-changed', { detail: { id: id, enabled: toggle.checked } } )
+				);
+			} );
+		} );
+	}
+
 	function init() {
 		initButtonGroups();
 		initMediaPickers();
+		initFeatureToggles();
 	}
 
 	if ( 'loading' === document.readyState ) {

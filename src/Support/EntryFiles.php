@@ -39,30 +39,59 @@ final class EntryFiles {
 	 * @return string[]
 	 */
 	public static function relative_names( array $entry_data, string $pdf_path = '' ): array {
-		$names = array();
+		return array_values( array_unique( array_column( self::items( $entry_data, $pdf_path ), 'path' ) ) );
+	}
+
+	/**
+	 * File registrati da una risposta, nell'ordine di `entry_data` e con il PDF per ultimo, con ciò che serve a dar loro
+	 * un nome (ZIP degli allegati, AZ-004): tipo, campo, posizione della riga in un gruppo, nome originale di un allegato.
+	 * Non verifica che il file esista su disco.
+	 *
+	 * @param array<string, mixed> $entry_data Dati della risposta, già decodificati.
+	 * @param string               $pdf_path   Valore della colonna `pdf_path` (vuoto se nessun PDF).
+	 * @return array<int, array{path: string, kind: string, field: string, row: int|null, name: string}>
+	 */
+	public static function items( array $entry_data, string $pdf_path = '' ): array {
+		$items = array();
 
 		foreach ( $entry_data as $key => $value ) {
 			if ( EntryDataKeys::is_reserved( $key ) || ! is_array( $value ) ) {
 				continue;
 			}
 
-			if ( self::is_signature_descriptor( $value ) ) {
-				$names[] = $value['path'];
-				continue;
-			}
+			$found = self::items_in_value( $value, (string) $key, null );
 
-			if ( self::is_attachment_list( $value ) ) {
-				foreach ( $value as $file ) {
-					$names[] = $file['path'];
+			if ( array() === $found && self::is_row_list( $value ) ) {
+				foreach ( $value as $position => $row ) {
+					foreach ( $row as $child_key => $child_value ) {
+						if ( ! EntryDataKeys::is_reserved( $child_key ) && is_array( $child_value ) ) {
+							$found = array_merge( $found, self::items_in_value( $child_value, (string) $child_key, (int) $position ) );
+						}
+					}
 				}
 			}
+
+			$items = array_merge( $items, $found );
 		}
 
 		if ( '' !== $pdf_path ) {
-			$names[] = $pdf_path;
+			$items[] = array(
+				'path'  => $pdf_path,
+				'kind'  => 'pdf',
+				'field' => '',
+				'row'   => null,
+				'name'  => '',
+			);
 		}
 
-		return array_values( array_unique( array_filter( $names, 'strlen' ) ) );
+		return array_values(
+			array_filter(
+				$items,
+				static function ( array $item ): bool {
+					return '' !== $item['path'];
+				}
+			)
+		);
 	}
 
 	/**
@@ -98,6 +127,62 @@ final class EntryFiles {
 		foreach ( self::paths( $entry_data, $pdf_path ) as $path ) {
 			wp_delete_file( $path );
 		}
+	}
+
+	/**
+	 * @param array<mixed> $value Valore di un campo.
+	 * @param string       $field Id del campo.
+	 * @param int|null     $row   Posizione della riga in un gruppo, `null` al primo livello.
+	 * @return array<int, array{path: string, kind: string, field: string, row: int|null, name: string}> File registrati dal valore, se ha una delle due forme dei file.
+	 */
+	private static function items_in_value( array $value, string $field, ?int $row ): array {
+		if ( self::is_signature_descriptor( $value ) ) {
+			return array(
+				array(
+					'path'  => $value['path'],
+					'kind'  => 'signature',
+					'field' => $field,
+					'row'   => $row,
+					'name'  => '',
+				),
+			);
+		}
+
+		if ( ! self::is_attachment_list( $value ) ) {
+			return array();
+		}
+
+		$items = array();
+
+		foreach ( $value as $file ) {
+			$items[] = array(
+				'path'  => $file['path'],
+				'kind'  => 'file',
+				'field' => $field,
+				'row'   => $row,
+				'name'  => $file['name'],
+			);
+		}
+
+		return $items;
+	}
+
+	/**
+	 * @param array<mixed> $value Valore di un campo.
+	 * @return bool Se il valore è una lista non vuota di righe, ognuna un array con chiavi stringa (gruppo ripetibile).
+	 */
+	private static function is_row_list( array $value ): bool {
+		if ( array() === $value || array_keys( $value ) !== range( 0, count( $value ) - 1 ) ) {
+			return false;
+		}
+
+		foreach ( $value as $row ) {
+			if ( ! is_array( $row ) || array() === $row || array_filter( array_keys( $row ), 'is_int' ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**

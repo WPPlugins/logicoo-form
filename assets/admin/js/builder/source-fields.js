@@ -107,7 +107,9 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	 * @return {Object[]} Campi idonei come sorgente.
 	 */
 	function eligibleSourceFields( field, quantityMode ) {
-		return LFB.State.getAllFieldsFlat()
+		// RP-013 — anche i campi dentro un gruppo (sommati su tutte le righe); per il Totale quantità anche il gruppo,
+		// che conta le sue righe.
+		return LFB.State.getAllFieldsDeep()
 			.map( function ( entry ) {
 				return entry.field;
 			} )
@@ -116,25 +118,58 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 					return false;
 				}
 
-				return quantityMode ? 'quantity' === f.type : ( isPricedQuantity( f ) || ( -1 !== CHOICE_TYPES.indexOf( f.type ) && fieldHasNumericOption( f ) ) );
+				if ( quantityMode ) {
+					return 'quantity' === f.type || 'repeater' === f.type;
+				}
+
+				return isPricedQuantity( f ) || ( -1 !== CHOICE_TYPES.indexOf( f.type ) && fieldHasNumericOption( f ) );
 			} );
 	}
 
 	/**
-	 * @return {Object[]} Tutti i campi Quantità del formulario.
+	 * Moltiplicatori possibili (RP-013): per una sorgente dentro un gruppo le Quantità della stessa riga e quelle
+	 * esterne; per una sorgente esterna le Quantità esterne e il numero di righe di ogni gruppo. Senza sorgente, tutti
+	 * (per ritrovare l'etichetta di una riga già salvata).
+	 *
+	 * @param {string} [sourceId] Id del campo sorgente della riga.
+	 * @return {Object[]}
 	 */
-	function quantityFields() {
-		return LFB.State.getAllFieldsFlat()
+	function quantityFields( sourceId ) {
+		var all = undefined === sourceId;
+		var sourceGroup = all ? '' : LFB.State.groupIdOf( sourceId );
+
+		return LFB.State.getAllFieldsDeep()
+			.filter( function ( entry ) {
+				var f = entry.field;
+
+				if ( 'repeater' === f.type ) {
+					return all || '' === sourceGroup;
+				}
+
+				if ( 'quantity' !== f.type || isPricedQuantity( f ) ) {
+					return false;
+				}
+
+				return all || '' === entry.groupId || entry.groupId === sourceGroup;
+			} )
 			.map( function ( entry ) {
 				return entry.field;
-			} )
-			.filter( function ( f ) {
-				return 'quantity' === f.type && ! isPricedQuantity( f );
 			} );
 	}
 
 	function fieldLabel( f ) {
-		return f ? ( f.label || f.id ) : '';
+		if ( ! f ) {
+			return '';
+		}
+
+		// RP-013 — un gruppo vale il numero di righe; un campo dentro un gruppo porta il nome del gruppo.
+		if ( 'repeater' === f.type ) {
+			return ( LFB.cfg.i18n.numberOfItemsIn || '%s' ).replace( '%s', f.label || f.id );
+		}
+
+		var group = LFB.State.getField( LFB.State.groupIdOf( f.id ) );
+
+		return ( group ? ( group.label || group.id ) + ' – ' : '' ) + ( f.label || f.id );
 	}
 
 	/**
@@ -246,7 +281,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		}
 
 		var quantityOptionsHtml = '<option value="">' + esc( i18n.sourceFieldQuantityNone ) + '</option>' +
-			quantityFields().map( function ( f ) {
+			quantityFields( currentId ).map( function ( f ) {
 				var selected = row && f.id === row.quantity_field_id ? ' selected' : '';
 				return '<option value="' + escAttr( f.id ) + '"' + selected + '>' + esc( fieldLabel( f ) ) + '</option>';
 			} ).join( '' );

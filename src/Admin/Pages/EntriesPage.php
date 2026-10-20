@@ -21,6 +21,7 @@ use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Settings\SettingsRepository;
 use LogicooForm\Support\Capabilities;
+use LogicooForm\Support\EntryAttachmentArchive;
 use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Support\EntryFileCleaner;
 use LogicooForm\Support\Nonces;
@@ -281,7 +282,7 @@ final class EntriesPage {
 			'<span class="displaying-num">%s</span> ',
 			esc_html(
 				sprintf(
-					/* translators: %s: numero totale di risposte. */
+					/* translators: %s: total number of entries. */
 					__( 'Total entries: %s', 'logicoo-form' ),
 					number_format_i18n( $total )
 				)
@@ -310,7 +311,7 @@ final class EntriesPage {
 			$message = __( 'Entry deleted.', 'logicoo-form' );
 		} elseif ( 'bulk_deleted' === $notice ) {
 			$message = sprintf(
-				/* translators: %d: numero di risposte eliminate. */
+				/* translators: %d: number of deleted entries. */
 				_n( '%d entry deleted.', '%d entries deleted.', $count, 'logicoo-form' ),
 				$count
 			);
@@ -501,6 +502,8 @@ final class EntriesPage {
 		// `pdf_path` semplicemente vuoto in quel caso, mai un errore) — `entries.js` mostra il pulsante di
 		// download solo quando questa stringa non è vuota, stesso principio già in uso per `signature`.
 		$pdf_url = '' !== (string) $entry->pdf_path ? AttachmentDownloadController::url( $entry_id, 'pdf' ) : '';
+		// AZ-002: "Download attachments" solo con almeno un allegato su disco e l'estensione zip.
+		$zip_url = EntryAttachmentArchive::has_attachments( $entry ) ? AttachmentDownloadController::url( $entry_id, 'zip' ) : '';
 
 		$payload = wp_json_encode(
 			array(
@@ -512,6 +515,7 @@ final class EntriesPage {
 				'fields'    => $rows,
 				'deleteUrl' => $delete_url,
 				'pdfUrl'    => $pdf_url,
+				'zipUrl'    => $zip_url,
 			),
 			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
 		);
@@ -525,7 +529,7 @@ final class EntriesPage {
 			$entry_id, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $entry_id è tipizzato int, reso sicuro dalla coercizione numerica di "%2$d".
 			esc_html(
 				sprintf(
-					/* translators: %s: numero della risposta (es. "#42"). */
+					/* translators: %s: entry number (e.g. "#42"). */
 					__( 'Select entry %s', 'logicoo-form' ),
 					'#' . $entry_id
 				)
@@ -602,12 +606,17 @@ final class EntriesPage {
 	 */
 	private static function resolve_attachment_urls( array $rows, int $entry_id ): array {
 		foreach ( $rows as &$row ) {
+			// Un figlio di un gruppo (RP-015) porta id del campo, gruppo e posizione della riga.
+			$field_id = (string) ( $row['field'] ?? $row['id'] );
+			$group    = (string) ( $row['group'] ?? '' );
+			$position = (int) ( $row['row'] ?? 0 );
+
 			if ( 'signature' === ( $row['type'] ?? '' ) ) {
 				$raw  = $row['raw'] ?? null;
 				$path = is_array( $raw ) ? (string) ( $raw['path'] ?? '' ) : '';
 
 				$row['value'] = '' !== $path
-					? AttachmentDownloadController::url( $entry_id, 'signature', (string) $row['id'] )
+					? AttachmentDownloadController::url( $entry_id, 'signature', $field_id, 0, $group, $position )
 					: '';
 			}
 
@@ -621,7 +630,7 @@ final class EntriesPage {
 					if ( is_array( $file ) && '' !== (string) ( $file['path'] ?? '' ) ) {
 						$links[] = array(
 							'name' => sanitize_file_name( (string) ( $file['name'] ?? '' ) ),
-							'url'  => AttachmentDownloadController::url( $entry_id, 'file', (string) $row['id'], (int) $index ),
+							'url'  => AttachmentDownloadController::url( $entry_id, 'file', $field_id, (int) $index, $group, $position ),
 						);
 					}
 				}
@@ -629,7 +638,7 @@ final class EntriesPage {
 				$row['files'] = $links;
 			}
 
-			unset( $row['raw'] );
+			unset( $row['raw'], $row['field'], $row['group'], $row['row'] );
 		}
 
 		unset( $row );

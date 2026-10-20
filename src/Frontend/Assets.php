@@ -161,6 +161,8 @@ final class Assets {
 		wp_enqueue_script( 'logicoo-form-frontend-rating-field', $base_url . 'js/rating-field.js', array(), AssetVersion::for_file( $base_dir . 'js/rating-field.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-signature-field', $base_url . 'js/signature-field.js', array(), AssetVersion::for_file( $base_dir . 'js/signature-field.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-select-search', $base_url . 'js/select-search.js', array(), AssetVersion::for_file( $base_dir . 'js/select-search.js' ), true );
+		wp_enqueue_script( 'logicoo-form-frontend-repeater-expand', $base_url . 'js/repeater-expand.js', array(), AssetVersion::for_file( $base_dir . 'js/repeater-expand.js' ), true );
+		wp_enqueue_script( 'logicoo-form-frontend-repeater', $base_url . 'js/repeater.js', array( 'logicoo-form-frontend-repeater-expand', 'logicoo-form-frontend-validation' ), AssetVersion::for_file( $base_dir . 'js/repeater.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-recaptcha', $base_url . 'js/recaptcha.js', array(), AssetVersion::for_file( $base_dir . 'js/recaptcha.js' ), true );
 		wp_enqueue_script(
 			'logicoo-form-frontend-summary',
@@ -195,6 +197,8 @@ final class Assets {
 				'logicoo-form-frontend-signature-field',
 				'logicoo-form-frontend-select-search',
 				'logicoo-form-frontend-recaptcha',
+				'logicoo-form-frontend-repeater-expand',
+				'logicoo-form-frontend-repeater',
 				'logicoo-form-frontend-summary',
 				'logicoo-form-frontend-state',
 				'logicoo-form-frontend-save-continue',
@@ -285,7 +289,7 @@ final class Assets {
 			'errorDefault'              => __( 'An error occurred. Please check your details and try again.', 'logicoo-form' ),
 			'networkError'              => __( 'Unable to reach the server. Please try again later.', 'logicoo-form' ),
 			'timeoutError'              => __( 'The server is taking too long to respond. Your answers are still in the form: you can submit again safely.', 'logicoo-form' ),
-			/* translators: %s: parola "sfoglia" evidenziata come link (sostituita lato JS). */
+			/* translators: %s: the word "browse" shown as a link (replaced in JavaScript). */
 			'dropHint'                  => __( 'Drag your files here or %s', 'logicoo-form' ),
 			'dropBrowse'                => __( 'browse', 'logicoo-form' ),
 			'filesSelectedOne'          => __( '1 file selected', 'logicoo-form' ),
@@ -298,15 +302,24 @@ final class Assets {
 			'summaryTitle'              => self::summary_title(),
 			'summaryEmpty'              => __( 'Filled-in fields will appear here.', 'logicoo-form' ),
 			'reviewTitle'               => __( 'Review your answers', 'logicoo-form' ),
+			'repeaterExpand'            => __( 'Expand', 'logicoo-form' ),
+			'repeaterCollapse'          => __( 'Collapse', 'logicoo-form' ),
+			'repeaterConfirmRemove'     => __( 'Remove this item and the data entered in it?', 'logicoo-form' ),
+			/* translators: {item} is the title of the item, for example "Item 2"; keep the placeholder as it is. */
+			'repeaterAdded'             => __( '{item} added.', 'logicoo-form' ),
+			/* translators: {item} is the title of the item, for example "Item 2"; keep the placeholder as it is. */
+			'repeaterRemoved'           => __( '{item} removed.', 'logicoo-form' ),
+			/* translators: 1: {item} is the title of the item; 2: {position} is its new position. Keep the placeholders as they are. */
+			'repeaterMoved'             => __( '{item} moved to position {position}.', 'logicoo-form' ),
 			'reviewEdit'                => __( 'Edit', 'logicoo-form' ),
 			'selectSearchPlaceholder'   => __( 'Search…', 'logicoo-form' ),
 			'selectSearchLabel'         => __( 'Search among options', 'logicoo-form' ),
 			'selectClear'               => __( 'Clear selection', 'logicoo-form' ),
 			'selectSearchNoResults'     => __( 'No results.', 'logicoo-form' ),
 			'selectPlaceholderMultiple' => __( 'Select one or more options…', 'logicoo-form' ),
-			/* translators: {count}: numero di opzioni scelte (sempre 2 o più). */
+			/* translators: {count}: number of chosen options (always 2 or more). */
 			'comboboxSelectedMany'      => __( '{count} selected', 'logicoo-form' ),
-			/* translators: {option}: etichetta dell'opzione scelta, {field}: etichetta del campo Quantità collegato. */
+			/* translators: {option}: label of the chosen option, {field}: label of the linked Quantity field. */
 			'tierOverflowBlocked'       => __( 'The quantity entered does not fall within any price tier configured for "{option}" (field "{field}").', 'logicoo-form' ),
 
 			/*
@@ -317,11 +330,11 @@ final class Assets {
 			 * Data, via `setCustomValidity()`) e quello eventualmente ancora
 			 * mostrato dal fallback server-side coincidono parola per parola.
 			 */
-			/* translators: {field}: etichetta del campo Data. */
+			/* translators: {field}: label of the Date field. */
 			'dateInvalidReal'           => __( 'The field "{field}" must contain a real, valid date.', 'logicoo-form' ),
-			/* translators: {field}: etichetta del campo Data, {date}: data limite nel formato gg/mm/aaaa. */
+			/* translators: {field}: label of the Date field, {date}: limit date in the dd/mm/yyyy format. */
 			'dateLimitBefore'           => __( 'The field "{field}" must contain a date earlier than {date}.', 'logicoo-form' ),
-			/* translators: {field}: etichetta del campo Data, {date}: data limite nel formato gg/mm/aaaa. */
+			/* translators: {field}: label of the Date field, {date}: limit date in the dd/mm/yyyy format. */
 			'dateLimitAfter'            => __( 'The field "{field}" must contain a date later than {date}.', 'logicoo-form' ),
 
 			// ---- Salva e Continua (SV-002/SV-003) -------------------------------------------------
