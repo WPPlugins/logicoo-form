@@ -62,6 +62,13 @@ final class SubmissionResult {
 	private array $values = array();
 
 	/**
+	 * Esito da mostrare dopo un invio riuscito (QC-006, `SubmissionOutcome`); `null` se non riuscito.
+	 *
+	 * @var array{message: ?string, redirect: ?string, external: bool}|null
+	 */
+	private ?array $outcome = null;
+
+	/**
 	 * @param bool        $success   Esito complessivo.
 	 * @param string[]    $errors    Messaggi di errore (vuoto se riuscita).
 	 * @param string|null $reference Numero di riferimento generato (solo se riuscita).
@@ -77,12 +84,16 @@ final class SubmissionResult {
 	}
 
 	/**
-	 * @param string   $reference Numero di riferimento generato per questa submission.
-	 * @param int|null $entry_id  Id della risposta salvata, o `null` se il salvataggio non ha prodotto una riga (`disable_storage`).
+	 * @param string                                                          $reference Numero di riferimento generato per questa submission.
+	 * @param int|null                                                        $entry_id  Id della risposta salvata, o `null` se il salvataggio non ha prodotto una riga (`disable_storage`).
+	 * @param array{message: ?string, redirect: ?string, external: bool}|null $outcome Esito da mostrare (QC-006), già ripulito da `SubmissionOutcome`.
 	 * @return self
 	 */
-	public static function success( string $reference, ?int $entry_id ): self {
-		return new self( true, array(), $reference, $entry_id );
+	public static function success( string $reference, ?int $entry_id, ?array $outcome = null ): self {
+		$result          = new self( true, array(), $reference, $entry_id );
+		$result->outcome = $outcome;
+
+		return $result;
 	}
 
 	/**
@@ -158,5 +169,16 @@ final class SubmissionResult {
 	 */
 	public function values(): array {
 		return $this->values;
+	}
+
+	/**
+	 * Esito da mostrare dopo un invio riuscito (QC-006).
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return array{message: ?string, redirect: ?string, external: bool}|null
+	 */
+	public function outcome(): ?array {
+		return $this->outcome;
 	}
 }

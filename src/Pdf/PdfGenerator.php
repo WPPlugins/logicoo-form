@@ -195,7 +195,7 @@ final class PdfGenerator {
 	private static function render_pdf( int $form_id, array $entry_data, string $reference, FormSettingsRepository $form_settings ): ?string {
 		/** @var FormRepository $forms */
 		$forms     = Plugin::instance()->container()->get( 'form.repository' );
-		$structure = $forms->get_structure( $form_id );
+		$structure = $forms->get_resolved_structure( $form_id );
 
 		$html = EntryPdfBuilder::build_html(
 			$structure,
@@ -204,7 +204,8 @@ final class PdfGenerator {
 			$reference,
 			(string) $form_settings->get( $form_id, 'pdf_header_text' ),
 			(string) $form_settings->get( $form_id, 'pdf_footer_text' ),
-			(int) $form_settings->get( $form_id, 'pdf_logo_id' )
+			(int) $form_settings->get( $form_id, 'pdf_logo_id' ),
+			$form_id
 		);
 
 		return PdfRenderer::render( $html );

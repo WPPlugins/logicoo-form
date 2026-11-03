@@ -88,6 +88,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			listeners.forEach( function ( fn ) {
 				fn();
 			} );
+
+			// QC-023: gli addon sanno che la struttura è cambiata e la rileggono con `LFB.getStructure()`.
+			document.dispatchEvent(
+				new CustomEvent( 'logicoo-form-builder:structure-changed', { detail: { formId: parseInt( this.formId, 10 ) || 0 } } )
+			);
 		},
 
 		sync: function () {
@@ -153,6 +158,27 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			this.notify();
 		},
 
+		/**
+		 * RO-001/RO-002: sposta una pagina, con titolo, stato e campi, all'indice finale `to`. Indici fuori dai
+		 * limiti o uguali: nessun effetto e nessun ridisegno.
+		 *
+		 * @param {number} from Indice attuale della pagina.
+		 * @param {number} to   Indice finale.
+		 * @return {boolean} Se la pagina è stata spostata.
+		 */
+		movePage: function ( from, to ) {
+			var count = this.data.pages.length;
+
+			if ( ! Number.isInteger( from ) || ! Number.isInteger( to ) || from === to || from < 0 || to < 0 || from >= count || to >= count ) {
+				return false;
+			}
+
+			this.data.pages.splice( to, 0, this.data.pages.splice( from, 1 )[ 0 ] );
+			this.notify();
+
+			return true;
+		},
+
 		togglePageDisabled: function ( pageIndex ) {
 			var page = this.data.pages[ pageIndex ];
 
@@ -172,6 +198,46 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			}
 
 			page.title = title;
+			this.notify();
+		},
+
+		/**
+		 * PC-001 — condizioni di una pagina ("mostra questa pagina se…"). Una lista vuota toglie `conditions` e
+		 * `cond_logic`: la struttura di una pagina senza condizioni resta quella di prima.
+		 *
+		 * @param {number}   pageIndex  Indice della pagina.
+		 * @param {Object[]} conditions Condizioni `{ target, type, val }`.
+		 */
+		setPageConditions: function ( pageIndex, conditions ) {
+			var page = this.data.pages[ pageIndex ];
+
+			if ( ! page ) {
+				return;
+			}
+
+			if ( Array.isArray( conditions ) && conditions.length ) {
+				page.conditions = conditions;
+				page.cond_logic = 'or' === page.cond_logic ? 'or' : 'and';
+			} else {
+				delete page.conditions;
+				delete page.cond_logic;
+			}
+
+			this.notify();
+		},
+
+		/**
+		 * @param {number} pageIndex Indice della pagina.
+		 * @param {string} logic     `and` oppure `or`; ignorato per una pagina senza condizioni.
+		 */
+		setPageCondLogic: function ( pageIndex, logic ) {
+			var page = this.data.pages[ pageIndex ];
+
+			if ( ! page || ! Array.isArray( page.conditions ) || ! page.conditions.length ) {
+				return;
+			}
+
+			page.cond_logic = 'or' === logic ? 'or' : 'and';
 			this.notify();
 		},
 
@@ -600,7 +666,75 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 		isTypeAvailable: function ( typeKey ) {
 			return ! typeGates[ typeKey ] || this.isEnabled( typeGates[ typeKey ] );
+		},
+
+		/**
+		 * QC-022: configurazione strutturata di una funzione registrata con `config` (`Form\AddonConfig`), come
+		 * salvata o come l'ha lasciata l'ultimo `setConfig()`.
+		 *
+		 * @param {string} id Id della funzione.
+		 * @return {*} Dati, `null` se mai salvati o se la funzione non ha `config`.
+		 */
+		getConfig: function ( id ) {
+			var configs = cfg.featureConfigs || {};
+
+			return Object.prototype.hasOwnProperty.call( configs, id ) ? configs[ id ] : null;
+		},
+
+		/**
+		 * QC-022: il pannello di un addon consegna la sua configurazione; si salva con il form (la ripulisce la
+		 * funzione `sanitize` dell'addon). Solo per le funzioni registrate con `config`.
+		 *
+		 * @param {string} id   Id della funzione.
+		 * @param {*}      data Dati serializzabili in JSON.
+		 * @return {boolean} Se la configurazione è stata accettata.
+		 */
+		setConfig: function ( id, data ) {
+			var configs = cfg.featureConfigs || {};
+			var form = State.textareaEl ? State.textareaEl.form : document.getElementById( 'post' );
+			var json;
+
+			if ( 'string' !== typeof id || ! FEATURE_PATTERN.test( id ) || ! Object.prototype.hasOwnProperty.call( configs, id ) || ! form ) {
+				return false;
+			}
+
+			try {
+				json = JSON.stringify( data );
+			} catch ( error ) {
+				return false;
+			}
+
+			if ( 'string' !== typeof json ) {
+				return false;
+			}
+
+			var name = 'logicoo_form_addon_config[' + id + ']';
+			var input = form.querySelector( 'input[type="hidden"][name="' + name + '"]' );
+
+			if ( ! input ) {
+				input = document.createElement( 'input' );
+				input.type = 'hidden';
+				input.name = name;
+				form.appendChild( input );
+			}
+
+			input.value = json;
+			configs[ id ] = JSON.parse( json );
+
+			return true;
 		}
+	};
+
+	/**
+	 * QC-023 (docs/ARCHITECTURE.md §34.3): struttura attuale del builder, non ancora salvata, come la salverebbe
+	 * adesso (`{ pages: [ { title, disabled, fields } ] }`, figli dei gruppi in `fields`; `cond_logic` e `conditions`
+	 * solo nelle pagine con condizioni, PC-008). È una copia: modificarla
+	 * non cambia il builder.
+	 *
+	 * @return {Object}
+	 */
+	LFB.getStructure = function () {
+		return JSON.parse( JSON.stringify( State.data ) );
 	};
 
 	LFB.cfg = cfg;

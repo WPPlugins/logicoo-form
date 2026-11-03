@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Fields\UnregisteredFields;
+use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Support\Capabilities;
@@ -44,6 +45,8 @@ final class UnregisteredFieldsNotice {
 			return;
 		}
 
+		self::render_missing_features();
+
 		$forms = self::affected_forms();
 
 		if ( array() === $forms ) {
@@ -68,6 +71,44 @@ final class UnregisteredFieldsNotice {
 		printf(
 			'<div class="notice notice-warning"><p>%1$s</p><ul>%2$s</ul></div>',
 			esc_html__( 'These published forms contain fields of an add-on that is not active. They cannot be sent until the add-on is activated again:', 'logicoo-form' ),
+			$items // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- ogni parte è già passata da esc_url()/esc_html() sopra.
+		);
+	}
+
+	/**
+	 * QC-012 — form pubblicati che hanno accesa una funzione necessaria il cui addon manca o non può servirla: un
+	 * elenco a parte, con il motivo accanto a ogni form.
+	 *
+	 * @return void
+	 */
+	private static function render_missing_features(): void {
+		$items = '';
+
+		foreach ( ( new FormRepository() )->get_published_forms() as $form ) {
+			$missing = FormFeatures::missing_required( $form->ID );
+
+			if ( array() === $missing ) {
+				continue;
+			}
+
+			$title = '' !== $form->post_title ? $form->post_title : sprintf(
+				/* translators: %d: ID of the form. */
+				__( 'Form #%d', 'logicoo-form' ),
+				$form->ID
+			);
+			$link = get_edit_post_link( $form->ID );
+			$name = null !== $link && '' !== $link ? sprintf( '<a href="%1$s">%2$s</a>', esc_url( $link ), esc_html( $title ) ) : esc_html( $title );
+
+			$items .= '<li>' . $name . ' — ' . esc_html( implode( ' ', $missing ) ) . '</li>';
+		}
+
+		if ( '' === $items ) {
+			return;
+		}
+
+		printf(
+			'<div class="notice notice-warning"><p>%1$s</p><ul>%2$s</ul></div>',
+			esc_html__( 'These published forms need an add-on feature that is not available. They cannot be sent until it is available again:', 'logicoo-form' ),
 			$items // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- ogni parte è già passata da esc_url()/esc_html() sopra.
 		);
 	}

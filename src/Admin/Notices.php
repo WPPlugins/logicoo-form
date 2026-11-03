@@ -89,6 +89,7 @@ final class Notices {
 		$messages = array(
 			'invalid_redirect_url'           => __( 'The configured redirect URL points to an external domain and was not saved: use an address on this same site.', 'logicoo-form' ),
 			'invalid_notification_recipient' => __( 'At least one notification recipient is not a valid email address and will not receive any email. Separate several addresses with a comma.', 'logicoo-form' ),
+			'repeater_recipient'             => __( 'A notification recipient refers to a repeating group or to one of its fields, which has a value for each item, and will not receive any email. Write {group_id:item:field_id} instead, for example {f111:1:f222}, where f111 is the group ID and f222 the field ID. You can copy it from the field properties.', 'logicoo-form' ),
 		);
 
 		return $messages[ $code ] ?? '';

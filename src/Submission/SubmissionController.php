@@ -134,6 +134,20 @@ final class SubmissionController {
 	public const CODE_UNAVAILABLE = 'unavailable';
 
 	/**
+	 * Codice dell'esito quando un addon rifiuta l'invio con `logicoo_form_submission_check` (QC-005).
+	 *
+	 * @since 1.4.0
+	 *
+	 * @var string
+	 */
+	public const CODE_REJECTED = 'rejected';
+
+	/**
+	 * Lunghezza massima del messaggio di rifiuto di un addon, in caratteri.
+	 */
+	private const MAX_REJECTION_CHARS = 500;
+
+	/**
 	 * Prefisso del transient che limita a una riga per form ogni ora il registro degli invii rifiutati (UT-SEC-1).
 	 *
 	 * @var string
@@ -302,7 +316,7 @@ final class SubmissionController {
 		$previous        = $this->idempotency->find( $form_id, $idempotency_key );
 
 		if ( null !== $previous ) {
-			return SubmissionResult::success( $previous['reference'], $previous['entry_id'] > 0 ? $previous['entry_id'] : null );
+			return $this->replayed_result( $previous, $form_id );
 		}
 
 		// Pre-controllo non autoritativo (evita reCAPTCHA e upload quando il limite è già raggiunto): la decisione
@@ -336,12 +350,12 @@ final class SubmissionController {
 		if ( $state['tampered'] ) {
 			$this->rate_limiter->record_failure( $request->ip(), $form_id );
 
-			return SubmissionResult::failure_with_input( array( self::generic_error() ), array(), self::repopulation_values( VisibleFields::resolve( $fields_by_id, $submitted ), $fields_by_id, $submitted ) );
+			return SubmissionResult::failure_with_input( array( self::generic_error() ), array(), self::repopulation_values( VisibleFields::resolve( $fields_by_id, $submitted, $request ), $fields_by_id, $submitted ) );
 		}
 
 		// M-05 — visibilità calcolata una volta sola: validazione, allegati, firma e dati salvati
 		// vedono solo questi campi.
-		$visible_fields = VisibleFields::resolve( $fields_by_id, $submitted );
+		$visible_fields = VisibleFields::resolve( $fields_by_id, $submitted, $request );
 
 		// UT-001 — un campo visibile senza tipo registrato (addon disattivato) sparirebbe dalla risposta: l'invio si
 		// rifiuta prima di reCAPTCHA, upload e limiti, senza contarlo come tentativo fallito del visitatore.
@@ -349,6 +363,15 @@ final class SubmissionController {
 
 		if ( array() !== $unregistered ) {
 			self::log_unregistered_fields( $form_id, $unregistered );
+
+			return SubmissionResult::failure_with_input( array( UnavailableNotice::message() ), array(), $this->request_values( $form_id, $request ), self::CODE_UNAVAILABLE );
+		}
+
+		// QC-012 — una funzione accesa e necessaria senza il suo addon (o non disponibile) blocca come un campo.
+		$missing_features = FormFeatures::missing_required( $form_id );
+
+		if ( array() !== $missing_features ) {
+			Logger::warning( sprintf( 'A submission for form #%1$d was refused: a required add-on feature is not available (%2$s).', $form_id, implode( ', ', array_keys( $missing_features ) ) ) );
 
 			return SubmissionResult::failure_with_input( array( UnavailableNotice::message() ), array(), $this->request_values( $form_id, $request ), self::CODE_UNAVAILABLE );
 		}
@@ -385,6 +408,21 @@ final class SubmissionController {
 		$entry_data = RepeaterExpander::fold( $this->collect_entry_data( $visible_fields, $fields_by_id, $submitted, $uploaded_files, $extra_inputs ), $fields_by_id );
 		$entry_data = RepeaterField::add_subtotals( $entry_data, $fields_by_id, $submitted );
 
+		// QC-004 — risultati degli addon, calcolati sui valori già validati e compresi nel limite D-04.
+		$results = EntryResults::collect(
+			$form_id,
+			array(
+				'entry_data'   => $entry_data,
+				'fields_by_id' => $state['form_fields'],
+				'visible_ids'  => array_keys( $visible_fields ),
+				'request'      => $request,
+			)
+		);
+
+		if ( array() !== $results ) {
+			$entry_data[ EntryDataKeys::RESULTS ] = $results;
+		}
+
 		// D-04 — limite complessivo dei dati di una risposta (le firme sono file, non testo).
 		if ( strlen( (string) wp_json_encode( $entry_data ) ) > self::MAX_ENTRY_DATA_BYTES ) {
 			EntryFiles::delete( $entry_data );
@@ -419,7 +457,7 @@ final class SubmissionController {
 				// Un tentativo parallelo con la stessa chiave è già stato salvato: i file di questo non servono.
 				EntryFiles::delete( $entry_data );
 
-				return SubmissionResult::success( $previous['reference'], $previous['entry_id'] > 0 ? $previous['entry_id'] : null );
+				return $this->replayed_result( $previous, $form_id );
 			}
 
 			$stop = $this->rate_limiter->is_blocked( $request->ip(), $form_id ) ? self::rate_limited_error() : null;
@@ -446,6 +484,24 @@ final class SubmissionController {
 				EntryFiles::delete( $entry_data );
 
 				return $this->blocked_result( $stop, $form_id, $request );
+			}
+
+			// QC-005 — controllo di un addon, dentro la sezione serializzata: i tentativi che conta non hanno corse.
+			$rejection = self::addon_rejection(
+				$form_id,
+				array(
+					'entry_data'   => $entry_data,
+					'fields_by_id' => $state['form_fields'],
+					'visible_ids'  => array_keys( $visible_fields ),
+					'request'      => $request,
+					'results'      => $results,
+				)
+			);
+
+			if ( null !== $rejection ) {
+				EntryFiles::delete( $entry_data );
+
+				return $this->blocked_result( $rejection, $form_id, $request, self::CODE_REJECTED );
 			}
 
 			// Chiave sintetica, mai un id di campo reale (il builder genera sempre id nella forma
@@ -494,8 +550,15 @@ final class SubmissionController {
 		 * @param array<string, mixed> $entry_data Dati salvati (già sanitizzati, chiave = id campo, più le chiavi sintetiche `_reference` e, se presente, `_accessory` — `Support\EntryDataKeys`).
 		 * @param string               $reference  Numero di riferimento generato per questa submission (stesso valore di `$entry_data['_reference']`).
 		 */
+		$outcome = null;
+
 		try {
 			do_action( 'logicoo_form_after_submission', $entry_id, $form_id, $entry_data, $reference );
+
+			// QC-006 — dopo le notifiche: un addon decide messaggio o indirizzo con i dati della risposta. Un nuovo
+			// tentativo con la stessa chiave rivede lo stesso esito.
+			$outcome = SubmissionOutcome::resolve( $this->form_settings, $form_id, $entry_id, $entry_data );
+			$this->idempotency->remember( $form_id, $idempotency_key, $reference, $entry_id, $outcome );
 		} finally {
 			// A-01 — il PDF temporaneo di `disable_storage` serve solo alle notifiche appena inviate.
 			PdfGenerator::discard_temporary();
@@ -510,7 +573,7 @@ final class SubmissionController {
 			self::delete_resumed_draft( $request->resume_token(), $form_id );
 		}
 
-		return SubmissionResult::success( $reference, $entry_id > 0 ? $entry_id : null );
+		return SubmissionResult::success( $reference, $entry_id > 0 ? $entry_id : null, $outcome );
 	}
 
 	/**
@@ -551,7 +614,7 @@ final class SubmissionController {
 			$keys = array_values( array_diff( $keys, array( $remove ) ) );
 		}
 
-		$values              = self::repopulation_values( VisibleFields::resolve( $state['fields_by_id'], $state['submitted'] ), $state['fields_by_id'], $state['submitted'] );
+		$values              = self::repopulation_values( VisibleFields::resolve( $state['fields_by_id'], $state['submitted'], $request ), $state['fields_by_id'], $state['submitted'] );
 		$values[ $group_id ] = $keys;
 
 		return array(
@@ -624,9 +687,10 @@ final class SubmissionController {
 	 * @param string            $message Messaggio di blocco.
 	 * @param int               $form_id ID del formulario.
 	 * @param SubmissionRequest $request Richiesta di submission fermata.
+	 * @param string            $code    Codice dell'esito (`CODE_REJECTED` per il rifiuto di un addon).
 	 * @return SubmissionResult
 	 */
-	private function blocked_result( string $message, int $form_id, SubmissionRequest $request ): SubmissionResult {
+	private function blocked_result( string $message, int $form_id, SubmissionRequest $request, string $code = '' ): SubmissionResult {
 		/**
 		 * Filtra il messaggio mostrato quando un limite blocca l'invio. Chi
 		 * lo usa per reagire (es. registrare un pagamento rimasto senza
@@ -639,7 +703,51 @@ final class SubmissionController {
 		$message = (string) apply_filters( 'logicoo_form_blocked_submission_message', $message, $form_id, $request );
 
 		// P-16 — un limite può essere temporaneo (rate limit): senza JavaScript i valori digitati restano nel form.
-		return SubmissionResult::failure_with_input( array( $message ), array(), $this->request_values( $form_id, $request ) );
+		return SubmissionResult::failure_with_input( array( $message ), array(), $this->request_values( $form_id, $request ), $code );
+	}
+
+	/**
+	 * M-08 — esito di un nuovo tentativo con una chiave già registrata. QC-006: lo stesso esito mostrato al primo invio;
+	 * quello delle impostazioni del form se non è ancora stato calcolato o se è stato registrato prima della 1.4.0.
+	 *
+	 * @param array{reference: string, entry_id: int, outcome: ?array<string, mixed>} $previous Registrazione trovata.
+	 * @param int                                                                     $form_id  Id del form.
+	 * @return SubmissionResult
+	 */
+	private function replayed_result( array $previous, int $form_id ): SubmissionResult {
+		$outcome = $previous['outcome'] ?? SubmissionOutcome::defaults( $this->form_settings, $form_id );
+
+		return SubmissionResult::success( $previous['reference'], $previous['entry_id'] > 0 ? $previous['entry_id'] : null, SubmissionOutcome::sanitize( $outcome ) );
+	}
+
+	/**
+	 * QC-005 — un addon può rifiutare un invio già valido (tentativi esauriti, timer scaduto) restituendo un messaggio.
+	 *
+	 * @param int                  $form_id Id del form.
+	 * @param array<string, mixed> $context Contesto passato al filtro.
+	 * @return string|null Messaggio in testo semplice, `null` se nessun addon rifiuta.
+	 */
+	private static function addon_rejection( int $form_id, array $context ): ?string {
+		/**
+		 * Controllo finale di un invio valido, dentro la sezione serializzata del form (dopo i limiti). Un messaggio
+		 * non vuoto ferma l'invio come un limite: file cancellati, nessun salvataggio, codice `rejected`, nessun
+		 * tentativo fallito contato al visitatore.
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param string|null          $error   `null`: l'invio prosegue.
+		 * @param int                  $form_id Id del form.
+		 * @param array<string, mixed> $context `entry_data` (forma a righe), `fields_by_id`, `visible_ids`, `request`, `results` (QC-004).
+		 */
+		$error = apply_filters( 'logicoo_form_submission_check', null, $form_id, $context );
+
+		if ( ! is_string( $error ) ) {
+			return null;
+		}
+
+		$error = mb_substr( sanitize_text_field( $error ), 0, self::MAX_REJECTION_CHARS );
+
+		return '' === $error ? null : $error;
 	}
 
 	/**
@@ -653,7 +761,7 @@ final class SubmissionController {
 	private function request_values( int $form_id, SubmissionRequest $request ): array {
 		$state = $this->submission_state( $form_id, $request );
 
-		return self::repopulation_values( VisibleFields::resolve( $state['fields_by_id'], $state['submitted'] ), $state['fields_by_id'], $state['submitted'] );
+		return self::repopulation_values( VisibleFields::resolve( $state['fields_by_id'], $state['submitted'], $request ), $state['fields_by_id'], $state['submitted'] );
 	}
 
 	/**
@@ -666,7 +774,7 @@ final class SubmissionController {
 	 * @return array{form_fields: array<string, array<string, mixed>>, fields_by_id: array<string, array<string, mixed>>, submitted: array<string, mixed>, tampered: bool}
 	 */
 	private function submission_state( int $form_id, SubmissionRequest $request, bool $drop_empty = true ): array {
-		$form_fields = ServerValidationPipeline::flatten_fields( $this->forms->get_structure( $form_id ) );
+		$form_fields = ServerValidationPipeline::flatten_fields( $this->forms->get_resolved_structure( $form_id ) );
 		$submitted   = ServerValidationPipeline::collect_submitted_values( $form_fields, $request );
 		$enabled     = FormFeatures::is_enabled( $form_id, RepeaterField::TYPE );
 		$ceiling     = RepeaterField::ceiling( $this->settings->get( 'logicoo_form_repeater_ceiling' ) );

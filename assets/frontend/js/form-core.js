@@ -24,9 +24,6 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 
 	var i18n = ( data && data.i18n ) || {};
 
-	// Contatore per gli id del testo di avanzamento (più form nella stessa pagina).
-	var progressTextSeq = 0;
-
 	// Attesa massima della risposta a un invio (M-08): poi il visitatore può riprovare, con la stessa chiave.
 	var SUBMIT_TIMEOUT_MS = 30000;
 
@@ -109,6 +106,29 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	}
 
 	/**
+	 * PC-004 — cancello di una pagina scritto dal server (`FormStructure::page_gate()`); la pagina di revisione
+	 * (RD-002) e ogni pagina senza condizioni non ne hanno.
+	 *
+	 * @param {HTMLElement} pageEl `<section>` della pagina.
+	 * @return {Object|null}
+	 */
+	function parsePageGate( pageEl ) {
+		var raw = pageEl.getAttribute( 'data-lf-page-conditions' );
+
+		if ( ! raw ) {
+			return null;
+		}
+
+		try {
+			var parsed = JSON.parse( raw );
+
+			return parsed && 'object' === typeof parsed && Array.isArray( parsed.conditions ) ? parsed : null;
+		} catch ( error ) {
+			return null;
+		}
+	}
+
+	/**
 	 * @param {HTMLElement} rootEl Contenitore `.logicoo-form`.
 	 * @constructor
 	 */
@@ -129,6 +149,11 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 
 		this.pages           = Array.prototype.slice.call( rootEl.querySelectorAll( '.logicoo-form-page' ) );
 		this.currentPageIndex = 0;
+		// PC-004 — cancello di ogni pagina (`data-lf-page-conditions`, `null` senza condizioni) e sua visibilità corrente.
+		this.pageGates        = this.pages.map( parsePageGate );
+		this.visiblePages     = this.pages.map( function () {
+			return true;
+		} );
 		this.progressEl       = rootEl.querySelector( '[data-logicoo-form-progress]' );
 		this.progressBarEl    = rootEl.querySelector( '[data-logicoo-form-progress-bar]' );
 		this.progressTextEl   = rootEl.querySelector( '[data-logicoo-form-progress-text]' );
@@ -201,9 +226,29 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		controllers.push( this );
 
 		// AP-011: un addon sa che il form è pronto, anche se inserito dopo il caricamento.
-		if ( 'function' === typeof window.CustomEvent ) {
-			this.root.dispatchEvent( new window.CustomEvent( 'logicoo-form:ready', { bubbles: true, detail: { formId: String( this.root.getAttribute( 'data-form-id' ) || '' ) } } ) );
+		this.emit( 'ready', {} );
+	};
+
+	/**
+	 * Evento `logicoo-form:{name}` sul contenitore del form, con `formId` nel dettaglio (AP-011, QC-016). Il core lo
+	 * emette e basta: nessun dato dei campi.
+	 *
+	 * @param {string} name   Nome dell'evento, senza prefisso.
+	 * @param {Object} detail Dati in più del dettaglio.
+	 * @return {void}
+	 */
+	Controller.prototype.emit = function ( name, detail ) {
+		if ( 'function' !== typeof window.CustomEvent ) {
+			return;
 		}
+
+		var full = { formId: String( this.root.getAttribute( 'data-form-id' ) || '' ) };
+
+		Object.keys( detail ).forEach( function ( key ) {
+			full[ key ] = detail[ key ];
+		} );
+
+		this.root.dispatchEvent( new window.CustomEvent( 'logicoo-form:' + name, { bubbles: true, detail: full } ) );
 	};
 
 	/**
@@ -299,6 +344,12 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	 * @return {void}
 	 */
 	Controller.prototype.onFieldChange = function () {
+		// QC-016: primo `input`/`change` dell'istanza (per esempio l'avvio del timer di un quiz).
+		if ( ! this.interacted ) {
+			this.interacted = true;
+			this.emit( 'first-interaction', {} );
+		}
+
 		this.applyConditions();
 		this.applyCalculations();
 
@@ -319,7 +370,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		this.prevButton.className = 'logicoo-form-button logicoo-form-button--prev';
 		this.prevButton.textContent = this.prevText;
 		this.prevButton.addEventListener( 'click', function () {
-			controller.goTo( controller.currentPageIndex - 1 );
+			controller.goTo( controller.siblingVisiblePage( -1 ) );
 		} );
 
 		this.nextButton = document.createElement( 'button' );
@@ -344,15 +395,8 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			this.progressBarEl.setAttribute( 'aria-valuemin', '1' );
 			this.progressBarEl.setAttribute( 'aria-valuemax', String( this.pages.length ) );
 
-			// Nome accessibile dalla riga di testo già visibile ("Page 1 of 3"), senza nuove stringhe: un progressbar senza nome è un errore di accessibilità (ARIA).
-			if ( this.progressTextEl ) {
-				if ( ! this.progressTextEl.id ) {
-					progressTextSeq += 1;
-					this.progressTextEl.id = 'logicoo-form-progress-text-' + progressTextSeq;
-				}
-
-				this.progressBarEl.setAttribute( 'aria-labelledby', this.progressTextEl.id );
-			}
+			// Nome fisso ("cos'è"); la frase visibile va in aria-valuetext ("a che punto"), così non si legge due volte.
+			this.progressBarEl.setAttribute( 'aria-label', i18n.progressLabel || 'Form progress' );
 		}
 
 		this.updateWizardUi();
@@ -379,7 +423,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		var guards = LFF.pageGuards || [];
 
 		if ( ! guards.length ) {
-			this.goTo( this.currentPageIndex + 1 );
+			this.goTo( this.siblingVisiblePage( 1 ) );
 			return;
 		}
 
@@ -411,9 +455,82 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			}
 
 			if ( allowed && controller.pages[ controller.currentPageIndex ] === page ) {
-				controller.goTo( controller.currentPageIndex + 1 );
+				controller.goTo( controller.siblingVisiblePage( 1 ) );
 			}
 		} );
+	};
+
+	/**
+	 * PC-004 — indice della prima pagina visibile dopo (`step` 1) o prima (`step` -1) della corrente; -1 se non ce
+	 * n'è (per `goTo()` un indice fuori intervallo non fa nulla).
+	 *
+	 * @param {number} step 1 oppure -1.
+	 * @return {number}
+	 */
+	Controller.prototype.siblingVisiblePage = function ( step ) {
+		for ( var i = this.currentPageIndex + step; i >= 0 && i < this.pages.length; i += step ) {
+			if ( this.visiblePages[ i ] ) {
+				return i;
+			}
+		}
+
+		return -1;
+	};
+
+	/**
+	 * PC-004 — ricalcola quali pagine sono visibili con i valori correnti (stesso motore dei campi,
+	 * `LFF.Conditions.isPageVisible()`).
+	 *
+	 * @param {Object} values Valori correnti, indicizzati per id di campo.
+	 * @return {boolean} Se la visibilità di almeno una pagina è cambiata.
+	 */
+	Controller.prototype.refreshPageVisibility = function ( values ) {
+		var fieldsById = this.fieldsById;
+		var changed    = false;
+		var visible    = this.pageGates.map( function ( gate ) {
+			return ! gate || LFF.Conditions.isPageVisible( gate, fieldsById, values );
+		} );
+
+		visible.forEach( function ( isVisible, index ) {
+			changed = changed || isVisible !== this.visiblePages[ index ];
+		}, this );
+
+		this.visiblePages = visible;
+
+		return changed;
+	};
+
+	/**
+	 * PC-007 — porta il form alla pagina `index` o, se è nascosta, alla prima visibile dopo di essa (altrimenti
+	 * all'ultima visibile prima). Usata dalla ripresa di una bozza e da `restoreState()` (QC-016), con i valori già
+	 * nei campi.
+	 *
+	 * @param {number} index Indice di pagina salvato (0-based).
+	 * @return {void}
+	 */
+	Controller.prototype.goToNearestVisible = function ( index ) {
+		if ( this.pages.length < 2 || index < 0 || index >= this.pages.length ) {
+			return;
+		}
+
+		var conditionsReady = window.LogicooFormFrontend.Conditions && window.LogicooFormFrontend.Validation;
+
+		// Pulsanti e barra seguono anche quando la pagina di destinazione è già quella corrente.
+		if ( conditionsReady && this.refreshPageVisibility( LFF.Validation.collectValues( this.form, this.fieldConfigs ) ) && this.prevButton ) {
+			this.updateWizardUi();
+		}
+
+		var target = -1;
+
+		for ( var i = index; i < this.pages.length && -1 === target; i++ ) {
+			target = this.visiblePages[ i ] ? i : -1;
+		}
+
+		for ( var j = index - 1; j >= 0 && -1 === target; j-- ) {
+			target = this.visiblePages[ j ] ? j : -1;
+		}
+
+		this.goTo( target );
 	};
 
 	/**
@@ -601,8 +718,22 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	};
 
 	Controller.prototype.updateWizardUi = function () {
-		var isFirst = 0 === this.currentPageIndex;
-		var isLast  = this.currentPageIndex === this.pages.length - 1;
+		var isFirst = -1 === this.siblingVisiblePage( -1 );
+		var isLast  = -1 === this.siblingVisiblePage( 1 );
+
+		/*
+		 * PC-004 — posizione e totale contano solo le pagine visibili; la corrente conta sempre, anche se una
+		 * condizione sbagliata (PC-003) l'ha nascosta mentre è aperta (resta mostrata finché non si naviga).
+		 */
+		var current = 0;
+		var total   = 0;
+
+		for ( var i = 0; i < this.pages.length; i++ ) {
+			if ( this.visiblePages[ i ] || i === this.currentPageIndex ) {
+				total += 1;
+				current = i <= this.currentPageIndex ? total : current;
+			}
+		}
 
 		if ( this.prevButton ) {
 			this.prevButton.hidden = isFirst;
@@ -635,16 +766,14 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			this.recaptchaEl.hidden = ! isLast;
 		}
 
-		var percent = Math.round( ( ( this.currentPageIndex + 1 ) / this.pages.length ) * 100 );
+		var percent = Math.round( ( current / total ) * 100 );
 
 		/*
 		 * La barra non deve mai indicare "100%" prima che il form sia
 		 * realmente inviato — solo `onSuccess()` sotto, dopo una submission riuscita, porta la
 		 * barra al 100% reale. Sull'ultima pagina il calcolo sopra darebbe
-		 * sempre esattamente 100 (`pages.length > 1` è garantito qui: `init()`
-		 * chiama questo metodo solo per un wizard multi-pagina, mai per un
-		 * form a pagina singola), va quindi limitato a 99 finché l'invio non
-		 * è confermato.
+		 * esattamente 100 (con una sola pagina visibile anche sulla prima), va
+		 * quindi limitato a 99 finché l'invio non è confermato.
 		 */
 		if ( isLast ) {
 			percent = 99;
@@ -652,19 +781,63 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 
 		if ( this.progressBarEl ) {
 			this.progressBarEl.style.setProperty( '--lf-progress-percent', percent + '%' );
-			this.progressBarEl.setAttribute( 'aria-valuenow', String( this.currentPageIndex + 1 ) );
+			this.progressBarEl.setAttribute( 'aria-valuemax', String( total ) );
+			this.progressBarEl.setAttribute( 'aria-valuenow', String( current ) );
 			this.progressBarEl.classList.toggle(
 				'logicoo-form-progress-bar--shimmer',
 				isFirst && 'percent' === this.progressType
 			);
 		}
 
+		this.setProgressText( this.progressLabel( current, total, percent ) );
+	};
+
+	/**
+	 * Frase dell'avanzamento secondo il tipo scelto nel form ("99%" o "Page 2 of 3").
+	 *
+	 * @param {number} current Pagina visibile corrente (da 1).
+	 * @param {number} total   Pagine visibili.
+	 * @param {number} percent Percentuale già calcolata.
+	 * @return {string} Frase da mostrare e da leggere.
+	 */
+	Controller.prototype.progressLabel = function ( current, total, percent ) {
+		return 'percent' === this.progressType
+			? ( i18n.progressPercent || '{percent}%' ).replace( '{percent}', String( percent ) )
+			: ( i18n.progressText || 'Page {current} of {total}' )
+				.replace( '{current}', String( current ) )
+				.replace( '{total}', String( total ) );
+	};
+
+	/**
+	 * Stessa frase sulla riga visibile (se l'avanzamento è acceso) e in aria-valuetext della barra:
+	 * i due valori non possono divergere (traccia PV, docs/ARCHITECTURE.md §42).
+	 *
+	 * @param {string} text Frase dell'avanzamento.
+	 * @return {void}
+	 */
+	Controller.prototype.setProgressText = function ( text ) {
+		if ( this.progressBarEl ) {
+			this.progressBarEl.setAttribute( 'aria-valuetext', text );
+		}
+
 		if ( this.progressTextEl && this.progressEnabled ) {
-			this.progressTextEl.textContent = 'percent' === this.progressType
-				? ( i18n.progressPercent || '{percent}%' ).replace( '{percent}', String( percent ) )
-				: ( i18n.progressText || 'Page {current} of {total}' )
-					.replace( '{current}', String( this.currentPageIndex + 1 ) )
-					.replace( '{total}', String( this.pages.length ) );
+			this.progressTextEl.textContent = text;
+		}
+	};
+
+	/**
+	 * Avanzamento dopo un invio riuscito: solo qui la barra arriva al 100% reale.
+	 *
+	 * @return {void}
+	 */
+	Controller.prototype.completeProgress = function () {
+		if ( this.progressBarEl && this.pages.length > 1 ) {
+			this.progressBarEl.style.setProperty( '--lf-progress-percent', '100%' );
+		}
+
+		// Il testo (tipo "percentuale") segue la barra invece di restare fermo al 99% dell'ultima pagina.
+		if ( 'percent' === this.progressType ) {
+			this.setProgressText( this.progressLabel( 0, 0, 100 ) );
 		}
 	};
 
@@ -706,6 +879,11 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 				setControlsDisabled( wrapper, ! visible );
 			}
 		} );
+
+		// PC-004 — una risposta che mostra o nasconde una pagina aggiorna subito pulsanti e barra.
+		if ( this.refreshPageVisibility( values ) && this.prevButton ) {
+			this.updateWizardUi();
+		}
 	};
 
 	/**
@@ -841,6 +1019,22 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	}
 
 	/**
+	 * Scrive il testo di un `<output>` (Totale, Totale quantità, subtotale di
+	 * riga) solo se cambia: un `<output>` è una regione live, e riscriverlo a
+	 * ogni tasto con lo stesso valore lo faceva riannunciare dagli screen
+	 * reader (PF-009, docs/ARCHITECTURE.md §33.4).
+	 *
+	 * @param {HTMLElement} output Elemento `<output>`.
+	 * @param {string}      text   Testo già formattato.
+	 * @return {void}
+	 */
+	function setOutputText( output, text ) {
+		if ( output.textContent !== text ) {
+			output.textContent = text;
+		}
+	}
+
+	/**
 	 * LF-005: aggiorna dal vivo l'anteprima di ogni campo Totale presente nel
 	 * formulario. Nessun effetto se `LFF.Calculations` non è caricato (script
 	 * assente/JavaScript disattivato — il campo resta comunque leggibile e
@@ -878,10 +1072,10 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 						return;
 					}
 
-					output.textContent = LFF.Calculations.format(
+					setOutputText( output, LFF.Calculations.format(
 						LFF.Calculations.computeRowSubtotal( field, fieldsById, values, rowEl.getAttribute( 'data-lf-row' ) ),
 						field.subtotal_format || {}
-					);
+					) );
 					output.parentNode.hidden = false;
 				} );
 
@@ -903,7 +1097,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			var output = root.querySelector( '[' + attr + '="' + field.id + '"]' );
 
 			if ( output ) {
-				output.textContent = LFF.Calculations.format( total, field );
+				setOutputText( output, LFF.Calculations.format( total, field ) );
 			}
 		} );
 	};
@@ -931,7 +1125,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			LFF.SignatureField.sync( this.root );
 		}
 
-		var isLastPage = this.currentPageIndex === this.pages.length - 1;
+		var isLastPage = -1 === this.siblingVisiblePage( 1 );
 
 		/*
 		 * Il pulsante "Invia" resta l'unico <button type="submit"> nel DOM
@@ -1040,16 +1234,20 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 				controller.setSending( false );
 
 				if ( json && json.success ) {
+					// QC-016: prima del redirect o del messaggio.
+					controller.emit( 'submitted', { success: true, reference: String( ( json.data && json.data.reference ) || '' ) } );
 					controller.onSuccess( ( json.data ) || {} );
 				} else if ( ! retried && json && json.data && 'invalid_nonce' === json.data.code ) {
 					controller.refreshNonces().then( function ( refreshed ) {
 						if ( refreshed ) {
 							controller.submit( true );
 						} else {
+							controller.emit( 'submitted', { success: false, code: 'invalid_nonce' } );
 							controller.onError( json.data.errors || [] );
 						}
 					} );
 				} else {
+					controller.emit( 'submitted', { success: false, code: String( ( json && json.data && json.data.code ) || '' ) } );
 					controller.onError( ( json && json.data && json.data.errors ) || [] );
 				}
 			} )
@@ -1057,6 +1255,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 				// Risposta non arrivata o non leggibile (timeout, rete, errore del server): i dati restano nel form e
 				// un nuovo tentativo è sicuro, porta la stessa chiave di idempotenza.
 				controller.setSending( false );
+				controller.emit( 'submitted', { success: false, code: error && error.timedOut ? 'timeout' : 'network' } );
 				controller.onError( error && error.timedOut ? [ i18n.timeoutError || 'The server is taking too long to respond. Your answers are still in the form: you can submit again safely.' ] : [] );
 			} );
 	};
@@ -1127,16 +1326,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			this.ajaxNoticeEl.focus( { preventScroll: true } );
 		}
 
-		if ( this.progressBarEl && this.pages.length > 1 ) {
-			this.progressBarEl.style.setProperty( '--lf-progress-percent', '100%' );
-		}
-
-		// Coerenza con la barra sopra: il testo (tipo "percentuale") deve
-		// riflettere lo stesso 100% reale, non restare fermo al 99%
-		// mostrato durante la compilazione dell'ultima pagina.
-		if ( this.progressTextEl && this.progressEnabled && 'percent' === this.progressType ) {
-			this.progressTextEl.textContent = ( i18n.progressPercent || '{percent}%' ).replace( '{percent}', '100' );
-		}
+		this.completeProgress();
 	};
 
 	/**
@@ -1276,9 +1466,8 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 
 		var page = parseInt( state.page, 10 );
 
-		if ( controller.pages.length > 1 && page >= 0 && page < controller.pages.length ) {
-			controller.goTo( page );
-		}
+		// PC-007 — una pagina salvata che ora è nascosta porta alla visibile più vicina.
+		controller.goToNearestVisible( page );
 
 		return result;
 	}

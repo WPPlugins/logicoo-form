@@ -256,7 +256,7 @@ final class ImportPage {
 	/**
 	 * Riepilogo dei destinatari delle notifiche del form importato (B-06).
 	 *
-	 * @param array<int, array{subject: string, to: string, field_label: string|null}> $recipients Da `FormImporter::notification_recipients()`.
+	 * @param array<int, array{subject: string, addresses: array<int, string>, fields: array<int, array{id: string, label: string}>}> $recipients Da `FormImporter::notification_recipients()`.
 	 * @return void
 	 */
 	private static function render_recipients( array $recipients ): void {
@@ -273,17 +273,17 @@ final class ImportPage {
 				/* translators: %d: sequential number of the notification. */
 				: sprintf( __( 'Notification %d', 'logicoo-form' ), $index + 1 );
 
-			if ( null !== $recipient['field_label'] ) {
-				$to = sprintf(
+			$parts = $recipient['addresses'];
+
+			foreach ( $recipient['fields'] as $field ) {
+				$parts[] = sprintf(
 					/* translators: %s: label of the form field. */
 					__( 'the address typed by the visitor in the field "%s"', 'logicoo-form' ),
-					'' !== $recipient['field_label'] ? $recipient['field_label'] : $recipient['to']
+					'' !== $field['label'] ? $field['label'] : '{' . $field['id'] . '}'
 				);
-			} elseif ( '' !== $recipient['to'] ) {
-				$to = $recipient['to'];
-			} else {
-				$to = __( 'no recipient', 'logicoo-form' );
 			}
+
+			$to = array() !== $parts ? implode( ', ', $parts ) : __( 'no recipient', 'logicoo-form' );
 
 			printf( '<li><strong>%s</strong>: %s</li>', esc_html( $subject ), esc_html( $to ) );
 		}

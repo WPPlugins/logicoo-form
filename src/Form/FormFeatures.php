@@ -83,7 +83,7 @@ final class FormFeatures {
 	/**
 	 * Funzioni registrate, indicizzate per id: `{ label, description, settings: { chiave: definizione } }`.
 	 *
-	 * @return array<string, array{label: string, description: string, settings: array<string, array<string, mixed>>}>
+	 * @return array<string, array{label: string, description: string, settings: array<string, array<string, mixed>>, required: bool, unavailable: string, config: array{sanitize: callable, version: int}|null}>
 	 */
 	public static function all(): array {
 		$core = array(
@@ -91,6 +91,9 @@ final class FormFeatures {
 				'label'       => __( 'Repeatable fields', 'logicoo-form' ),
 				'description' => __( 'Adds the "Repeatable group" field: visitors can add the same group of fields several times (participants, products, contacts…).', 'logicoo-form' ),
 				'settings'    => array(),
+				'required'    => false,
+				'unavailable' => '',
+				'config'      => null,
 			),
 		);
 
@@ -100,7 +103,11 @@ final class FormFeatures {
 		 * @param array<string, array<string, mixed>> $features Funzioni indicizzate per id (lo slug dell'addon): `label`,
 		 *                                                      `description` facoltativa, `settings` facoltative
 		 *                                                      (`chiave => { control, label, default, options?, min?,
-		 *                                                      max?, sanitize? }`).
+		 *                                                      max?, sanitize? }`); dal 1.4.0 `required` (QC-012: senza
+		 *                                                      l'addon il form accesso si blocca) e `unavailable`
+		 *                                                      (motivo per cui l'addon attivo non può servirla),
+		 *                                                      `config: { sanitize, version }` (QC-022,
+		 *                                                      `Form\AddonConfig`).
 		 */
 		$filtered = apply_filters( 'logicoo_form_features', $core );
 
@@ -165,6 +172,37 @@ final class FormFeatures {
 		}
 
 		return '1' === ( self::stored( $form_id )[ $id ]['enabled'] ?? '0' );
+	}
+
+	/**
+	 * QC-012 — funzioni accese in questo form, dichiarate necessarie quando sono state salvate, che oggi nessun addon
+	 * registra o che l'addon dichiara non disponibili: il form si comporta come con un campo di un addon non attivo
+	 * (avviso al posto del form, invio rifiutato, elenco in wp-admin).
+	 *
+	 * @param int $form_id Id del form.
+	 * @return array<string, string> Id della funzione => riga per chi gestisce i form ("{etichetta} is not active." o il motivo).
+	 */
+	public static function missing_required( int $form_id ): array {
+		$features = self::all();
+		$missing  = array();
+
+		foreach ( self::stored( $form_id ) as $id => $values ) {
+			if ( '1' !== ( $values['enabled'] ?? '0' ) || '1' !== ( $values['_required'] ?? '0' ) ) {
+				continue;
+			}
+
+			$label = '' !== ( $values['_label'] ?? '' ) ? (string) $values['_label'] : $id;
+
+			if ( ! isset( $features[ $id ] ) ) {
+				/* translators: %s: name of a feature of an add-on. */
+				$missing[ $id ] = sprintf( __( '%s is not active.', 'logicoo-form' ), $label );
+			} elseif ( '' !== $features[ $id ]['unavailable'] ) {
+				/* translators: 1: name of a feature of an add-on, 2: reason given by the add-on. */
+				$missing[ $id ] = sprintf( __( '%1$s: %2$s', 'logicoo-form' ), $features[ $id ]['label'], $features[ $id ]['unavailable'] );
+			}
+		}
+
+		return $missing;
 	}
 
 	/**
@@ -279,6 +317,12 @@ final class FormFeatures {
 			$values[ $key ] = ( $definition['sanitize'] )( $value );
 		}
 
+		// QC-012 — si ricorda che il form ne ha bisogno, e come si chiama, anche quando l'addon non ci sarà più.
+		if ( $feature['required'] ) {
+			$values['_required'] = '1';
+			$values['_label']    = substr( sanitize_text_field( $feature['label'] ), 0, self::MAX_KEPT_LENGTH );
+		}
+
 		return $values;
 	}
 
@@ -320,7 +364,7 @@ final class FormFeatures {
 	 * Definizione dichiarata da un addon, normalizzata; `null` se non utilizzabile.
 	 *
 	 * @param mixed $definition Definizione grezza.
-	 * @return array{label: string, description: string, settings: array<string, array<string, mixed>>}|null
+	 * @return array{label: string, description: string, settings: array<string, array<string, mixed>>, required: bool, unavailable: string, config: array{sanitize: callable, version: int}|null}|null
 	 */
 	private static function normalize_definition( $definition ): ?array {
 		if ( ! is_array( $definition ) || ! is_string( $definition['label'] ?? null ) || '' === $definition['label'] ) {
@@ -345,6 +389,14 @@ final class FormFeatures {
 			'label'       => $definition['label'],
 			'description' => is_string( $definition['description'] ?? null ) ? $definition['description'] : '',
 			'settings'    => $settings,
+			'required'    => true === ( $definition['required'] ?? false ),
+			'unavailable' => is_string( $definition['unavailable'] ?? null ) ? mb_substr( sanitize_text_field( $definition['unavailable'] ), 0, 200 ) : '',
+			'config'      => isset( $definition['config']['sanitize'] ) && is_callable( $definition['config']['sanitize'] )
+				? array(
+					'sanitize' => $definition['config']['sanitize'],
+					'version'  => max( 1, (int) ( $definition['config']['version'] ?? 1 ) ),
+				)
+				: null,
 		);
 	}
 

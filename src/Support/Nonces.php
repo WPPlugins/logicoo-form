@@ -146,6 +146,13 @@ final class Nonces {
 	public const IMPORT_FORM = 'logicoo_form_import_form';
 
 	/**
+	 * Azione del nonce di "nuovo form da un modello" (QC-013, `Admin\FormTemplates`).
+	 *
+	 * @var string
+	 */
+	public const FORM_TEMPLATE = 'logicoo_form_form_template';
+
+	/**
 	 * Azione nonce per il download di un allegato protetto (allegato, firma
 	 * digitale o PDF generato) di una risposta dalla schermata "Risposte ricevute"
 	 * (SG-006/PD-006, docs/ARCHITECTURE.md §17.7) — parametrizzata per

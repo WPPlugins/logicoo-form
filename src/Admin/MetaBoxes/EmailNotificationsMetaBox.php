@@ -12,11 +12,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Admin\Notices;
+use LogicooForm\Email\NotificationMailer;
 use LogicooForm\Email\NotificationRepository;
-use LogicooForm\Email\RecipientResolver;
+use LogicooForm\Form\FormRepository;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Support\Nonces;
+use LogicooForm\Validation\ServerValidationPipeline;
 
 /**
  * Meta box "Notifiche email": repeater di notifiche indipendenti,
@@ -151,7 +153,7 @@ final class EmailNotificationsMetaBox {
 
 		// B-04 — un indirizzo non valido non riceverà nulla: lo si dice subito all'amministratore.
 		foreach ( $repository->get_notifications( $post_id ) as $notification ) {
-			if ( RecipientResolver::invalid_fixed_count( (string) $notification['to'] ) > 0 ) {
+			if ( NotificationMailer::invalid_fixed_count( $notification ) > 0 ) {
 				add_filter(
 					'redirect_post_location',
 					static function ( string $location ): string {
@@ -162,5 +164,24 @@ final class EmailNotificationsMetaBox {
 				break;
 			}
 		}
+
+		// PF-020 — un campo di un gruppo ripetibile citato da solo non riceverà nulla. Il controllo si fa al redirect,
+		// quando anche il builder ha salvato la struttura del form nella stessa richiesta.
+		add_filter(
+			'redirect_post_location',
+			static function ( string $location ) use ( $post_id, $repository ): string {
+				/** @var FormRepository $forms */
+				$forms  = Plugin::instance()->container()->get( 'form.repository' );
+				$fields = ServerValidationPipeline::flatten_fields( $forms->get_structure( $post_id ) );
+
+				foreach ( $repository->get_notifications( $post_id ) as $notification ) {
+					if ( NotificationMailer::group_field_references( $notification, $fields ) > 0 ) {
+						return Notices::add_to_redirect( $location, 'repeater_recipient' );
+					}
+				}
+
+				return $location;
+			}
+		);
 	}
 }

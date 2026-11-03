@@ -127,30 +127,114 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 	}
 
 	/**
-	 * Riga di intestazione di gruppo (RD-003) — un titolo di pagina prima
+	 * Sezione della tabella con il suo titolo (RD-003) — un titolo di pagina prima
 	 * delle righe dei campi che vi appartengono. Un campo senza pagina
 	 * risolta (eliminato dal builder dopo la submission, mai perso
 	 * silenziosamente) confluisce nel gruppo `cfg.otherFields`.
 	 *
-	 * @param {string} title Titolo di pagina già risolto.
-	 * @return {HTMLTableRowElement}
+	 * EM-005: ogni sezione è un `<tbody>` e il titolo ne è l'intestazione (`scope="rowgroup"`): un `<th>` senza `scope`
+	 * che occupa la riga intera è trattato da Chrome come intestazione di colonna, e NVDA leggeva tutti i titoli su ogni
+	 * cella.
+	 *
+	 * @param {string} title       Titolo di pagina già risolto.
+	 * @param {string} [className] Classe del titolo.
+	 * @return {HTMLTableSectionElement}
 	 */
-	function groupHeaderRow( title, className ) {
-		var row = document.createElement( 'tr' );
-		var th  = document.createElement( 'th' );
+	function groupSection( title, className ) {
+		var section = document.createElement( 'tbody' );
+		var row     = document.createElement( 'tr' );
+		var th      = document.createElement( 'th' );
 
 		th.colSpan     = 2;
+		th.scope       = 'rowgroup';
 		th.className   = className || 'logicoo-form-entries-modal-group';
 		th.textContent = title;
 
 		row.appendChild( th );
+		section.appendChild( row );
 
-		return row;
+		return section;
+	}
+
+	/**
+	 * Elemento che aveva il fuoco all'apertura della modale (EM-003).
+	 *
+	 * @type {Element|null}
+	 */
+	var opener = null;
+
+	/**
+	 * EM-002: elementi raggiungibili con Tab dentro `root`, nell'ordine del documento; i sotto-alberi `hidden` sono
+	 * esclusi.
+	 *
+	 * @param {Element} root Contenitore.
+	 * @return {Element[]}
+	 */
+	function focusables( root ) {
+		var list = [];
+
+		( function walk( element ) {
+			Array.prototype.forEach.call( element.children || [], function ( child ) {
+				if ( child.hidden ) {
+					return;
+				}
+
+				var tabindex = child.getAttribute( 'tabindex' );
+				var native   = ( 'A' === child.tagName && child.hasAttribute( 'href' ) ) ||
+					( /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test( child.tagName ) && ! child.disabled );
+
+				if ( null !== tabindex ? Number( tabindex ) >= 0 : native ) {
+					list.push( child );
+				}
+
+				walk( child );
+			} );
+		}( root ) );
+
+		return list;
+	}
+
+	/**
+	 * EM-002: dove va il fuoco premendo Tab (o Maiusc+Tab): dall'ultimo al primo, dal primo all'ultimo, e dentro la modale
+	 * se il fuoco ne è fuori. `null` = il browser fa da sé.
+	 *
+	 * @param {Element[]} list      Elementi raggiungibili.
+	 * @param {Element}   active    Elemento con il fuoco.
+	 * @param {boolean}   backwards Maiusc premuto.
+	 * @return {Element|null}
+	 */
+	function trapTarget( list, active, backwards ) {
+		if ( ! list.length ) {
+			return null;
+		}
+
+		var first = list[ 0 ];
+		var last  = list[ list.length - 1 ];
+
+		if ( -1 === list.indexOf( active ) ) {
+			return backwards ? last : first;
+		}
+
+		if ( backwards ) {
+			return active === first ? last : null;
+		}
+
+		return active === last ? first : null;
 	}
 
 	function onKeydown( event ) {
 		if ( 'Escape' === event.key ) {
 			closeModal();
+			return;
+		}
+
+		var overlay = overlayEl();
+		var dialog  = 'Tab' === event.key && overlay ? overlay.querySelector( '[role="dialog"]' ) : null;
+		var target  = dialog ? trapTarget( focusables( dialog ), document.activeElement, event.shiftKey ) : null;
+
+		if ( target ) {
+			event.preventDefault();
+			target.focus();
 		}
 	}
 
@@ -166,6 +250,13 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		}
 
 		document.removeEventListener( 'keydown', onKeydown, true );
+
+		// EM-003: il fuoco torna dove era (pulsante "Details"), se c'è ancora; aprendo con un clic sulla riga era sul body.
+		if ( opener && opener !== document.body && document.body.contains( opener ) && 'function' === typeof opener.focus ) {
+			opener.focus();
+		}
+
+		opener = null;
 	}
 
 	function openModal( entry ) {
@@ -192,10 +283,13 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		var table = document.createElement( 'table' );
 		table.className = 'logicoo-form-entries-modal-table';
 
-		table.appendChild( detailRow( cfg.reference, entry.reference ) );
-		table.appendChild( detailRow( cfg.form, entry.form ) );
-		table.appendChild( detailRow( cfg.date, entry.date ) );
-		table.appendChild( detailRow( cfg.ip, entry.ip ) );
+		var section = document.createElement( 'tbody' );
+
+		table.appendChild( section );
+		section.appendChild( detailRow( cfg.reference, entry.reference ) );
+		section.appendChild( detailRow( cfg.form, entry.form ) );
+		section.appendChild( detailRow( cfg.date, entry.date ) );
+		section.appendChild( detailRow( cfg.ip, entry.ip ) );
 
 		if ( entry.fields && entry.fields.length ) {
 			var currentGroup = null;
@@ -203,23 +297,23 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 
 			entry.fields.forEach( function ( field ) {
 				var group = field.page || cfg.otherFields;
+				var item  = field.item || null;
 
 				if ( group !== currentGroup ) {
 					currentGroup = group;
 					currentItem  = null;
-					table.appendChild( groupHeaderRow( group ) );
+					section      = table.appendChild( groupSection( group ) );
 				}
 
-				// Una sezione per ripetizione di un gruppo (RP-015): titolo della riga, poi le etichette dei soli figli.
-				var item = field.item || null;
-
-				if ( item && item !== currentItem ) {
-					table.appendChild( groupHeaderRow( item, 'logicoo-form-entries-modal-item' ) );
+				// Una sezione per ripetizione di un gruppo (RP-015): titolo della riga, poi le etichette dei soli figli; i
+				// campi della pagina dopo il gruppo tornano in una sezione della pagina, senza titolo ripetuto.
+				if ( item !== currentItem ) {
+					section = table.appendChild( item ? groupSection( item, 'logicoo-form-entries-modal-item' ) : document.createElement( 'tbody' ) );
 				}
 
 				currentItem = item;
 
-				table.appendChild( detailRow( ( item && field.short_label ) || field.label || field.id, field.value, field.type, field.files ) );
+				section.appendChild( detailRow( ( item && field.short_label ) || field.label || field.id, field.value, field.type, field.files ) );
 			} );
 		} else {
 			var emptyRow  = document.createElement( 'tr' );
@@ -228,7 +322,7 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 			emptyCell.colSpan     = 2;
 			emptyCell.textContent = cfg.noFields;
 			emptyRow.appendChild( emptyCell );
-			table.appendChild( emptyRow );
+			section.appendChild( emptyRow );
 		}
 
 		body.appendChild( table );
@@ -269,6 +363,7 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		footer.appendChild( deleteLink );
 		footer.appendChild( closeButton );
 
+		opener         = overlay.hidden ? document.activeElement : opener;
 		overlay.hidden = false;
 		closeButton.focus();
 
@@ -342,5 +437,8 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		init();
 	}
 
-	LFE.openModal = openModal;
+	LFE.openModal  = openModal;
+	LFE.closeModal = closeModal;
+	LFE.focusables = focusables;
+	LFE.trapTarget = trapTarget;
 } )( window.LogicooFormEntries, window.LogicooFormEntriesData || {} );

@@ -220,7 +220,7 @@ final class CsvEntriesExporter {
 		$values = array();
 		$labels = array();
 
-		foreach ( EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta_cache[ $form_id ], $parts['accessory'] ) as $detail_row ) {
+		foreach ( array_merge( EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta_cache[ $form_id ], $parts['accessory'] ), EntryDataFormatter::result_rows( $parts['results'] ) ) as $detail_row ) {
 			$values[ $detail_row['id'] ] = $detail_row['value'];
 			$labels[ $detail_row['id'] ] = '' !== $detail_row['label'] ? $detail_row['label'] : $detail_row['id'];
 		}

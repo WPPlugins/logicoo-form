@@ -366,6 +366,17 @@
 }
 
 /*
+ * Link della descrizione (`Fields\FieldDescription`): stesso colore del testo,
+ * di cui l'impostazione "Field descriptions" sceglie già il contrasto; si
+ * distingue per la sottolineatura. Prefisso `.logicoo-form ` per vincere sulle
+ * regole `.entry-content a` dei temi (stessa ragione del blocco seguente).
+ */
+.logicoo-form .logicoo-form-field-description a {
+	color: inherit;
+	text-decoration: underline;
+}
+
+/*
  * Prefisso `.logicoo-form ` (non solo `.logicoo-form-input` ecc.)
  * deliberato: alza la specificità a (0,2,0), sufficiente a vincere contro
  * regole di temi terzi che stilizzano `input[type="text"]`/`select`/

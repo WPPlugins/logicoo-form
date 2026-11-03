@@ -185,7 +185,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			return false;
 		}
 
-		if ( ! isFieldVisible( fieldsById[ targetId ], fieldsById, submittedValues, visiting ) ) {
+		if ( ! fieldVisible( fieldsById[ targetId ], fieldsById, submittedValues, visiting ) ) {
 			return false;
 		}
 
@@ -224,6 +224,35 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		}
 	}
 
+	/*
+	 * PC-SEC-1 — esiti già calcolati durante una valutazione (per id di campo), `null` fuori da una valutazione, e volte
+	 * in cui la guardia anti-ciclo ha risposto: un esito si ricorda solo se il suo calcolo non l'ha mai attivata (stessa
+	 * regola di `ConditionEvaluator::field_visible()`). Senza memoria il costo raddoppia a ogni anello di una catena.
+	 */
+	var memo = null;
+	var guardHits = 0;
+
+	/**
+	 * Esegue `fn` dentro una valutazione: apre la memoria se è la chiamata dall'esterno, la chiude alla fine.
+	 *
+	 * @param {Function} fn Valutazione.
+	 * @return {boolean}
+	 */
+	function withMemo( fn ) {
+		if ( null !== memo ) {
+			return fn();
+		}
+
+		memo = {};
+		guardHits = 0;
+
+		try {
+			return fn();
+		} finally {
+			memo = null;
+		}
+	}
+
 	/**
 	 * @param {Object} field            Configurazione del campo (`id`/`cond_logic`/`conditions`).
 	 * @param {Object} fieldsById       Tutti i campi di primo livello, indicizzati per id.
@@ -232,18 +261,45 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * @return {boolean}
 	 */
 	function isFieldVisible( field, fieldsById, submittedValues, visiting ) {
-		visiting = visiting || {};
+		return withMemo( function () {
+			return fieldVisible( field, fieldsById, submittedValues, visiting || {} );
+		} );
+	}
 
+	function fieldVisible( field, fieldsById, submittedValues, visiting ) {
 		var fieldId = String( field.id || '' );
 
+		if ( '' !== fieldId && Object.prototype.hasOwnProperty.call( memo, fieldId ) ) {
+			return memo[ fieldId ];
+		}
+
 		if ( '' !== fieldId && visiting[ fieldId ] ) {
+			guardHits++;
+
 			return true;
 		}
+
+		var hitsBefore = guardHits;
+		var visible    = computeVisibility( field, fieldId, fieldsById, submittedValues, visiting );
+
+		if ( '' !== fieldId && hitsBefore === guardHits ) {
+			memo[ fieldId ] = visible;
+		}
+
+		return visible;
+	}
+
+	function computeVisibility( field, fieldId, fieldsById, submittedValues, visiting ) {
 
 		// RP-012 — un campo di una riga è nascosto se il suo gruppo è nascosto (`repeater-expand.js`).
 		var parentId = String( field._lf_parent || '' );
 
-		if ( '' !== parentId && fieldsById[ parentId ] && ! isFieldVisible( fieldsById[ parentId ], fieldsById, submittedValues, visiting ) ) {
+		if ( '' !== parentId && fieldsById[ parentId ] && ! fieldVisible( fieldsById[ parentId ], fieldsById, submittedValues, visiting ) ) {
+			return false;
+		}
+
+		// PC-002 — un campo di una pagina nascosta è nascosto: stesso cancello del server (`_lf_page`).
+		if ( ! pageVisible( field._lf_page, fieldsById, submittedValues, visiting ) ) {
 			return false;
 		}
 
@@ -253,21 +309,79 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			return true;
 		}
 
-		var nextVisiting = {};
-
-		for ( var key in visiting ) {
-			if ( Object.prototype.hasOwnProperty.call( visiting, key ) ) {
-				nextVisiting[ key ] = visiting[ key ];
-			}
-		}
+		var nextVisiting = copyVisiting( visiting );
 
 		if ( '' !== fieldId ) {
 			nextVisiting[ fieldId ] = true;
 		}
 
-		var logic   = 'or' === field.cond_logic ? 'or' : 'and';
+		return conditionsHold( conditions, field.cond_logic, fieldsById, submittedValues, nextVisiting );
+	}
+
+	/**
+	 * PC-002/PC-004 — se una pagina è visibile: `gate` è `_lf_page` dei suoi campi o `data-lf-page-conditions` della
+	 * sua `<section>` (`{ index, cond_logic, conditions }`); senza condizioni la pagina è visibile. Una pagina già in
+	 * valutazione (condizione che punta alla stessa pagina) vale come visibile, come in PHP.
+	 *
+	 * @param {Object|null} gate            Cancello della pagina.
+	 * @param {Object}      fieldsById      Tutti i campi di primo livello, indicizzati per id.
+	 * @param {Object}      submittedValues Valori correnti, indicizzati per id di campo.
+	 * @param {Object}      [visiting]      Uso interno (guardia anti-ciclo).
+	 * @return {boolean}
+	 */
+	function isPageVisible( gate, fieldsById, submittedValues, visiting ) {
+		return withMemo( function () {
+			return pageVisible( gate, fieldsById, submittedValues, visiting || {} );
+		} );
+	}
+
+	function pageVisible( gate, fieldsById, submittedValues, visiting ) {
+		var conditions = gate && Array.isArray( gate.conditions ) ? gate.conditions : [];
+
+		if ( 0 === conditions.length ) {
+			return true;
+		}
+
+		var key = '_lf_page:' + ( parseInt( gate.index, 10 ) || 0 );
+
+		if ( visiting[ key ] ) {
+			guardHits++;
+
+			return true;
+		}
+
+		var nextVisiting = copyVisiting( visiting );
+
+		nextVisiting[ key ] = true;
+
+		return conditionsHold( conditions, gate.cond_logic, fieldsById, submittedValues, nextVisiting );
+	}
+
+	function copyVisiting( visiting ) {
+		var copy = {};
+
+		for ( var key in visiting ) {
+			if ( Object.prototype.hasOwnProperty.call( visiting, key ) ) {
+				copy[ key ] = visiting[ key ];
+			}
+		}
+
+		return copy;
+	}
+
+	/**
+	 * Se un elenco di condizioni (di un campo o di una pagina) è soddisfatto, combinato con `and`/`or`.
+	 *
+	 * @param {Object[]} conditions      Condizioni (`target`/`type`/`val`).
+	 * @param {string}   logic           `or`, altrimenti `and`.
+	 * @param {Object}   fieldsById      Tutti i campi di primo livello, indicizzati per id.
+	 * @param {Object}   submittedValues Valori correnti, indicizzati per id di campo.
+	 * @param {Object}   visiting        Guardia anti-ciclo.
+	 * @return {boolean}
+	 */
+	function conditionsHold( conditions, logic, fieldsById, submittedValues, visiting ) {
 		var results = conditions.map( function ( condition ) {
-			return evaluateCondition( condition, fieldsById, submittedValues, nextVisiting );
+			return evaluateCondition( condition, fieldsById, submittedValues, visiting );
 		} );
 
 		if ( 0 === results.length ) {
@@ -278,7 +392,8 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	LFF.Conditions = {
-		isFieldVisible: isFieldVisible
+		isFieldVisible: isFieldVisible,
+		isPageVisible: isPageVisible
 	};
 
 	LFF.Numbers = {

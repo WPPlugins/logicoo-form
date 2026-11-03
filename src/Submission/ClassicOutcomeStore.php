@@ -73,6 +73,8 @@ final class ClassicOutcomeStore {
 				'errors'       => $result->errors(),
 				'field_errors' => $result->field_errors(),
 				'values'       => $result->is_success() ? array() : $result->values(),
+				// QC-006 — messaggio dell'esito ('' = messaggio generico).
+				'message'      => (string) ( $result->outcome()['message'] ?? '' ),
 			),
 			self::TTL
 		);
@@ -84,7 +86,7 @@ final class ClassicOutcomeStore {
 	 * L'esito destinato a questo formulario, se l'URL ne porta il token; cancellato alla lettura.
 	 *
 	 * @param int $form_id Id del formulario che si sta mostrando.
-	 * @return array{form_id: int, success: bool, reference: string, errors: string[], field_errors: array<string, string[]>, values: array<string, mixed>}|null
+	 * @return array{form_id: int, success: bool, reference: string, errors: string[], field_errors: array<string, string[]>, values: array<string, mixed>, message: ?string}|null
 	 */
 	public static function take( int $form_id ): ?array {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- il token stesso è il segreto; solo lettura.
@@ -111,6 +113,8 @@ final class ClassicOutcomeStore {
 			'errors'       => array_map( 'strval', (array) ( $outcome['errors'] ?? array() ) ),
 			'field_errors' => (array) ( $outcome['field_errors'] ?? array() ),
 			'values'       => (array) ( $outcome['values'] ?? array() ),
+			// `null` per un esito salvato prima della 1.4.0: vale ancora il testo del form.
+			'message'      => isset( $outcome['message'] ) ? (string) $outcome['message'] : null,
 		);
 	}
 }

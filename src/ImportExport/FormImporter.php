@@ -14,12 +14,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 use LogicooForm\Email\NotificationRepository;
 use LogicooForm\Email\RecipientResolver;
 use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Form\AddonConfig;
 use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormMetaSchema;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
 use LogicooForm\Form\FormStructure;
 use LogicooForm\Form\LimitRuleRepository;
+use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Form\StructureSanitizer;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
@@ -178,6 +180,8 @@ final class FormImporter {
 		self::apply_limits( $post_id, $data['limits'] ?? null );
 		// QC-001 — un file senza la chiave (versione precedente) lascia tutte le funzioni spente.
 		FormFeatures::import( $post_id, $data['features'] ?? null );
+		// QC-022 — configurazione strutturata delle funzioni degli addon.
+		AddonConfig::import( $post_id, $data['addon_config'] ?? null );
 
 		return array(
 			'success' => true,
@@ -190,11 +194,14 @@ final class FormImporter {
 	 * l'importazione (B-06): il form nasce in bozza e l'amministratore vede a
 	 * chi scriverebbe prima di pubblicarlo.
 	 *
+	 * Raccoglie To, Cc e Bcc insieme (PF-016): conta chi riceve, non in quale
+	 * intestazione.
+	 *
 	 * @param int $form_id ID del formulario.
-	 * @return array<int, array{subject: string, to: string, field_label: string|null}>
-	 *         `field_label` è l'etichetta del campo quando il destinatario è
-	 *         l'indirizzo scritto dal visitatore (stringa vuota se il campo non
-	 *         esiste più), `null` per un indirizzo fisso.
+	 * @return array<int, array{subject: string, addresses: array<int, string>, fields: array<int, array{id: string, label: string}>}>
+	 *         `addresses` sono gli indirizzi fissi così come scritti; `fields` i
+	 *         campi il cui valore diventa un destinatario, con l'etichetta
+	 *         (stringa vuota se il campo non esiste più).
 	 */
 	public static function notification_recipients( int $form_id ): array {
 		/** @var NotificationRepository $notifications */
@@ -206,17 +213,54 @@ final class FormImporter {
 		$summary = array();
 
 		foreach ( $notifications->get_notifications( $form_id ) as $notification ) {
-			$to       = (string) ( $notification['to'] ?? '' );
-			$field_id = RecipientResolver::field_reference( $to );
+			$addresses = array();
+			$refs      = array();
+
+			foreach ( array( 'to', 'cc', 'bcc' ) as $key ) {
+				$raw       = (string) ( $notification[ $key ] ?? '' );
+				$addresses = array_merge( $addresses, RecipientResolver::fixed_entries( $raw ) );
+				$refs      = array_merge( $refs, RecipientResolver::field_references( $raw ) );
+			}
 
 			$summary[] = array(
-				'subject'     => (string) ( $notification['subject'] ?? '' ),
-				'to'          => $to,
-				'field_label' => null === $field_id ? null : (string) ( $fields[ $field_id ]['label'] ?? '' ),
+				'subject'   => (string) ( $notification['subject'] ?? '' ),
+				'addresses' => array_values( array_unique( $addresses ) ),
+				'fields'    => array_map(
+					static function ( string $field_id ) use ( $fields ): array {
+						return array(
+							'id'    => $field_id,
+							'label' => self::recipient_field_label( $field_id, $fields ),
+						);
+					},
+					array_values( array_unique( $refs ) )
+				),
 			);
 		}
 
 		return $summary;
+	}
+
+	/**
+	 * Etichetta di un campo citato come destinatario; per `{gruppo:riga:campo}` quella del campo del gruppo (PF-019).
+	 *
+	 * @param string                              $field_id Id citato (`RecipientResolver::field_references()`).
+	 * @param array<string, array<string, mixed>> $fields   Campi di primo livello.
+	 * @return string Stringa vuota se il campo non esiste più.
+	 */
+	private static function recipient_field_label( string $field_id, array $fields ): string {
+		$row_ref = RecipientResolver::row_reference( $field_id );
+
+		if ( null === $row_ref ) {
+			return (string) ( $fields[ $field_id ]['label'] ?? '' );
+		}
+
+		foreach ( RepeaterExpander::children( (array) ( $fields[ $row_ref['group'] ] ?? array() ) ) as $child ) {
+			if ( $row_ref['field'] === (string) $child['id'] ) {
+				return (string) ( $child['label'] ?? '' );
+			}
+		}
+
+		return '';
 	}
 
 	/**

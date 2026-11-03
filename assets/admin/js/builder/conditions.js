@@ -1,8 +1,8 @@
 /**
- * Costruttore di Formulario — editor della logica condizionale di un campo.
+ * Costruttore di Formulario — editor della logica condizionale di un campo o di una pagina (PC-002).
  *
  * Solo editing dei dati (`cond_logic`/`conditions`, stesso formato per
- * tutti i campi): la valutazione vera e propria
+ * tutti i campi e per le pagine): la valutazione vera e propria
  * (nascondere/mostrare campi in base alle condizioni) è compito di
  * `Conditions\ConditionEvaluator` (server) e di `assets/frontend/js/conditions.js`
  * (client pubblico).
@@ -65,6 +65,52 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			} );
 	}
 
+	/**
+	 * PC-002 — destinazioni di una condizione di pagina: campi di primo livello e gruppi ("Number of items in…") delle
+	 * pagine precedenti, mai i figli di un gruppo né i campi della pagina stessa o di quelle dopo.
+	 *
+	 * @param {number} pageIndex Indice della pagina.
+	 * @return {Object[]} Voci `{ id, label }`.
+	 */
+	function pageTargetOptions( pageIndex ) {
+		var i18n = LFB.cfg.i18n;
+
+		return LFB.State.getAllFieldsFlat()
+			.filter( function ( entry ) {
+				return entry.pageIndex < pageIndex;
+			} )
+			.map( function ( entry ) {
+				var f = entry.field;
+
+				return {
+					id: f.id,
+					label: 'repeater' === f.type ? ( i18n.numberOfItemsIn || '%s' ).replace( '%s', f.label || f.id ) : f.label
+				};
+			} );
+	}
+
+	/**
+	 * PC-003 — vero se una condizione della pagina punta a un campo che non è tra le sue destinazioni (stessa pagina,
+	 * pagina successiva, figlio di un gruppo o campo eliminato), di solito dopo un riordino. Il builder lo segnala e
+	 * non cambia nulla da sé.
+	 *
+	 * @param {number} pageIndex Indice della pagina.
+	 * @return {boolean}
+	 */
+	function pageHasInvalidTarget( pageIndex ) {
+		var page       = LFB.State.data.pages[ pageIndex ];
+		var conditions = page && Array.isArray( page.conditions ) ? page.conditions : [];
+		var allowed    = {};
+
+		pageTargetOptions( pageIndex ).forEach( function ( option ) {
+			allowed[ option.id ] = true;
+		} );
+
+		return conditions.some( function ( condition ) {
+			return ! condition || ! allowed[ condition.target ];
+		} );
+	}
+
 	function renderConditionRow( i18n, condition, index, options ) {
 		var optionsHtml = options
 			.map( function ( f ) {
@@ -97,17 +143,26 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		);
 	}
 
-	function render( container, field ) {
+	/**
+	 * Editor di una lista di condizioni, per un campo o per una pagina.
+	 *
+	 * @param {HTMLElement} container Contenitore dell'editor.
+	 * @param {Object}      owner     `{ conditions, cond_logic, options, logicName, empty, update( key, value ) }`:
+	 *                                `logicName` è il `name` dei radio AND/OR (unico nella schermata), `empty` un
+	 *                                testo da mostrare senza destinazioni (facoltativo).
+	 */
+	function renderEditor( container, owner ) {
 		var i18n = LFB.cfg.i18n;
-		var conditions = Array.isArray( field.conditions ) ? field.conditions : [];
-		var options = otherFieldOptions( field );
+		var conditions = Array.isArray( owner.conditions ) ? owner.conditions : [];
+		var options = owner.options;
+		var logicName = escAttr( owner.logicName );
 
 		var logicHtml = conditions.length >= 2
 			? (
-				'<label class="logicoo-form-property-row-checkbox"><input type="radio" name="lf-cond-logic" value="and" data-role="cond-logic"' +
-					( 'or' !== field.cond_logic ? ' checked' : '' ) + '> ' + esc( i18n.conditionsLogicAnd ) + '</label>' +
-				'<label class="logicoo-form-property-row-checkbox"><input type="radio" name="lf-cond-logic" value="or" data-role="cond-logic"' +
-					( 'or' === field.cond_logic ? ' checked' : '' ) + '> ' + esc( i18n.conditionsLogicOr ) + '</label>'
+				'<label class="logicoo-form-property-row-checkbox"><input type="radio" name="' + logicName + '" value="and" data-role="cond-logic"' +
+					( 'or' !== owner.cond_logic ? ' checked' : '' ) + '> ' + esc( i18n.conditionsLogicAnd ) + '</label>' +
+				'<label class="logicoo-form-property-row-checkbox"><input type="radio" name="' + logicName + '" value="or" data-role="cond-logic"' +
+					( 'or' === owner.cond_logic ? ' checked' : '' ) + '> ' + esc( i18n.conditionsLogicOr ) + '</label>'
 			)
 			: '';
 
@@ -120,8 +175,9 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		container.innerHTML =
 			logicHtml +
 			conditions.map( function ( c, i ) {
-				return renderConditionRow( i18n, c, i, options );
+				return renderConditionRow( i18n, c, i, withCurrentTarget( options, c ) );
 			} ).join( '' ) +
+			( owner.empty && ! options.length ? '<p class="description">' + esc( owner.empty ) + '</p>' : '' ) +
 			'<button type="button" class="button" data-role="condition-add">' + esc( i18n.addCondition ) + '</button>';
 
 		container.onclick = function ( event ) {
@@ -130,7 +186,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			if ( 'condition-add' === role ) {
 				var next = conditions.slice();
 				next.push( { target: options.length ? options[ 0 ].id : '', type: 'any', val: '' } );
-				LFB.State.updateFieldProperty( field.id, 'conditions', next );
+				owner.update( 'conditions', next );
 				return;
 			}
 
@@ -139,7 +195,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				var idx = parseInt( row.getAttribute( 'data-condition-index' ), 10 );
 				var withoutRemoved = conditions.slice();
 				withoutRemoved.splice( idx, 1 );
-				LFB.State.updateFieldProperty( field.id, 'conditions', withoutRemoved );
+				owner.update( 'conditions', withoutRemoved );
 			}
 		};
 
@@ -147,7 +203,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			var role = event.target.getAttribute( 'data-role' );
 
 			if ( 'cond-logic' === role ) {
-				LFB.State.updateFieldProperty( field.id, 'cond_logic', event.target.value );
+				owner.update( 'cond_logic', event.target.value );
 				return;
 			}
 
@@ -170,9 +226,83 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				updated[ idx ].val = event.target.value;
 			}
 
-			LFB.State.updateFieldProperty( field.id, 'conditions', updated );
+			owner.update( 'conditions', updated );
 		};
 	}
 
-	LFB.Conditions = { render: render };
+	/**
+	 * PC-003 — una destinazione che non è (più) tra quelle proposte resta selezionata e visibile, invece di mostrare
+	 * la prima voce come se fosse scelta: l'etichetta del campo se esiste ancora, altrimenti il suo id.
+	 *
+	 * @param {Object[]} options   Destinazioni proposte.
+	 * @param {Object}   condition Condizione della riga.
+	 * @return {Object[]}
+	 */
+	function withCurrentTarget( options, condition ) {
+		var target = condition && condition.target ? String( condition.target ) : '';
+
+		if ( '' === target || options.some( function ( option ) {
+			return option.id === target;
+		} ) ) {
+			return options;
+		}
+
+		var field = LFB.State.getField( target );
+
+		return [ { id: target, label: field && field.label ? field.label : target } ].concat( options );
+	}
+
+	/**
+	 * Condizioni di un campo (pannello delle proprietà).
+	 *
+	 * @param {HTMLElement} container Contenitore dell'editor.
+	 * @param {Object}      field     Campo.
+	 */
+	function render( container, field ) {
+		renderEditor( container, {
+			conditions: field.conditions,
+			cond_logic: field.cond_logic,
+			options: otherFieldOptions( field ),
+			logicName: 'lf-cond-logic',
+			update: function ( key, value ) {
+				LFB.State.updateFieldProperty( field.id, key, value );
+			}
+		} );
+	}
+
+	/**
+	 * PC-002 — condizioni di una pagina (riquadro sotto la sua intestazione).
+	 *
+	 * @param {HTMLElement} container Contenitore dell'editor.
+	 * @param {number}      pageIndex Indice della pagina.
+	 */
+	function renderForPage( container, pageIndex ) {
+		var page = LFB.State.data.pages[ pageIndex ];
+
+		if ( ! page ) {
+			return;
+		}
+
+		renderEditor( container, {
+			conditions: page.conditions,
+			cond_logic: page.cond_logic,
+			options: pageTargetOptions( pageIndex ),
+			logicName: 'lf-page-cond-logic-' + pageIndex,
+			empty: LFB.cfg.i18n.pageConditionsNoTargets,
+			update: function ( key, value ) {
+				if ( 'cond_logic' === key ) {
+					LFB.State.setPageCondLogic( pageIndex, value );
+				} else {
+					LFB.State.setPageConditions( pageIndex, value );
+				}
+			}
+		} );
+	}
+
+	LFB.Conditions = {
+		render: render,
+		renderForPage: renderForPage,
+		pageTargetOptions: pageTargetOptions,
+		pageHasInvalidTarget: pageHasInvalidTarget
+	};
 } )( window.LogicooFormBuilder );

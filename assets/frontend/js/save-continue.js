@@ -267,6 +267,8 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 				if ( json && json.success ) {
 					closeDialog( backdrop );
 					input.value = '';
+					// QC-016: bozza salvata (per esempio la pausa del timer di un quiz).
+					controller.emit( 'draft-saved', {} );
 
 					var successContainer = document.createElement( 'div' );
 					successContainer.textContent = ( json.data && json.data.message ) || i18n.saveContinueSuccess || 'Progressi salvati.';
@@ -329,6 +331,8 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		}
 
 		prefillFields( controller, resumeConfig.entryData || {} );
+		// QC-016: form riaperto da un link di ripresa; arriva prima di `logicoo-form:ready`.
+		controller.emit( 'draft-resumed', {} );
 		controller.saveContinueResumePageIndex = 'number' === typeof resumeConfig.pageIndex ? resumeConfig.pageIndex : 0;
 	}
 
@@ -343,8 +347,9 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * @return {void}
 	 */
 	function goToResumedPage( controller ) {
-		if ( controller.pages.length > 1 && controller.saveContinueResumePageIndex ) {
-			controller.goTo( controller.saveContinueResumePageIndex );
+		// PC-007 — una pagina salvata che ora è nascosta porta alla visibile più vicina.
+		if ( controller.saveContinueResumePageIndex ) {
+			controller.goToNearestVisible( controller.saveContinueResumePageIndex );
 		}
 	}
 

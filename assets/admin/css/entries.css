@@ -294,3 +294,9 @@
 .logicoo-form-entries-modal-footer .button-primary:focus {
 	box-shadow: 0 0 0 1px var(--lf-accent);
 }
+
+/* EM-001: il corpo della modale prende il fuoco da tastiera per scorrere; il contorno sta dentro il bordo. */
+.logicoo-form-entries-modal-body:focus-visible {
+	outline: 2px solid var(--lf-accent);
+	outline-offset: -2px;
+}

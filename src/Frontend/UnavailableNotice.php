@@ -46,6 +46,28 @@ final class UnavailableNotice {
 	}
 
 	/**
+	 * QC-012 — avviso che sostituisce l'intero form quando manca una funzione necessaria di un addon.
+	 *
+	 * @param array<string, string> $lines Righe per chi gestisce i form (`FormFeatures::missing_required()`).
+	 * @return string
+	 */
+	public static function features( array $lines ): string {
+		$details = '';
+
+		if ( Capabilities::current_user_can_manage() ) {
+			foreach ( $lines as $line ) {
+				$details .= '<p>' . esc_html( $line ) . '</p>';
+			}
+		}
+
+		return sprintf(
+			'<div class="logicoo-form logicoo-form-unavailable"><div class="logicoo-form-notice logicoo-form-notice--warning" role="status"><p>%1$s</p>%2$s</div></div>',
+			esc_html( self::message() ),
+			$details
+		);
+	}
+
+	/**
 	 * Avviso al posto di un campo con una condizione, nello stesso contenitore che `form-core.js` mostra e nasconde
 	 * con le condizioni.
 	 *

@@ -16,6 +16,7 @@ use LogicooForm\Form\FormStructure;
 use LogicooForm\Plugin;
 use LogicooForm\Settings\SettingsRepository;
 use LogicooForm\Storage\ProtectedFileStorage;
+use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Validation\ServerValidationPipeline;
 
 /**
@@ -41,6 +42,12 @@ use LogicooForm\Validation\ServerValidationPipeline;
 final class EntryPdfBuilder {
 
 	/**
+	 * Sezioni e righe per sezione lette dal filtro `logicoo_form_pdf_sections` (QC-008).
+	 */
+	private const MAX_ADDON_SECTIONS = 20;
+	private const MAX_ADDON_ROWS     = 200;
+
+	/**
 	 * @param FormStructure        $structure   Struttura del formulario.
 	 * @param array<string, mixed> $entry_data  Dati salvati della submission (già sanitizzati).
 	 * @param string               $form_title  Titolo del form.
@@ -48,9 +55,10 @@ final class EntryPdfBuilder {
 	 * @param string               $header_text Testo di intestazione personalizzato (PD-004), stringa vuota se non configurato.
 	 * @param string               $footer_text Testo di piè di pagina personalizzato (PD-004), stringa vuota se non configurato.
 	 * @param int                  $logo_id     Id dell'allegato Libreria media da mostrare in cima al documento (PD-003/PD-004), `0` se non configurato.
+	 * @param int                  $form_id     Id del form, per i punti di estensione degli addon (QC-007/QC-008); `0` = nessuno.
 	 * @return string Documento HTML completo, pronto per `Pdf\PdfRenderer::render()`.
 	 */
-	public static function build_html( FormStructure $structure, array $entry_data, string $form_title, string $reference, string $header_text, string $footer_text, int $logo_id = 0 ): string {
+	public static function build_html( FormStructure $structure, array $entry_data, string $form_title, string $reference, string $header_text, string $footer_text, int $logo_id = 0, int $form_id = 0 ): string {
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
 		$page_titles  = PlaceholderReplacer::resolve_page_titles( $structure );
 		// Stesso filtro di esclusione (`exclude_from_data`) già applicato alle notifiche email — PD-004
@@ -89,7 +97,64 @@ final class EntryPdfBuilder {
 			}
 		}
 
-		return self::document_html( $form_title, $rows_html, $header_text, $footer_text, $reference, self::formatted_date(), self::logo_html( $logo_id ) );
+		// QC-004 — risultati degli addon, dopo i campi, con le etichette salvate.
+		$results = EntryDataKeys::split( $entry_data )['results'];
+
+		if ( array() !== $results ) {
+			$rows_html .= sprintf( '<tr><th colspan="2" class="lf-pdf-group">%s</th></tr>', esc_html__( 'Results', 'logicoo-form' ) );
+
+			foreach ( $results as $items ) {
+				foreach ( $items as $item ) {
+					$rows_html .= sprintf( '<tr><th>%1$s</th><td>%2$s</td></tr>', esc_html( $item['label'] ), esc_html( $item['value'] ) );
+				}
+			}
+		}
+
+		$placeholders = array();
+
+		if ( $form_id > 0 ) {
+			$rows_html   .= self::addon_sections_html( $form_id, $entry_data );
+			$placeholders = PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'pdf', array_keys( $fields_by_id ) );
+		}
+
+		return self::document_html( $form_title, $rows_html, $header_text, $footer_text, $reference, self::formatted_date(), self::logo_html( $logo_id ), $placeholders );
+	}
+
+	/**
+	 * QC-008 — sezioni in più di un addon, dopo i risultati: un titolo e righe "etichetta / valore" in testo.
+	 *
+	 * @param int                  $form_id    Id del form.
+	 * @param array<string, mixed> $entry_data Dati salvati della risposta.
+	 * @return string
+	 */
+	private static function addon_sections_html( int $form_id, array $entry_data ): string {
+		/**
+		 * Sezioni in più del PDF di una risposta (QC-008).
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param array<int, array{title: string, rows: array<int, array{label: string, value: string}>}> $sections   Sezioni (vuoto).
+		 * @param int                                                                                     $form_id    Id del form.
+		 * @param array<string, mixed>                                                                    $entry_data Dati salvati, risultati compresi.
+		 */
+		$sections = apply_filters( 'logicoo_form_pdf_sections', array(), $form_id, $entry_data );
+		$html     = '';
+
+		foreach ( is_array( $sections ) ? array_slice( $sections, 0, self::MAX_ADDON_SECTIONS ) : array() as $section ) {
+			if ( ! is_array( $section ) || ! isset( $section['title'] ) || ! is_scalar( $section['title'] ) || ! is_array( $section['rows'] ?? null ) ) {
+				continue;
+			}
+
+			$html .= sprintf( '<tr><th colspan="2" class="lf-pdf-group">%s</th></tr>', esc_html( (string) $section['title'] ) );
+
+			foreach ( array_slice( $section['rows'], 0, self::MAX_ADDON_ROWS ) as $row ) {
+				if ( is_array( $row ) && is_scalar( $row['label'] ?? null ) && is_scalar( $row['value'] ?? null ) ) {
+					$html .= sprintf( '<tr><th>%1$s</th><td>%2$s</td></tr>', esc_html( (string) $row['label'] ), nl2br( esc_html( (string) $row['value'] ), false ) );
+				}
+			}
+		}
+
+		return $html;
 	}
 
 	/**
@@ -235,18 +300,20 @@ final class EntryPdfBuilder {
 	}
 
 	/**
-	 * @param string $form_title     Titolo del form.
-	 * @param string $rows_html      Righe `<tr>` già costruite (etichetta/valore).
-	 * @param string $header_text    Testo di intestazione personalizzato, stringa vuota se assente.
-	 * @param string $footer_text    Testo di piè di pagina personalizzato, stringa vuota se assente.
-	 * @param string $reference      Numero di riferimento della submission.
-	 * @param string $formatted_date Data/ora già formattata.
-	 * @param string $logo_html      Markup `<img>` del logo già pronto (`self::logo_html()`), stringa vuota se nessun logo.
+	 * @param string                $form_title     Titolo del form.
+	 * @param string                $rows_html      Righe `<tr>` già costruite (etichetta/valore).
+	 * @param string                $header_text    Testo di intestazione personalizzato, stringa vuota se assente.
+	 * @param string                $footer_text    Testo di piè di pagina personalizzato, stringa vuota se assente.
+	 * @param string                $reference      Numero di riferimento della submission.
+	 * @param string                $formatted_date Data/ora già formattata.
+	 * @param string                $logo_html      Markup `<img>` del logo già pronto (`self::logo_html()`), stringa vuota se nessun logo.
+	 * @param array<string, string> $placeholders Segnaposto degli addon per intestazione e piè di pagina (QC-007/QC-008), già escapati.
 	 * @return string
 	 */
-	private static function document_html( string $form_title, string $rows_html, string $header_text, string $footer_text, string $reference, string $formatted_date, string $logo_html = '' ): string {
-		$header_html = '' !== trim( $header_text ) ? '<p class="lf-pdf-header-text">' . nl2br( esc_html( $header_text ) ) . '</p>' : '';
-		$footer_html = '' !== trim( $footer_text ) ? '<p>' . nl2br( esc_html( $footer_text ) ) . '</p>' : '';
+	private static function document_html( string $form_title, string $rows_html, string $header_text, string $footer_text, string $reference, string $formatted_date, string $logo_html = '', array $placeholders = array() ): string {
+		// I segnaposto si sostituiscono dopo l'escape del testo dell'amministratore: le parentesi graffe non cambiano.
+		$header_html = '' !== trim( $header_text ) ? '<p class="lf-pdf-header-text">' . strtr( nl2br( esc_html( $header_text ) ), $placeholders ) . '</p>' : '';
+		$footer_html = '' !== trim( $footer_text ) ? '<p>' . strtr( nl2br( esc_html( $footer_text ) ), $placeholders ) . '</p>' : '';
 
 		$meta_line = sprintf(
 			/* translators: 1: reference number of the entry, 2: date and time of the submission. */

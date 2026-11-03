@@ -38,6 +38,8 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 		return {
 			id: randomId(),
 			to: '',
+			cc: '',
+			bcc: '',
 			reply_to: '',
 			subject: '',
 			body: '',
@@ -59,6 +61,8 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			if ( item && 'object' === typeof item ) {
 				notification.id         = 'string' === typeof item.id && item.id ? item.id : notification.id;
 				notification.to         = 'string' === typeof item.to ? item.to : '';
+				notification.cc         = 'string' === typeof item.cc ? item.cc : '';
+				notification.bcc        = 'string' === typeof item.bcc ? item.bcc : '';
 				notification.reply_to   = 'string' === typeof item.reply_to ? item.reply_to : '';
 				notification.subject    = 'string' === typeof item.subject ? item.subject : '';
 				notification.body       = 'string' === typeof item.body ? item.body : '';
@@ -145,6 +149,24 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			.join( '' );
 	}
 
+	/**
+	 * Voci del menu "Reply-To" (RA-001, RA-004, `Admin\Assets::reply_to_options()`): campi di primo livello, poi un
+	 * `<optgroup>` per gruppo ripetibile con la riga 1 e tutte le righe di ogni campo Email. Un valore salvato che non è
+	 * fra le voci non è selezionato, quindi il menu mostra "— none —".
+	 */
+	function replyToOptionsHtml( selectedId ) {
+		var data = cfg.replyTo || { fields: [], groups: [] };
+		var option = function ( item ) {
+			var selected = item.id === selectedId ? ' selected' : '';
+			return '<option value="' + escapeAttr( item.id ) + '"' + selected + '>' + escapeHtml( item.label || item.id ) + '</option>';
+		};
+
+		return ( data.fields || [] ).map( option ).join( '' ) +
+			( data.groups || [] ).map( function ( group ) {
+				return '<optgroup label="' + escapeAttr( group.label ) + '">' + ( group.options || [] ).map( option ).join( '' ) + '</optgroup>';
+			} ).join( '' );
+	}
+
 	function renderConditionRow( notification, condition, index ) {
 		var operatorsHtml = OPERATORS
 			.map( function ( op ) {
@@ -208,9 +230,20 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 					'<input type="text" data-role="to" value="' + escapeAttr( notification.to ) + '">' +
 					'<small>' + escapeHtml( cfg.i18n.toHint ) + '</small>' +
 				'</label>' +
+				// PF-012: stessa sintassi del destinatario, facoltativi.
+				'<label class="logicoo-form-notification-field">' +
+					'<span>' + escapeHtml( cfg.i18n.cc ) + '</span>' +
+					'<input type="text" data-role="cc" value="' + escapeAttr( notification.cc ) + '">' +
+					'<small>' + escapeHtml( cfg.i18n.ccBccHint ) + '</small>' +
+				'</label>' +
+				'<label class="logicoo-form-notification-field">' +
+					'<span>' + escapeHtml( cfg.i18n.bcc ) + '</span>' +
+					'<input type="text" data-role="bcc" value="' + escapeAttr( notification.bcc ) + '">' +
+					'<small>' + escapeHtml( cfg.i18n.ccBccHint ) + '</small>' +
+				'</label>' +
 				'<label class="logicoo-form-notification-field">' +
 					'<span>' + escapeHtml( cfg.i18n.replyTo ) + '</span>' +
-					'<select data-role="reply_to"><option value="">' + escapeHtml( cfg.i18n.replyToNone ) + '</option>' + fieldOptionsHtml( notification.reply_to ) + '</select>' +
+					'<select data-role="reply_to"><option value="">' + escapeHtml( cfg.i18n.replyToNone ) + '</option>' + replyToOptionsHtml( notification.reply_to ) + '</select>' +
 				'</label>' +
 				'<label class="logicoo-form-notification-field">' +
 					'<span>' + escapeHtml( cfg.i18n.subject ) + '</span>' +
@@ -322,7 +355,7 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			return;
 		}
 
-		if ( 'to' === role || 'reply_to' === role || 'subject' === role || 'body' === role || 'attach_files' === role ) {
+		if ( 'to' === role || 'cc' === role || 'bcc' === role || 'reply_to' === role || 'subject' === role || 'body' === role || 'attach_files' === role ) {
 			State.update( notificationId, role, event.target.value );
 			return;
 		}
@@ -393,4 +426,5 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 	}
 
 	LFN.State = State;
+	LFN.replyToOptionsHtml = replyToOptionsHtml;
 } )( window.LogicooFormNotifications, window.LogicooFormNotificationsData || { fields: [], i18n: {} } );

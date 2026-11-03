@@ -53,6 +53,11 @@ use LogicooForm\Support\EntryDataKeys;
 final class PlaceholderReplacer {
 
 	/**
+	 * Voci lette dal filtro `logicoo_form_placeholders` per ogni testo.
+	 */
+	private const MAX_ADDON_PLACEHOLDERS = 100;
+
+	/**
 	 * Costruisce la mappa dei valori sostituibili, indicizzata per id di
 	 * campo — **appiattendo** i sotto-campi `text2col` sotto il proprio id
 	 * indipendente (`sub.id`) — ogni sotto-campo genera una propria chiave,
@@ -163,7 +168,103 @@ final class PlaceholderReplacer {
 			}
 		}
 
+		// QC-004 — risultati degli addon come segnaposto `{addon:slug:chiave}` (attivi anche con l'addon spento) e come
+		// valori per le condizioni delle notifiche; non entrano in `{all_fields}`/`{summary}` né fra i campi del PDF.
+		foreach ( EntryDataKeys::split( $entry_data )['results'] as $addon => $items ) {
+			foreach ( $items as $key => $item ) {
+				$context[ self::result_id( (string) $addon, (string) $key ) ] = array(
+					'label'            => $item['label'],
+					'value'            => $item['value'],
+					'page'             => '',
+					'present'          => true,
+					'placeholder_only' => true,
+					'result'           => true,
+				);
+			}
+		}
+
 		return $context;
+	}
+
+	/**
+	 * Id di un risultato di un addon nel contesto e nelle condizioni delle notifiche: `addon:{slug}:{chiave}`.
+	 *
+	 * @param string $addon Slug dell'addon.
+	 * @param string $key   Chiave del risultato.
+	 * @return string
+	 */
+	public static function result_id( string $addon, string $key ): string {
+		return 'addon:' . $addon . ':' . $key;
+	}
+
+	/**
+	 * QC-007 (`docs/ARCHITECTURE.md` §34.3) — segnaposto degli addon per un testo, già pronti per quel contesto:
+	 * `{addon:slug:chiave}` dei risultati salvati (attivi anche con l'addon spento) più le voci del filtro
+	 * `logicoo_form_placeholders`. Nome `[a-z][a-z0-9_]*` con al più un suffisso `:[a-z0-9_-]+`; mai `ref`, `all_fields`,
+	 * `summary` né l'id di un campo del form (vince il campo). Valore in testo con `esc_html()` (nell'oggetto: testo su
+	 * una riga); HTML con `wp_kses_post()` solo se l'addon lo chiede e il contesto lo ammette (`email_body`, `message`,
+	 * `pdf`). Va applicato insieme ai valori dei campi, in un solo `strtr()`: un valore digitato dal visitatore non
+	 * diventa mai un segnaposto di un addon.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param int                  $form_id    Id del form.
+	 * @param array<string, mixed> $entry_data Dati salvati della risposta.
+	 * @param string               $where      `email_subject`, `email_body`, `message` o `pdf`.
+	 * @param string[]             $field_ids  Id dei campi del form.
+	 * @return array<string, string> `{nome}` => testo sostitutivo.
+	 */
+	public static function addon_replacements( int $form_id, array $entry_data, string $where, array $field_ids ): array {
+		$map = array();
+
+		foreach ( EntryDataKeys::split( $entry_data )['results'] as $addon => $items ) {
+			foreach ( $items as $key => $item ) {
+				$map[ '{' . self::result_id( (string) $addon, (string) $key ) . '}' ] = self::addon_text( (string) $item['value'], false, $where );
+			}
+		}
+
+		/**
+		 * Segnaposto di un addon per un testo della risposta (QC-007).
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param array<string, array{value: string, html?: bool}> $placeholders Voci `nome => { value, html }` (vuoto).
+		 * @param int                                              $form_id      Id del form.
+		 * @param array<string, mixed>                             $entry_data   Dati salvati, risultati compresi.
+		 * @param string                                           $where        `email_subject`, `email_body`, `message` o `pdf`.
+		 */
+		$placeholders = apply_filters( 'logicoo_form_placeholders', array(), $form_id, $entry_data, $where );
+
+		if ( ! is_array( $placeholders ) ) {
+			return $map;
+		}
+
+		$reserved = array_fill_keys( array_merge( array( 'ref', 'all_fields', 'summary' ), array_map( 'strval', $field_ids ) ), true );
+		$html_ok  = in_array( $where, array( 'email_body', 'message', 'pdf' ), true );
+
+		foreach ( array_slice( $placeholders, 0, self::MAX_ADDON_PLACEHOLDERS, true ) as $name => $entry ) {
+			if ( ! is_string( $name ) || 1 !== preg_match( '/^[a-z][a-z0-9_]*(:[a-z0-9_-]+)?$/', $name ) || isset( $reserved[ $name ] ) || ! is_array( $entry ) || ! isset( $entry['value'] ) || ! is_scalar( $entry['value'] ) ) {
+				continue;
+			}
+
+			$map[ '{' . $name . '}' ] = self::addon_text( (string) $entry['value'], $html_ok && true === ( $entry['html'] ?? false ), $where );
+		}
+
+		return $map;
+	}
+
+	/**
+	 * @param string $value Valore dell'addon.
+	 * @param bool   $html  Se è HTML ammesso.
+	 * @param string $where Contesto.
+	 * @return string
+	 */
+	private static function addon_text( string $value, bool $html, string $where ): string {
+		if ( 'email_subject' === $where ) {
+			return self::single_line( wp_strip_all_tags( $value ) );
+		}
+
+		return $html ? wp_kses_post( $value ) : esc_html( $value );
 	}
 
 	/**
@@ -286,21 +387,29 @@ final class PlaceholderReplacer {
 	 * @param array<string, array{label: string, value: string}> $context   Valori (`build_context()`).
 	 * @param string                                             $reference Numero di riferimento della submission.
 	 * @param bool                                               $allow_all_fields Se sostituire anche `{all_fields}` e `{summary}`.
+	 * @param array<string, string>                              $addon     Segnaposto degli addon (`addon_replacements()`), prevalgono a parità di nome.
 	 * @return string
 	 */
-	public function replace( string $template, array $context, string $reference, bool $allow_all_fields ): string {
-		$replaced = str_replace( '{ref}', esc_html( $reference ), $template );
-
-		if ( $allow_all_fields ) {
-			$replaced = str_replace( '{all_fields}', self::all_fields_dump( $context ), $replaced );
-			$replaced = str_replace( '{summary}', self::grouped_summary_dump( $context ), $replaced );
-		}
+	public function replace( string $template, array $context, string $reference, bool $allow_all_fields, array $addon = array() ): string {
+		$map = array();
 
 		foreach ( $context as $field_id => $entry ) {
-			$replaced = str_replace( '{' . $field_id . '}', esc_html( $entry['value'] ), $replaced );
+			$map[ '{' . $field_id . '}' ] = esc_html( $entry['value'] );
 		}
 
-		return self::clear_missing_rows( $replaced, $context );
+		if ( $allow_all_fields ) {
+			if ( false !== strpos( $template, '{all_fields}' ) ) {
+				$map['{all_fields}'] = self::all_fields_dump( $context );
+			}
+
+			if ( false !== strpos( $template, '{summary}' ) ) {
+				$map['{summary}'] = self::grouped_summary_dump( $context );
+			}
+		}
+
+		$map['{ref}'] = esc_html( $reference );
+
+		return self::replace_once( $template, $context, array_merge( $map, $addon ) );
 	}
 
 	/**
@@ -311,34 +420,44 @@ final class PlaceholderReplacer {
 	 * @param string                                             $template  Oggetto, come salvato dall'amministratore.
 	 * @param array<string, array{label: string, value: string}> $context   Valori (`build_context()`).
 	 * @param string                                             $reference Numero di riferimento della submission.
+	 * @param array<string, string>                              $addon     Segnaposto degli addon (`addon_replacements()`), prevalgono a parità di nome.
 	 * @return string
 	 */
-	public function replace_subject( string $template, array $context, string $reference ): string {
-		$replaced = str_replace( '{ref}', self::single_line( $reference ), $template );
+	public function replace_subject( string $template, array $context, string $reference, array $addon = array() ): string {
+		$map = array();
 
 		foreach ( $context as $field_id => $entry ) {
-			$replaced = str_replace( '{' . $field_id . '}', self::single_line( $entry['value'] ), $replaced );
+			$map[ '{' . $field_id . '}' ] = self::single_line( $entry['value'] );
 		}
 
-		return self::clear_missing_rows( $replaced, $context );
+		$map['{ref}'] = self::single_line( $reference );
+
+		return self::replace_once( $template, $context, array_merge( $map, $addon ) );
 	}
 
 	/**
-	 * Un segnaposto `{G:N:C}` di un gruppo noto rimasto nel testo (riga N assente, o campo non salvato in quella riga)
-	 * diventa vuoto (RP-016).
+	 * QC-SEC-1: tutti i segnaposto in un solo passaggio (`strtr()`), così un valore che contiene a sua volta un
+	 * `{id}` (digitato dal visitatore, in un dump o in un segnaposto di un addon) resta testo e non viene mai espanso.
+	 * A parità di nome vince l'ultima voce di `$map`. Un segnaposto `{G:N:C}` di un gruppo noto presente nel modello
+	 * ma senza valore (riga N assente, o campo non salvato in quella riga) diventa vuoto (RP-016).
 	 *
-	 * @param string                              $text    Testo già sostituito.
-	 * @param array<string, array<string, mixed>> $context Valori (`build_context()`).
+	 * @param string                              $template Modello dell'amministratore.
+	 * @param array<string, array<string, mixed>> $context  Valori (`build_context()`).
+	 * @param array<string, string>               $map      `{nome}` => testo già pronto per il contesto.
 	 * @return string
 	 */
-	private static function clear_missing_rows( string $text, array $context ): string {
+	private static function replace_once( string $template, array $context, array $map ): string {
 		foreach ( $context as $field_id => $entry ) {
-			if ( isset( $entry['rows'] ) && false !== strpos( $text, '{' . $field_id . ':' ) ) {
-				$text = (string) preg_replace( '/\{' . preg_quote( (string) $field_id, '/' ) . ':\d+:[A-Za-z0-9_-]+\}/', '', $text );
+			if ( isset( $entry['rows'] ) && false !== strpos( $template, '{' . $field_id . ':' ) && preg_match_all( '/\{' . preg_quote( (string) $field_id, '/' ) . ':\d+:[A-Za-z0-9_-]+\}/', $template, $matches ) ) {
+				foreach ( $matches[0] as $placeholder ) {
+					if ( ! isset( $map[ $placeholder ] ) ) {
+						$map[ $placeholder ] = '';
+					}
+				}
 			}
 		}
 
-		return $text;
+		return strtr( $template, $map );
 	}
 
 	/**

@@ -46,7 +46,7 @@ final class IdempotencyStore {
 	 *
 	 * @param int    $form_id Id del formulario.
 	 * @param string $key     Chiave di idempotenza (già validata da `SubmissionRequest::idempotency_key()`).
-	 * @return array{reference: string, entry_id: int}|null
+	 * @return array{reference: string, entry_id: int, outcome: ?array<string, mixed>}|null
 	 */
 	public function find( int $form_id, string $key ): ?array {
 		if ( '' === $key ) {
@@ -62,19 +62,22 @@ final class IdempotencyStore {
 		return array(
 			'reference' => $stored['reference'],
 			'entry_id'  => (int) ( $stored['entry_id'] ?? 0 ),
+			// QC-006 — assente finché l'invio originale non ha calcolato l'esito, o se registrato prima della 1.4.0.
+			'outcome'   => isset( $stored['outcome'] ) && is_array( $stored['outcome'] ) ? $stored['outcome'] : null,
 		);
 	}
 
 	/**
 	 * Registra l'esito di un invio riuscito.
 	 *
-	 * @param int    $form_id   Id del formulario.
-	 * @param string $key       Chiave di idempotenza.
-	 * @param string $reference Numero di riferimento dell'invio.
-	 * @param int    $entry_id  Id della risposta (0 con `disable_storage`).
+	 * @param int                       $form_id   Id del formulario.
+	 * @param string                    $key       Chiave di idempotenza.
+	 * @param string                    $reference Numero di riferimento dell'invio.
+	 * @param int                       $entry_id  Id della risposta (0 con `disable_storage`).
+	 * @param array<string, mixed>|null $outcome Esito mostrato (QC-006), registrato dopo il filtro.
 	 * @return void
 	 */
-	public function remember( int $form_id, string $key, string $reference, int $entry_id ): void {
+	public function remember( int $form_id, string $key, string $reference, int $entry_id, ?array $outcome = null ): void {
 		if ( '' === $key ) {
 			return;
 		}
@@ -84,6 +87,7 @@ final class IdempotencyStore {
 			array(
 				'reference' => $reference,
 				'entry_id'  => $entry_id,
+				'outcome'   => $outcome,
 			),
 			self::TTL
 		);

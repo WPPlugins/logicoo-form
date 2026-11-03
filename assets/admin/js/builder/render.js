@@ -25,6 +25,17 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	 */
 	var draggedFieldId = null;
 
+	/*
+	 * RO-001: indice della pagina trascinata dalla sua maniglia; esclude `draggedFieldId` (un trascinamento alla volta).
+	 */
+	var draggedPageIndex = null;
+
+	/*
+	 * PC-002: pagine con il riquadro delle condizioni aperto. Legato all'oggetto pagina, non all'indice: segue la
+	 * pagina in un riordino e sparisce con lei. Solo in memoria, come la scelta del campo attivo.
+	 */
+	var openPageConditions = new WeakSet();
+
 	function collapsedStorageKey() {
 		return 'logicoo_form_collapsed_pages_' + LFB.State.formId;
 	}
@@ -44,6 +55,67 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		} catch ( error ) {
 			// sessionStorage non disponibile: la compressione non persiste, nessun impatto funzionale.
 		}
+	}
+
+	/*
+	 * RO-004: lo stato "compressa" è salvato per indice; prima di spostare o eliminare una pagina si rimappa, così
+	 * segue la pagina e nessun indice orfano resta nel salvataggio. Va fatto prima della modifica di stato, che ridisegna.
+	 */
+	function remapCollapsedSet( mapFn ) {
+		saveCollapsedSet( new Set( LFB.PageOrder.remapIndexes( Array.from( getCollapsedSet() ), mapFn ) ) );
+	}
+
+	/**
+	 * Pulsante da mettere a fuoco al prossimo ridisegno (RO-002): la firma di P-14 contiene `data-page-index`, quindi
+	 * dopo uno spostamento ritroverebbe il pulsante nella vecchia posizione, su un'altra pagina.
+	 *
+	 * @type {?{pageIndex: number, action: string}}
+	 */
+	var focusRequest = null;
+
+	/**
+	 * Attesa prima dell'annuncio di uno spostamento (RO-003), in ms: oltre il ridisegno e il ritorno del fuoco, anche
+	 * quando il ridisegno è rinviato a dopo un `change` (P-14, `setTimeout( 0 )`).
+	 *
+	 * @type {number}
+	 */
+	var ANNOUNCE_DELAY = 400;
+
+	/**
+	 * RO-001…RO-004: sposta una pagina, con lo stato "compressa" che la segue, e lo annuncia ai lettori di schermo.
+	 *
+	 * @param {number}  from        Indice attuale.
+	 * @param {number}  to          Indice finale.
+	 * @param {?string} focusAction Pulsante usato da tastiera o clic (`page-move-up`/`page-move-down`), `null` col
+	 *                              trascinamento.
+	 */
+	function movePage( from, to, focusAction ) {
+		var count = LFB.State.data.pages.length;
+
+		if ( from === to || from < 0 || to < 0 || from >= count || to >= count ) {
+			return;
+		}
+
+		remapCollapsedSet( function ( index ) {
+			return LFB.PageOrder.indexAfterMove( index, from, to );
+		} );
+
+		focusRequest = focusAction ? { pageIndex: to, action: focusAction } : null;
+
+		if ( ! LFB.State.movePage( from, to ) || ! window.wp || ! window.wp.a11y || 'function' !== typeof window.wp.a11y.speak ) {
+			return;
+		}
+
+		/*
+		 * L'annuncio parte dopo il ritorno del fuoco sul pulsante (ridisegno, `focusRequest`): NVDA interrompe ciò che
+		 * sta dicendo quando il fuoco cambia, quindi un annuncio fatto prima resterebbe tagliato dopo poche sillabe
+		 * (verificato col log di NVDA, RO-M3); fatto dopo, si accoda al nome del pulsante.
+		 */
+		var message = LFB.cfg.i18n.pageMoved.replace( '%1$d', String( to + 1 ) ).replace( '%2$d', String( count ) );
+
+		setTimeout( function () {
+			window.wp.a11y.speak( message, 'polite' );
+		}, ANNOUNCE_DELAY );
 	}
 
 	function paletteStorageKey() {
@@ -286,6 +358,35 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			? page.fields.map( fieldBlockHtml ).join( '' )
 			: '<p class="logicoo-form-empty-page">' + esc( i18n.noFields ) + '</p>';
 
+		/*
+		 * PC-002/PC-003: il pulsante "Conditions" c'è dalla seconda pagina in poi e su ogni pagina che ne ha già (anche
+		 * la prima dopo un riordino, per poterle togliere); l'avviso segnala una destinazione che non è su una pagina
+		 * precedente, senza cambiare nulla. Niente `aria-controls` (basta `aria-expanded`, pattern "disclosure"): con
+		 * NVDA + Chrome, sul pulsante che ha il fuoco, all'apertura faceva leggere caselle di altre pagine (TP-323).
+		 */
+		var hasConditions = Array.isArray( page.conditions ) && page.conditions.length > 0;
+		var conditionsOpen = openPageConditions.has( page );
+		var conditionsId = 'logicoo-form-page-conditions-' + pageIndex;
+		var warningId = 'logicoo-form-page-conditions-warning-' + pageIndex;
+		var invalidTarget = hasConditions && LFB.Conditions.pageHasInvalidTarget( pageIndex );
+		var label = LFB.PageOrder.pageLabel( i18n, pageIndex, page.title );
+		var conditionsButton = pageIndex > 0 || hasConditions
+			? '<button type="button" class="button logicoo-form-page-conditions-toggle" data-action="page-conditions" aria-expanded="' + conditionsOpen + '"' +
+				( invalidTarget ? ' aria-describedby="' + warningId + '"' : '' ) +
+				' aria-label="' + escAttr( i18n.pageConditionsFor.replace( '%s', function () {
+					return label;
+				} ) ) + '">' + esc( i18n.pageConditions ) + '</button>'
+			: '';
+		var warningHtml = invalidTarget
+			? '<p class="logicoo-form-page-notice" id="' + warningId + '">' + esc( i18n.pageConditionsInvalid ) + '</p>'
+			: '';
+		var conditionsHtml = conditionsOpen
+			? '<fieldset class="logicoo-form-page-conditions" id="' + conditionsId + '">' +
+				'<legend>' + esc( i18n.pageConditionsLegend ) + '</legend>' +
+				'<div data-page-conditions-editor="' + pageIndex + '"></div>' +
+			'</fieldset>'
+			: '';
+
 		return '<div class="logicoo-form-page-card' +
 				( page.disabled ? ' logicoo-form-page-card--disabled' : '' ) +
 				( collapsed ? ' logicoo-form-page-card--collapsed' : '' ) +
@@ -297,11 +398,16 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				'</button>' +
 				'<input type="text" class="logicoo-form-page-title-input" data-action="page-title" placeholder="' + escAttr( i18n.pageTitlePlaceholder ) + '" value="' + escAttr( page.title || '' ) + '">' +
 				( page.disabled ? '<span class="logicoo-form-page-badge">' + esc( i18n.pageDisabledBadge ) + '</span>' : '' ) +
+				( hasConditions ? '<span class="logicoo-form-page-badge logicoo-form-page-badge--conditional">' + esc( i18n.pageConditionalBadge ) + '</span>' : '' ) +
 				'<div class="logicoo-form-page-actions">' +
+					conditionsButton +
+					LFB.PageOrder.controlsHtml( i18n, pageIndex, LFB.State.data.pages.length, page.title ) +
 					'<button type="button" class="button" data-action="toggle-disabled"><span class="screen-reader-text">' + esc( page.disabled ? i18n.enablePage : i18n.disablePage ) + '</span></button>' +
 					( canDelete ? '<button type="button" class="button-link-delete" data-action="delete-page"><span class="logicoo-form-icon" aria-hidden="true"></span><span class="screen-reader-text">' + esc( i18n.deletePage ) + '</span></button>' : '' ) +
 				'</div>' +
 			'</div>' +
+			warningHtml +
+			conditionsHtml +
 			'<div class="logicoo-form-page-body">' + fieldsHtml + '</div>' +
 		'</div>';
 	}
@@ -324,6 +430,12 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		} ).join( '' );
 
 		canvasEl.innerHTML = toolbar + pagesHtml;
+
+		// PC-002: editor delle condizioni nei riquadri aperti, con le etichette collegate come nel pannello.
+		canvasEl.querySelectorAll( '[data-page-conditions-editor]' ).forEach( function ( editor ) {
+			LFB.Conditions.renderForPage( editor, parseInt( editor.getAttribute( 'data-page-conditions-editor' ), 10 ) );
+			linkLabels( editor );
+		} );
 	}
 
 	function renderProperties() {
@@ -360,9 +472,13 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	}
 
 	function countConditions() {
+		var onPages = LFB.State.data.pages.reduce( function ( total, page ) {
+			return total + ( Array.isArray( page.conditions ) ? page.conditions.length : 0 );
+		}, 0 );
+
 		return LFB.State.getAllFieldsDeep().reduce( function ( total, entry ) {
 			return total + ( Array.isArray( entry.field.conditions ) ? entry.field.conditions.length : 0 );
-		}, 0 );
+		}, onPages );
 	}
 
 	function countNotifications() {
@@ -562,6 +678,15 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		restoreFocus( canvasEl, canvasFocus );
 		restoreFocus( propertiesEl, propertiesFocus );
 		lastChangeTarget = null;
+
+		if ( focusRequest ) {
+			var requested = canvasEl.querySelector( '[data-page-index="' + focusRequest.pageIndex + '"] [data-action="' + focusRequest.action + '"]' );
+			focusRequest = null;
+
+			if ( requested ) {
+				requested.focus();
+			}
+		}
 	}
 
 	function flushRender() {
@@ -647,10 +772,36 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				return;
 			}
 
+			if ( 'page-conditions' === action ) {
+				var page = LFB.State.data.pages[ pageIndex ];
+
+				if ( openPageConditions.has( page ) ) {
+					openPageConditions[ 'delete' ]( page );
+				} else if ( page ) {
+					openPageConditions.add( page );
+				}
+
+				renderNow();
+				return;
+			}
+
 			if ( 'delete-page' === action ) {
-				if ( window.confirm( LFB.cfg.i18n.deletePageConfirm ) ) {
+				if ( window.confirm( LFB.cfg.i18n.deletePageConfirm ) && LFB.State.data.pages.length > 1 ) {
+					remapCollapsedSet( function ( index ) {
+						return LFB.PageOrder.indexAfterRemove( index, pageIndex );
+					} );
 					LFB.State.removePage( pageIndex );
 				}
+				return;
+			}
+
+			if ( 'page-move-up' === action || 'page-move-down' === action ) {
+				// `aria-disabled`: su della prima pagina, giù dell'ultima (`LFB.PageOrder.controlsHtml()`).
+				if ( 'true' === trigger.getAttribute( 'aria-disabled' ) ) {
+					return;
+				}
+
+				movePage( pageIndex, pageIndex + ( 'page-move-up' === action ? -1 : 1 ), action );
 				return;
 			}
 
@@ -706,12 +857,47 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		 * troverebbe risalendo con `.closest()`.
 		 */
 		var pressStartedOnHandle = false;
+		var pressStartedOnPageHandle = false;
+
+		/*
+		 * RO-001: la scheda di una pagina è `draggable` solo mentre si preme la sua maniglia (le righe dei campi dentro
+		 * restano le uniche `draggable` stabili); dalla maniglia, nell'intestazione, la scheda è l'antenato
+		 * `draggable` più vicino, quindi è lei a ricevere `dragstart`.
+		 */
+		function clearPageDraggable() {
+			canvasEl.querySelectorAll( '.logicoo-form-page-card[draggable]' ).forEach( function ( card ) {
+				card.removeAttribute( 'draggable' );
+			} );
+		}
 
 		canvasEl.addEventListener( 'mousedown', function ( event ) {
+			var pageHandle = event.target.closest( '[data-action="page-drag-handle"]' );
+
+			clearPageDraggable();
 			pressStartedOnHandle = !! event.target.closest( '[data-action="drag-handle"]' );
+			pressStartedOnPageHandle = !! pageHandle;
+
+			if ( pageHandle ) {
+				pageHandle.closest( '.logicoo-form-page-card' ).setAttribute( 'draggable', 'true' );
+			}
 		} );
 
 		canvasEl.addEventListener( 'dragstart', function ( event ) {
+			if ( pressStartedOnPageHandle ) {
+				var card = event.target.closest( '.logicoo-form-page-card' );
+
+				if ( ! card || event.target !== card ) {
+					event.preventDefault();
+					return;
+				}
+
+				draggedPageIndex = parseInt( card.getAttribute( 'data-page-index' ), 10 );
+				event.dataTransfer.effectAllowed = 'move';
+				event.dataTransfer.setData( 'text/plain', String( draggedPageIndex ) );
+				card.classList.add( 'logicoo-form-page-card--dragging' );
+				return;
+			}
+
 			if ( ! pressStartedOnHandle ) {
 				event.preventDefault();
 				return;
@@ -777,7 +963,49 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		canvasEl.addEventListener( 'dragenter', handleDragOverRow );
 		canvasEl.addEventListener( 'dragover', handleDragOverRow );
 
+		/*
+		 * RO-001: con una pagina trascinata il bersaglio è solo la scheda di un'altra pagina, mai una riga di campo;
+		 * metà superiore o inferiore della scheda = prima o dopo (stessa logica della riga di un campo).
+		 */
+		function pageDropTarget( event, sourceIndex ) {
+			var card = event.target.closest( '.logicoo-form-page-card' );
+
+			if ( ! card || parseInt( card.getAttribute( 'data-page-index' ), 10 ) === sourceIndex ) {
+				return null;
+			}
+
+			var rect = card.getBoundingClientRect();
+
+			return { card: card, index: parseInt( card.getAttribute( 'data-page-index' ), 10 ), isBefore: event.clientY < rect.top + rect.height / 2 };
+		}
+
+		function handleDragOverPage( event ) {
+			if ( null === draggedPageIndex ) {
+				return;
+			}
+
+			var target = pageDropTarget( event, draggedPageIndex );
+
+			if ( ! target ) {
+				return;
+			}
+
+			event.preventDefault();
+			event.dataTransfer.dropEffect = 'move';
+			target.card.classList.toggle( 'logicoo-form-page-card--drag-over-before', target.isBefore );
+			target.card.classList.toggle( 'logicoo-form-page-card--drag-over-after', ! target.isBefore );
+		}
+
+		canvasEl.addEventListener( 'dragenter', handleDragOverPage );
+		canvasEl.addEventListener( 'dragover', handleDragOverPage );
+
 		canvasEl.addEventListener( 'dragleave', function ( event ) {
+			var leftCard = null === draggedPageIndex ? null : event.target.closest( '.logicoo-form-page-card' );
+
+			if ( leftCard && ! leftCard.contains( event.relatedTarget ) ) {
+				leftCard.classList.remove( 'logicoo-form-page-card--drag-over-before', 'logicoo-form-page-card--drag-over-after' );
+			}
+
 			var row = event.target.closest( '[data-field-id]' );
 			var leftBody = event.target.closest( '[data-group-drop]' );
 
@@ -796,7 +1024,24 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			// trascinata con un elemento nuovo — `dragend` (sotto) potrebbe
 			// non arrivare mai a un nodo ormai staccato dal DOM.
 			var sourceFieldId = draggedFieldId;
+			var sourcePageIndex = draggedPageIndex;
 			draggedFieldId = null;
+			draggedPageIndex = null;
+
+			if ( null !== sourcePageIndex ) {
+				var pageTarget = pageDropTarget( event, sourcePageIndex );
+				clearPageDraggable();
+
+				if ( pageTarget ) {
+					event.preventDefault();
+
+					// Posizione d'inserimento fra le pagine attuali, poi indice finale una volta tolta quella spostata.
+					var insertAt = pageTarget.index + ( pageTarget.isBefore ? 0 : 1 );
+					movePage( sourcePageIndex, insertAt > sourcePageIndex ? insertAt - 1 : insertAt, null );
+				}
+
+				return;
+			}
 
 			if ( ! sourceFieldId ) {
 				return;
@@ -842,11 +1087,23 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		// sui nuovi elementi.
 		canvasEl.addEventListener( 'dragend', function () {
 			draggedFieldId = null;
+			draggedPageIndex = null;
+			clearPageDraggable();
 
-			canvasEl.querySelectorAll(
-				'.logicoo-form-field-row--dragging, .logicoo-form-field-row--drag-over-before, .logicoo-form-field-row--drag-over-after, .logicoo-form-group-body--drag-over'
-			).forEach( function ( el ) {
-				el.classList.remove( 'logicoo-form-field-row--dragging', 'logicoo-form-field-row--drag-over-before', 'logicoo-form-field-row--drag-over-after', 'logicoo-form-group-body--drag-over' );
+			var dragClasses = [
+				'logicoo-form-field-row--dragging',
+				'logicoo-form-field-row--drag-over-before',
+				'logicoo-form-field-row--drag-over-after',
+				'logicoo-form-group-body--drag-over',
+				'logicoo-form-page-card--dragging',
+				'logicoo-form-page-card--drag-over-before',
+				'logicoo-form-page-card--drag-over-after'
+			];
+
+			canvasEl.querySelectorAll( '.' + dragClasses.join( ', .' ) ).forEach( function ( el ) {
+				dragClasses.forEach( function ( name ) {
+					el.classList.remove( name );
+				} );
 			} );
 		} );
 

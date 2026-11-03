@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\PostType\FormPostType;
+use LogicooForm\Validation\ServerValidationPipeline;
 
 /**
  * Carica/salva la struttura di un formulario tramite `FormMetaSchema`, ed
@@ -22,6 +23,21 @@ use LogicooForm\PostType\FormPostType;
 final class FormRepository {
 
 	/**
+	 * Struttura risolta e campi di primo livello già calcolati nella richiesta, per form, con la chiave da cui vengono
+	 * (valore salvato e firma del filtro `logicoo_form_resolve_field`).
+	 *
+	 * @var array<int, array{key: string, structure: FormStructure, fields: array<string, array<string, mixed>>}>
+	 */
+	private static array $fields_cache = array();
+
+	/**
+	 * Form di cui si sta calcolando la struttura risolta (rientro dal filtro di un addon).
+	 *
+	 * @var array<int, bool>
+	 */
+	private static array $resolving = array();
+
+	/**
 	 * Carica la struttura di un formulario. Un formulario senza meta
 	 * salvato (es. appena creato) produce la struttura vuota di default.
 	 *
@@ -29,9 +45,106 @@ final class FormRepository {
 	 * @return FormStructure
 	 */
 	public function get_structure( int $form_id ): FormStructure {
+		return FormStructure::from_json( $this->raw_structure( $form_id ) );
+	}
+
+	/**
+	 * Campi di primo livello delle pagine attive, indicizzati per id e nell'ordine del form: lo stesso elenco di
+	 * `ServerValidationPipeline::flatten_fields( get_resolved_structure() )` usato da invio, notifiche, PDF ed esito
+	 * (con i campi sostituiti da `logicoo_form_resolve_field`, SR-002).
+	 *
+	 * API pubblica per gli addon (`docs/ecosystem/CONTRATTO-ADDON.md` §1.1, SD-001): firma e chiavi garantite di ogni
+	 * campo (`id`, `type`, `label` e, se presenti, `options`, `fields`, `sub`) non cambiano nella 1.x. È la struttura
+	 * attuale, non quella del momento di un invio passato. Form inesistente o senza struttura: `array()`.
+	 *
+	 * Il risultato resta in memoria per la richiesta finché il valore salvato non cambia (SD-002,
+	 * `docs/ARCHITECTURE.md` §36.1): il confronto con il meta, già in memoria in WordPress, segue ogni scrittura,
+	 * anche fuori da `save_structure()`. L'array si restituisce per copia.
+	 *
+	 * @param int $form_id ID del post formulario.
+	 * @return array<string, array<string, mixed>>
+	 */
+	public function fields_by_id( int $form_id ): array {
+		return $this->resolved( $form_id )['fields'];
+	}
+
+	/**
+	 * Struttura delle letture di esecuzione (SR-002, `docs/ARCHITECTURE.md` §45): quella salvata, con i campi di primo
+	 * livello sostituiti dal filtro `logicoo_form_resolve_field` (`FieldResolver`). La usano pagina pubblica, invio,
+	 * bozze, notifiche, PDF, Risposte, esito e privacy; builder, importazione, esportazione e salvataggio restano su
+	 * `get_structure()`. Senza filtri è uguale a `get_structure()`.
+	 *
+	 * @param int $form_id ID del post formulario.
+	 * @return FormStructure
+	 */
+	public function get_resolved_structure( int $form_id ): FormStructure {
+		return $this->resolved( $form_id )['structure'];
+	}
+
+	/**
+	 * Solo le pagine attive della struttura risolta (`get_resolved_structure()`).
+	 *
+	 * @param int $form_id ID del post formulario.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function get_resolved_active_pages( int $form_id ): array {
+		return $this->get_resolved_structure( $form_id )->active_pages();
+	}
+
+	/**
+	 * Struttura risolta e campi di primo livello, in memoria per la richiesta finché non cambiano il valore salvato o le
+	 * funzioni agganciate al filtro (SR-004, SD-002). Se il filtro di un addon rilegge lo stesso form mentre lo si
+	 * risolve, riceve la struttura salvata invece di un ciclo.
+	 *
+	 * @param int $form_id ID del post formulario.
+	 * @return array{structure: FormStructure, fields: array<string, array<string, mixed>>}
+	 */
+	private function resolved( int $form_id ): array {
+		$raw = $this->raw_structure( $form_id );
+
+		if ( isset( self::$resolving[ $form_id ] ) ) {
+			$stored = FormStructure::from_json( $raw );
+
+			return array(
+				'structure' => $stored,
+				'fields'    => ServerValidationPipeline::flatten_fields( $stored ),
+			);
+		}
+
+		$key = $raw . "\0" . FieldResolver::signature();
+
+		if ( ! isset( self::$fields_cache[ $form_id ] ) || self::$fields_cache[ $form_id ]['key'] !== $key ) {
+			self::$resolving[ $form_id ] = true;
+
+			try {
+				$structure = FieldResolver::resolve( FormStructure::from_json( $raw ), $form_id );
+			} finally {
+				unset( self::$resolving[ $form_id ] );
+			}
+
+			self::$fields_cache[ $form_id ] = array(
+				'key'       => $key,
+				'structure' => $structure,
+				'fields'    => ServerValidationPipeline::flatten_fields( $structure ),
+			);
+		}
+
+		return array(
+			'structure' => self::$fields_cache[ $form_id ]['structure'],
+			'fields'    => self::$fields_cache[ $form_id ]['fields'],
+		);
+	}
+
+	/**
+	 * JSON della struttura così com'è salvato, stringa vuota se manca.
+	 *
+	 * @param int $form_id ID del post formulario.
+	 * @return string
+	 */
+	private function raw_structure( int $form_id ): string {
 		$raw = get_post_meta( $form_id, FormMetaSchema::STRUCTURE_KEY, true );
 
-		return FormStructure::from_json( is_string( $raw ) ? $raw : '' );
+		return is_string( $raw ) ? $raw : '';
 	}
 
 	/**

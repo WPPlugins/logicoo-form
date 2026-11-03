@@ -40,6 +40,45 @@ use LogicooForm\Support\NumberNormalizer;
 final class ConditionEvaluator {
 
 	/**
+	 * Operatori ammessi in una condizione (`Form\FormStructure` scarta le condizioni di pagina con un altro operatore).
+	 *
+	 * @var string[]
+	 */
+	public const OPERATORS = array( 'any', 'specific', 'not', 'greater', 'gte', 'less' );
+
+	/**
+	 * Campi nascosti per scelta di un addon (QC-009 bis), indicizzati per id: valgono come nascosti da una condizione.
+	 *
+	 * @var array<string, true>
+	 */
+	private array $forced_hidden;
+
+	/**
+	 * PC-SEC-1 — esiti già calcolati durante una valutazione (indicizzati per id di campo), `null` fuori da una
+	 * valutazione. Senza questa memoria il costo raddoppia a ogni anello di una catena di condizioni (pagine il cui
+	 * cancello ha due condizioni sulla pagina prima: 2^N).
+	 *
+	 * @var array<string, bool>|null
+	 */
+	private ?array $memo = null;
+
+	/**
+	 * Volte in cui la guardia anti-ciclo ha risposto durante la valutazione in corso: un esito si ricorda solo se il
+	 * suo calcolo non l'ha mai attivata, perché solo allora non dipende dal percorso che l'ha raggiunto (in un ciclo
+	 * l'esito di un campo cambia secondo il campo da cui si parte, come prima di questa memoria).
+	 *
+	 * @var int
+	 */
+	private int $guard_hits = 0;
+
+	/**
+	 * @param string[] $forced_hidden Id dei campi da considerare nascosti in ogni caso (`Submission\VisibleFields`).
+	 */
+	public function __construct( array $forced_hidden = array() ) {
+		$this->forced_hidden = array_fill_keys( $forced_hidden, true );
+	}
+
+	/**
 	 * Indica se un campo è visibile, valutando ricorsivamente le sue
 	 * condizioni (se ne ha) contro i valori inviati.
 	 *
@@ -50,21 +89,94 @@ final class ConditionEvaluator {
 	 * @return bool
 	 */
 	public function is_field_visible( array $field, array $fields_by_id, array $submitted_values, array $visiting = array() ): bool {
+		// La memoria vale per una sola chiamata dall'esterno: campi e valori possono cambiare tra una chiamata e l'altra.
+		if ( null !== $this->memo ) {
+			return $this->field_visible( $field, $fields_by_id, $submitted_values, $visiting );
+		}
+
+		$this->memo       = array();
+		$this->guard_hits = 0;
+
+		try {
+			return $this->field_visible( $field, $fields_by_id, $submitted_values, $visiting );
+		} finally {
+			$this->memo = null;
+		}
+	}
+
+	/**
+	 * Corpo di `is_field_visible()`, con la memoria degli esiti (PC-SEC-1).
+	 *
+	 * @param array<string, mixed>                $field            Configurazione del campo.
+	 * @param array<string, array<string, mixed>> $fields_by_id     Tutti i campi di primo livello, indicizzati per id.
+	 * @param array<string, mixed>                $submitted_values Valori inviati, indicizzati per id di campo.
+	 * @param array<string, bool>                 $visiting         Guardia anti-ciclo.
+	 * @return bool
+	 */
+	private function field_visible( array $field, array $fields_by_id, array $submitted_values, array $visiting ): bool {
 		$field_id = (string) ( $field['id'] ?? '' );
+
+		if ( '' !== $field_id && isset( $this->forced_hidden[ $field_id ] ) ) {
+			return false;
+		}
+
+		if ( '' !== $field_id && isset( $this->memo[ $field_id ] ) ) {
+			return $this->memo[ $field_id ];
+		}
 
 		// Guardia anti-ciclo: se una catena di dipendenze tornasse su un campo
 		// già in valutazione (configurazione errata del builder, non prevenuta
 		// a monte), lo si considera visibile invece di ricorrere all'infinito —
 		// difesa, non un caso atteso in una struttura valida.
 		if ( '' !== $field_id && isset( $visiting[ $field_id ] ) ) {
+			++$this->guard_hits;
+
 			return true;
 		}
+
+		$hits_before = $this->guard_hits;
+		$visible     = $this->compute_visibility( $field, $field_id, $fields_by_id, $submitted_values, $visiting );
+
+		if ( '' !== $field_id && $hits_before === $this->guard_hits ) {
+			$this->memo[ $field_id ] = $visible;
+		}
+
+		return $visible;
+	}
+
+	/**
+	 * Gruppo, cancello della pagina e condizioni proprie di un campo.
+	 *
+	 * @param array<string, mixed>                $field            Configurazione del campo.
+	 * @param string                              $field_id         Id del campo (anche vuoto).
+	 * @param array<string, array<string, mixed>> $fields_by_id     Tutti i campi di primo livello, indicizzati per id.
+	 * @param array<string, mixed>                $submitted_values Valori inviati, indicizzati per id di campo.
+	 * @param array<string, bool>                 $visiting         Guardia anti-ciclo.
+	 * @return bool
+	 */
+	private function compute_visibility( array $field, string $field_id, array $fields_by_id, array $submitted_values, array $visiting ): bool {
 
 		// RP-012 — un campo di una riga è nascosto se il suo gruppo è nascosto (`Form\RepeaterExpander`).
 		$parent_id = (string) ( $field['_lf_parent'] ?? '' );
 
-		if ( '' !== $parent_id && isset( $fields_by_id[ $parent_id ] ) && ! $this->is_field_visible( $fields_by_id[ $parent_id ], $fields_by_id, $submitted_values, $visiting ) ) {
+		if ( '' !== $parent_id && isset( $fields_by_id[ $parent_id ] ) && ! $this->field_visible( $fields_by_id[ $parent_id ], $fields_by_id, $submitted_values, $visiting ) ) {
 			return false;
+		}
+
+		// PC-002 — un campo di una pagina nascosta è nascosto: le condizioni della pagina (`_lf_page`, messe da
+		// `ServerValidationPipeline::flatten_fields()`) sono un cancello in più, con la stessa logica di quelle del campo.
+		$page = $field['_lf_page'] ?? null;
+
+		if ( is_array( $page ) && ! empty( $page['conditions'] ) ) {
+			$page_key = '_lf_page:' . (int) ( $page['index'] ?? 0 );
+
+			// Guardia anti-ciclo: una condizione di pagina che punta a un campo della stessa pagina (configurazione
+			// segnalata dal builder) la considera soddisfatta invece di ricorrere all'infinito.
+			if ( isset( $visiting[ $page_key ] ) ) {
+				++$this->guard_hits;
+			} elseif ( ! $this->conditions_hold( (array) $page['conditions'], (string) ( $page['cond_logic'] ?? 'and' ), $fields_by_id, $submitted_values, array( $page_key => true ) + $visiting ) ) {
+				return false;
+			}
 		}
 
 		$conditions = (array) ( $field['conditions'] ?? array() );
@@ -77,7 +189,20 @@ final class ConditionEvaluator {
 			$visiting[ $field_id ] = true;
 		}
 
-		$logic   = 'or' === ( $field['cond_logic'] ?? 'and' ) ? 'or' : 'and';
+		return $this->conditions_hold( $conditions, (string) ( $field['cond_logic'] ?? 'and' ), $fields_by_id, $submitted_values, $visiting );
+	}
+
+	/**
+	 * Se un elenco di condizioni (di un campo o di una pagina) è soddisfatto, combinato con `and`/`or`.
+	 *
+	 * @param array<int, mixed>                   $conditions       Condizioni (`target`/`type`/`val`); voci non array ignorate.
+	 * @param string                              $logic            `or`, altrimenti `and`.
+	 * @param array<string, array<string, mixed>> $fields_by_id     Tutti i campi di primo livello, indicizzati per id.
+	 * @param array<string, mixed>                $submitted_values Valori inviati, indicizzati per id di campo.
+	 * @param array<string, bool>                 $visiting         Guardia anti-ciclo.
+	 * @return bool `true` anche se non resta nessuna condizione valutabile.
+	 */
+	private function conditions_hold( array $conditions, string $logic, array $fields_by_id, array $submitted_values, array $visiting ): bool {
 		$results = array();
 
 		foreach ( $conditions as $condition ) {
@@ -111,7 +236,7 @@ final class ConditionEvaluator {
 
 		// Ricorsione: un campo che dipende da un target a sua volta nascosto
 		// non può mai essere soddisfatto.
-		if ( ! $this->is_field_visible( $fields_by_id[ $target_id ], $fields_by_id, $submitted_values, $visiting ) ) {
+		if ( ! $this->field_visible( $fields_by_id[ $target_id ], $fields_by_id, $submitted_values, $visiting ) ) {
 			return false;
 		}
 

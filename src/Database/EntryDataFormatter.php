@@ -59,7 +59,7 @@ final class EntryDataFormatter {
 	 * @return array<string, array<string, mixed>>
 	 */
 	public static function build_field_meta_map( int $form_id, FormRepository $forms ): array {
-		$structure    = $forms->get_structure( $form_id );
+		$structure    = $forms->get_resolved_structure( $form_id );
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
 		$page_titles  = PlaceholderReplacer::resolve_page_titles( $structure );
 		$meta         = array();
@@ -161,6 +161,34 @@ final class EntryDataFormatter {
 			}
 
 			$rows = array_merge( $rows, self::field_rows( $field_id, $value, $meta, $accessory ) );
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * Righe dei risultati degli addon (QC-004), dopo quelle dei campi: id `_results:{addon}:{chiave}`, etichetta e valore
+	 * salvati con la risposta, quindi leggibili anche con l'addon disattivato. Tipo `result`; come "pagina" il titolo
+	 * "Results", sotto cui li raggruppa il dettaglio in wp-admin.
+	 *
+	 * @param array<string, array<string, array{label: string, value: string}>> $results Risultati (`Support\EntryDataKeys::split()`).
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function result_rows( array $results ): array {
+		$rows  = array();
+		$title = __( 'Results', 'logicoo-form' );
+
+		foreach ( $results as $addon => $items ) {
+			foreach ( $items as $key => $item ) {
+				$rows[] = array(
+					'id'    => EntryDataKeys::RESULTS . ':' . $addon . ':' . $key,
+					'label' => '' !== $item['label'] ? $item['label'] : (string) $key,
+					'value' => $item['value'],
+					'page'  => $title,
+					'type'  => 'result',
+					'raw'   => $item['value'],
+				);
+			}
 		}
 
 		return $rows;

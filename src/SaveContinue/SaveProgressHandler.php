@@ -162,7 +162,7 @@ final class SaveProgressHandler {
 
 		/** @var FormRepository $forms */
 		$forms        = Plugin::instance()->container()->get( 'form.repository' );
-		$structure    = $forms->get_structure( $form_id );
+		$structure    = $forms->get_resolved_structure( $form_id );
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
 
 		$request    = SubmissionRequest::from_globals( true );
@@ -191,6 +191,17 @@ final class SaveProgressHandler {
 		if ( ! $mailer->send( $email, $resume_url, $form_id ) ) {
 			wp_send_json_error( array( 'errors' => array( self::mail_failed_error() ) ) );
 		}
+
+		/**
+		 * Bozza di "Salva e continua" salvata e link spedito (QC-016): per esempio la pausa del timer di un quiz.
+		 * Nessun valore dei campi: solo l'hash del token, lo stesso conservato nel database.
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param string $token_hash SHA-256 del token di ripresa.
+		 * @param int    $form_id    Id del form.
+		 */
+		do_action( 'logicoo_form_draft_saved', hash( 'sha256', $token ), $form_id );
 
 		wp_send_json_success( array( 'message' => self::success_message() ) );
 	}

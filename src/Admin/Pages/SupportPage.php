@@ -96,6 +96,8 @@ final class SupportPage {
 		echo '<p>' . esc_html__( 'Thank you for choosing Logicoo Form: we share the same deep love for WordPress and we\'re happy to support the success of your project with a reliable, high-performing tool built around your needs.', 'logicoo-form' ) . '</p>';
 		echo '<p>' . esc_html__( 'Need help or want to help improve the plugin?', 'logicoo-form' ) . '</p>';
 		echo '<p>' . esc_html__( 'Check our FAQ to quickly find answers to the most common questions. If you can\'t find what you\'re looking for, use our support form to report bugs, ask questions, or suggest new features and integrations. Every bit of feedback helps us make the plugin more complete and useful.', 'logicoo-form' ) . '</p>';
+		// CB-001: l'assistente IA è sul sito esterno, raggiungibile dai pulsanti sotto; nessun link né chiamata in più.
+		echo '<p>' . esc_html__( 'Before writing to us, try our AI assistant: you\'ll find it in the bottom-right corner of every Logicoo Form page on logicoo.dev. It knows the plugin and its add-ons and answers right away, at any time.', 'logicoo-form' ) . '</p>';
 		echo '<p>' . esc_html__( 'Discover our Add-ons: additional tools and integrations designed to extend the plugin\'s capabilities, add new features, and adapt it even better to your project\'s needs.', 'logicoo-form' ) . '</p>';
 		echo '<p>' . esc_html__( 'If our plugin is useful to you and makes your work easier, consider supporting us with a donation. Every contribution, even a small one, is a concrete sign of appreciation that lets us dedicate even more energy, resources, and time to the project\'s continued growth. Thank you from the heart for being part of this growth!', 'logicoo-form' ) . '</p>';
 

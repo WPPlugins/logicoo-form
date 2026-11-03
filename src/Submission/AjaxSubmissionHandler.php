@@ -11,7 +11,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-use LogicooForm\Form\FormSettingsRepository;
 use LogicooForm\Plugin;
 
 /**
@@ -69,44 +68,23 @@ final class AjaxSubmissionHandler {
 			);
 		}
 
-		wp_send_json_success(
-			array_merge(
-				array( 'reference' => $result->reference() ),
-				self::after_send_payload( $request->form_id() )
-			)
-		);
+		wp_send_json_success( array_merge( array( 'reference' => $result->reference() ), self::outcome_payload( $result->outcome() ) ) );
 	}
 
 	/**
-	 * Traduce il comportamento "dopo l'invio" configurato per il formulario
-	 * (`Form\FormSettingsRepository`) in un frammento della risposta
-	 * JSON che `assets/frontend/js/form-core.js` sa interpretare: un
-	 * `redirectUrl` (il client naviga lì, invece di mostrare la notice
-	 * inline) oppure un `message` HTML personalizzato (già filtrato con
-	 * `wp_kses_post()` al salvataggio) al posto del messaggio generico di
-	 * default — stesso comportamento del percorso POST classico
-	 * (`ClassicSubmissionHandler::maybe_redirect_to_configured_url()`), qui
-	 * risolto autonomamente da questo adattatore invece che dal controller
-	 * condiviso (concern di presentazione specifico del trasporto, non di
-	 * business logic).
+	 * Esito dopo l'invio (QC-006, `SubmissionOutcome`, calcolato dal controller) nella forma che
+	 * `assets/frontend/js/form-core.js` interpreta: `redirectUrl` (il client naviga lì invece di mostrare l'avviso)
+	 * oppure `message` HTML (già passato da `wp_kses_post()`) al posto del messaggio generico. Stesso esito del percorso
+	 * classico (`ClassicSubmissionHandler`).
 	 *
-	 * @param int $form_id ID del formulario.
+	 * @param array{message: ?string, redirect: ?string, external: bool}|null $outcome Esito dell'invio.
 	 * @return array<string, string>
 	 */
-	private static function after_send_payload( int $form_id ): array {
-		/** @var FormSettingsRepository $form_settings */
-		$form_settings = Plugin::instance()->container()->get( 'form.settings_repository' );
-
-		if ( 'redirect' === $form_settings->get( $form_id, 'after_send' ) ) {
-			$url = (string) $form_settings->get( $form_id, 'after_url' );
-
-			if ( '' !== $url ) {
-				return array( 'redirectUrl' => $url );
-			}
+	private static function outcome_payload( ?array $outcome ): array {
+		if ( null !== ( $outcome['redirect'] ?? null ) ) {
+			return array( 'redirectUrl' => $outcome['redirect'] );
 		}
 
-		$message = (string) $form_settings->get( $form_id, 'after_message' );
-
-		return '' !== $message ? array( 'message' => $message ) : array();
+		return null !== ( $outcome['message'] ?? null ) ? array( 'message' => $outcome['message'] ) : array();
 	}
 }

@@ -11,7 +11,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-use LogicooForm\Form\FormSettingsRepository;
 use LogicooForm\Plugin;
 
 /**
@@ -74,8 +73,8 @@ final class ClassicSubmissionHandler {
 
 		$result = $controller->process( $request );
 
-		if ( $result->is_success() && self::maybe_redirect_to_configured_url( $request->form_id() ) ) {
-			return;
+		if ( $result->is_success() ) {
+			self::maybe_redirect_to_outcome( $result->outcome() );
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce già verificato da SubmissionController::process(); qui si legge solo l'URL di ritorno, accettato solo se punta a questo sito.
@@ -128,31 +127,27 @@ final class ClassicSubmissionHandler {
 	}
 
 	/**
-	 * Se il formulario è configurato per reindirizzare a un URL dopo l'invio
-	 * riuscito (`Form\FormSettingsRepository`), redirige direttamente
-	 * lì invece che alla pagina del form, quando
-	 * `after_send===redirect` e l'URL configurato è same-host.
-	 * L'URL è già garantito same-host da `Form\FormMetaSchema::sanitize_redirect_url()`
-	 * al momento del salvataggio (mai un valore esterno arrivato fin qui).
+	 * Dopo un invio riuscito con un indirizzo nell'esito (QC-006, `SubmissionOutcome`: "Dopo l'invio" del form o un
+	 * addon) il visitatore va lì invece che alla pagina del form. Un indirizzo esterno è già stato ammesso solo se
+	 * `https` e chiesto esplicitamente (`external`): per quello `wp_redirect()`, per gli altri `wp_safe_redirect()`.
 	 *
-	 * @param int $form_id ID del formulario.
-	 * @return bool `true` se il redirect è stato eseguito (e lo script è terminato).
+	 * @param array{message: ?string, redirect: ?string, external: bool}|null $outcome Esito dell'invio.
+	 * @return void Termina lo script se reindirizza.
 	 */
-	private static function maybe_redirect_to_configured_url( int $form_id ): bool {
-		/** @var FormSettingsRepository $form_settings */
-		$form_settings = Plugin::instance()->container()->get( 'form.settings_repository' );
+	private static function maybe_redirect_to_outcome( ?array $outcome ): void {
+		$url = $outcome['redirect'] ?? null;
 
-		if ( 'redirect' !== $form_settings->get( $form_id, 'after_send' ) ) {
-			return false;
+		if ( null === $url ) {
+			return;
 		}
 
-		$url = (string) $form_settings->get( $form_id, 'after_url' );
-
-		if ( '' === $url ) {
-			return false;
+		if ( true === ( $outcome['external'] ?? false ) ) {
+			// phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- indirizzo esterno https già validato da SubmissionOutcome::sanitize(), chiesto esplicitamente da un addon.
+			wp_redirect( $url );
+		} else {
+			wp_safe_redirect( $url );
 		}
 
-		wp_safe_redirect( $url );
 		exit;
 	}
 }

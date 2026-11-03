@@ -13,6 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Database\ViewsRepository;
 use LogicooForm\Fields\UnregisteredFields;
+use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\LimitRuleRepository;
 use LogicooForm\PostType\FormPostType;
@@ -70,7 +71,7 @@ final class ShortcodeRenderer {
 			return '';
 		}
 
-		$pages = ( new FormRepository() )->get_active_pages( $form_id );
+		$pages = ( new FormRepository() )->get_resolved_active_pages( $form_id );
 
 		if ( array() === $pages ) {
 			return '';
@@ -84,6 +85,15 @@ final class ShortcodeRenderer {
 			Assets::ensure_enqueued();
 
 			return UnavailableNotice::form( $always_visible );
+		}
+
+		// QC-012 — stessa cosa per una funzione accesa e necessaria il cui addon manca o non può servirla.
+		$missing_features = FormFeatures::missing_required( $form_id );
+
+		if ( array() !== $missing_features ) {
+			Assets::ensure_enqueued();
+
+			return UnavailableNotice::features( $missing_features );
 		}
 
 		self::maybe_record_view( $form_id );
@@ -103,6 +113,21 @@ final class ShortcodeRenderer {
 		 */
 		Assets::ensure_enqueued();
 
+		$resume = ResumeResolver::resolve( $form_id );
+
+		if ( $resume->is_valid() && '' !== $resume->token() ) {
+			/**
+			 * Form aperto da un link di ripresa valido (DR-001): per esempio il timer di un quiz che riprende da dove
+			 * era la bozza. Prima del markup, così l'addon può usarlo nei propri filtri della pagina.
+			 *
+			 * @since 1.5.0
+			 *
+			 * @param string $token_hash SHA-256 del token di ripresa, lo stesso di `logicoo_form_draft_saved`.
+			 * @param int    $form_id    Id del form.
+			 */
+			do_action( 'logicoo_form_draft_resumed', hash( 'sha256', $resume->token() ), $form_id );
+		}
+
 		/**
 		 * Un form sta per essere renderizzato, ovunque si trovi lo shortcode
 		 * (contenuto, widget, blocco, template): un addon accoda qui i propri
@@ -112,8 +137,6 @@ final class ShortcodeRenderer {
 		 * @param array<int, array<string, mixed>> $pages   Pagine attive del form.
 		 */
 		do_action( 'logicoo_form_form_rendered', $form_id, $pages );
-
-		$resume = ResumeResolver::resolve( $form_id );
 
 		return ( new FormRenderer() )->render( $form_id, $pages, $resume );
 	}

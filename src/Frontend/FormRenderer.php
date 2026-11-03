@@ -19,6 +19,7 @@ use LogicooForm\Fields\TotalField;
 use LogicooForm\Fields\UnregisteredFields;
 use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormSettingsRepository;
+use LogicooForm\Form\FormStructure;
 use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Plugin;
 use LogicooForm\SaveContinue\ResumeResolution;
@@ -91,13 +92,21 @@ final class FormRenderer {
 	private static array $anchored = array();
 
 	/**
+	 * Id del form in corso di rendering (per i filtri degli addon sui campi, QC-009).
+	 *
+	 * @var int
+	 */
+	private int $form_id = 0;
+
+	/**
 	 * @param int                              $form_id ID del formulario.
 	 * @param array<int, array<string, mixed>> $pages   Pagine attive (`Form\FormRepository::get_active_pages()`).
 	 * @param ResumeResolution|null            $resume  Esito della risoluzione di un eventuale link di ripresa (SV-XXX, `null` = nessuna funzionalità Salva e Continua coinvolta in questo rendering).
 	 * @return string
 	 */
 	public function render( int $form_id, array $pages, ?ResumeResolution $resume = null ): string {
-		$instance = $form_id . '-' . ( ++self::$render_count );
+		$instance      = $form_id . '-' . ( ++self::$render_count );
+		$this->form_id = $form_id;
 
 		/** @var FormSettingsRepository $form_settings */
 		$form_settings = Plugin::instance()->container()->get( 'form.settings_repository' );
@@ -110,6 +119,9 @@ final class FormRenderer {
 		// RP-001, RP-005 — gruppi ripetibili tolti con la funzione spenta, limiti effettivi con il tetto del plugin.
 		$pages      = self::prepare_groups( $form_id, $pages );
 		$has_groups = self::has_groups( $pages );
+
+		// QC-009 — ordine di campi e opzioni deciso da un addon (solo permutazioni).
+		$pages = AddonMarkup::arrange( $form_id, $pages );
 
 		$pages_html = '';
 
@@ -134,7 +146,16 @@ final class FormRenderer {
 		// Stile e dati per istanza come attributi del contenitore, mai tag <style>/<script> nel contenuto (WO-002/WO-003).
 		$instance_attrs = sprintf( ' style="%s"', esc_attr( self::form_style_declarations( $values ) ) )
 			. $this->field_config_attribute( $pages )
-			. $this->resume_config_attribute( $resume );
+			. $this->resume_config_attribute( $resume )
+			/**
+			 * Attributi `data-*` di un addon sul contenitore del form (QC-009).
+			 *
+			 * @since 1.4.0
+			 *
+			 * @param array<string, scalar> $attributes `data-nome => valore` (vuoto).
+			 * @param int                   $form_id    Id del form.
+			 */
+			. AddonMarkup::attributes( apply_filters( 'logicoo_form_form_attributes', array(), $form_id ) );
 
 		$html = sprintf(
 			'<div class="logicoo-form%1$s"%13$s data-logicoo-form data-form-id="%2$d" data-pages="%3$d" data-progress-type="%4$s" data-progress-enabled="%5$d" data-summary-enabled="%6$d" data-summary-position="%7$s" data-review-enabled="%8$d" data-summary-hide-quantity="%9$d" data-summary-hide-total="%10$d" data-page-transition="%11$s" data-save-continue-enabled="%12$d">',
@@ -179,10 +200,28 @@ final class FormRenderer {
 		$html .= $this->render_hidden_fields( $form_id );
 		$html .= $this->render_return_fields( $resume );
 		$html .= $this->render_save_continue_nonce_field( $form_id, $values );
+		/**
+		 * HTML di un addon in testa al form, dentro `<form>` (QC-009): per esempio un timer o un campo nascosto.
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param string $html    HTML (vuoto).
+		 * @param int    $form_id Id del form.
+		 */
+		$html .= AddonMarkup::html( apply_filters( 'logicoo_form_form_top_html', '', $form_id ) );
 		$html .= $this->render_header( $values );
 		$html .= '<div class="logicoo-form-progress" data-logicoo-form-progress hidden><div class="logicoo-form-progress-bar" data-logicoo-form-progress-bar></div><p class="logicoo-form-progress-text" data-logicoo-form-progress-text></p></div>';
 		$html .= '<div class="logicoo-form-pages">' . $pages_html . '</div>';
 		$html .= $this->render_recaptcha( $values );
+		/**
+		 * HTML di un addon in coda al form, prima dei pulsanti (QC-009).
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param string $html    HTML (vuoto).
+		 * @param int    $form_id Id del form.
+		 */
+		$html .= AddonMarkup::html( apply_filters( 'logicoo_form_form_bottom_html', '', $form_id ) );
 
 		$html .= sprintf(
 			'<div class="logicoo-form-nav" data-logicoo-form-nav data-next-text="%1$s" data-prev-text="%2$s" data-full-submit="%3$d" data-full-next="%4$d"><button type="submit" class="logicoo-form-button logicoo-form-button--submit" data-logicoo-form-submit>%5$s</button></div>',
@@ -417,9 +456,18 @@ final class FormRenderer {
 	public static function client_field_config( array $pages, ?array $source_ids = null ): array {
 		$flat_fields = array();
 
-		foreach ( $pages as $page ) {
+		foreach ( array_values( $pages ) as $page_index => $page ) {
+			$gate = is_array( $page ) ? FormStructure::page_gate( $page, $page_index ) : null;
+
 			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
 				if ( is_array( $field ) && '' !== (string) ( $field['id'] ?? '' ) ) {
+					// PC-002 — stesso cancello della pagina del server (`ServerValidationPipeline::flatten_fields()`).
+					unset( $field['_lf_page'] );
+
+					if ( null !== $gate ) {
+						$field['_lf_page'] = $gate;
+					}
+
 					$flat_fields[] = $field;
 				}
 			}
@@ -451,6 +499,10 @@ final class FormRenderer {
 					)
 				),
 			);
+
+			if ( isset( $field['_lf_page'] ) ) {
+				$entry['_lf_page'] = $field['_lf_page'];
+			}
 
 			// RP — un gruppo porta i suoi figli (configurazione come al primo livello) e i limiti: `repeater-expand.js`
 			// ne ricava i campi delle righe presenti nel DOM.
@@ -700,7 +752,8 @@ final class FormRenderer {
 				? sprintf( '<p class="logicoo-form-notice-reference">%1$s %2$s</p>', esc_html__( 'Reference number:', 'logicoo-form' ), esc_html( $reference ) )
 				: '';
 
-			$custom_message = trim( (string) $values['after_message'] );
+			// QC-006 — messaggio dell'esito calcolato all'invio; un esito salvato prima della 1.4.0 non lo porta.
+			$custom_message = trim( $outcome['message'] ?? (string) $values['after_message'] );
 			$message_html   = '' !== $custom_message
 				? wp_kses_post( $custom_message )
 				: esc_html__( 'Thank you, your message has been sent successfully.', 'logicoo-form' );
@@ -873,11 +926,18 @@ final class FormRenderer {
 			}
 		}
 
+		// PC-004 — la navigazione legge le condizioni della pagina da qui (anche per una pagina senza campi).
+		$gate      = FormStructure::page_gate( $page, $index );
+		$gate_attr = null !== $gate
+			? sprintf( ' data-lf-page-conditions="%s"', esc_attr( (string) wp_json_encode( $gate, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) ) )
+			: '';
+
 		return sprintf(
-			'<section class="logicoo-form-page" data-logicoo-form-page="%1$d">%2$s<div class="logicoo-form-fields">%3$s</div></section>',
+			'<section class="logicoo-form-page" data-logicoo-form-page="%1$d"%4$s>%2$s<div class="logicoo-form-fields">%3$s</div></section>',
 			$index,
 			$title_html,
-			$fields_html
+			$fields_html,
+			$gate_attr
 		);
 	}
 
@@ -922,10 +982,20 @@ final class FormRenderer {
 		}
 
 		return sprintf(
-			'<div class="logicoo-form-field-col %1$s" data-logicoo-form-field="%2$s">%3$s</div>',
+			'<div class="logicoo-form-field-col %1$s" data-logicoo-form-field="%2$s"%4$s>%3$s</div>',
 			esc_attr( self::col_width_class( $field ) ),
 			esc_attr( (string) ( $field['id'] ?? '' ) ),
-			$field_type->render( $field, $context )
+			$field_type->render( $field, $context ),
+			/**
+			 * Attributi `data-*` di un addon sul contenitore di un campo (QC-009).
+			 *
+			 * @since 1.4.0
+			 *
+			 * @param array<string, scalar> $attributes `data-nome => valore` (vuoto).
+			 * @param array<string, mixed>  $field      Campo.
+			 * @param int                   $form_id    Id del form.
+			 */
+			AddonMarkup::attributes( apply_filters( 'logicoo_form_field_attributes', array(), $field, $this->form_id ) )
 		);
 	}
 

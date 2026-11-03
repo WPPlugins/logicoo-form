@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Admin\Notices;
+use LogicooForm\Form\AddonConfig;
 use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormMetaSchema;
 use LogicooForm\Form\FormRepository;
@@ -460,6 +461,8 @@ final class FormSettingsMetaBox {
 		$repository = Plugin::instance()->container()->get( 'form.settings_repository' );
 		$repository->save_from_request( $post_id, $request );
 		FormFeatures::save_from_request( $post_id, $request[ FormFeatures::REQUEST_KEY ] ?? array() );
+		// QC-022 — configurazione strutturata dai pannelli degli addon (stessi nonce e capability).
+		AddonConfig::save_from_request( $post_id, $request[ AddonConfig::REQUEST_KEY ] ?? array() );
 
 		$saved_after_url = $repository->get( $post_id, 'after_url' );
 

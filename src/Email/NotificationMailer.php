@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 use LogicooForm\Conditions\ConditionEvaluator;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Form\FormRepository;
+use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Logging\Logger;
 use LogicooForm\Plugin;
 use LogicooForm\Support\EntryAttachmentResolver;
@@ -42,6 +43,11 @@ use LogicooForm\Validation\ServerValidationPipeline;
 final class NotificationMailer {
 
 	/**
+	 * Allegati in più di un addon per notifica (QC-008).
+	 */
+	private const MAX_ADDON_ATTACHMENTS = 5;
+
+	/**
 	 * Registra gli hook di questa classe.
 	 *
 	 * @return void
@@ -51,15 +57,13 @@ final class NotificationMailer {
 	}
 
 	/**
-	 * @param int                  $entry_id   Id della risposta salvata, `0` se l'inserimento non è avvenuto (non usato qui: le notifiche non dipendono dal salvataggio — le email restano attive anche a storage disattivato).
+	 * @param int                  $entry_id   Id della risposta salvata, `0` se l'inserimento non è avvenuto (le notifiche partono comunque, anche a storage disattivato; l'id serve solo agli allegati degli addon, QC-008).
 	 * @param int                  $form_id    Id del formulario.
 	 * @param array<string, mixed> $entry_data Dati salvati (già sanitizzati, chiave = id campo).
 	 * @param string               $reference  Numero di riferimento della submission.
 	 * @return void
 	 */
 	public static function maybe_send( int $entry_id, int $form_id, array $entry_data, string $reference ): void {
-		unset( $entry_id );
-
 		/** @var NotificationRepository $notification_repository */
 		$notification_repository = Plugin::instance()->container()->get( 'email.notification_repository' );
 		$notifications           = $notification_repository->get_notifications( $form_id );
@@ -70,7 +74,7 @@ final class NotificationMailer {
 
 		/** @var FormRepository $forms */
 		$forms        = Plugin::instance()->container()->get( 'form.repository' );
-		$structure    = $forms->get_structure( $form_id );
+		$structure    = $forms->get_resolved_structure( $form_id );
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
 		$context      = PlaceholderReplacer::build_context( $fields_by_id, $entry_data, PlaceholderReplacer::resolve_page_titles( $structure ) );
 		$values       = self::values_only( $context );
@@ -82,27 +86,109 @@ final class NotificationMailer {
 			}
 		}
 
+		// QC-004 — un risultato di un addon è un bersaglio delle condizioni come un campo sempre visibile.
+		$condition_fields = $fields_by_id;
+
+		foreach ( $context as $id => $entry ) {
+			if ( ! empty( $entry['result'] ) ) {
+				$condition_fields[ $id ] = array(
+					'id'   => $id,
+					'type' => 'result',
+				);
+			}
+		}
+
 		$evaluator = new ConditionEvaluator();
 
 		foreach ( $notifications as $notification ) {
-			if ( ! self::condition_met( $notification, $fields_by_id, $values, $evaluator ) ) {
+			if ( ! self::condition_met( $notification, $condition_fields, $values, $evaluator ) ) {
 				continue;
 			}
 
-			$invalid = RecipientResolver::invalid_fixed_count( (string) $notification['to'] );
+			$invalid = self::invalid_fixed_count( $notification );
 
 			if ( $invalid > 0 ) {
 				self::log_invalid_recipients( (string) $notification['id'], $form_id, $invalid );
 			}
 
-			$to = RecipientResolver::resolve_recipients( (string) $notification['to'], $context );
+			$recipients = self::recipients( $notification, $context );
 
-			if ( array() === $to ) {
+			// PF-012: senza un destinatario valido in "To" non si invia nulla, anche con Cc/Bcc.
+			if ( array() === $recipients['to'] ) {
 				continue;
 			}
 
-			self::send( $notification, $to, $context, $reference, $fields_by_id, $entry_data, $form_id );
+			self::send( $notification, $recipients, $context, $reference, $fields_by_id, $entry_data, $form_id, $entry_id );
 		}
+	}
+
+	/**
+	 * Destinatari risolti di una notifica (PF-011, PF-012): un indirizzo già in "To" non si ripete in Cc o
+	 * Bcc, uno di Cc non si ripete in Bcc.
+	 *
+	 * @param array<string, mixed>                               $notification Notifica normalizzata.
+	 * @param array<string, array{label: string, value: string}> $context      Valori dei campi.
+	 * @return array{to: array<int, string>, cc: array<int, string>, bcc: array<int, string>}
+	 */
+	public static function recipients( array $notification, array $context ): array {
+		$to  = RecipientResolver::resolve_recipients( (string) ( $notification['to'] ?? '' ), $context );
+		$cc  = array_values( array_diff( RecipientResolver::resolve_recipients( (string) ( $notification['cc'] ?? '' ), $context ), $to ) );
+		$bcc = array_values( array_diff( RecipientResolver::resolve_recipients( (string) ( $notification['bcc'] ?? '' ), $context ), $to, $cc ) );
+
+		return array(
+			'to'  => $to,
+			'cc'  => $cc,
+			'bcc' => $bcc,
+		);
+	}
+
+	/**
+	 * Indirizzi fissi non validi in To, Cc e Bcc insieme (B-04, PF-014).
+	 *
+	 * @param array<string, mixed> $notification Notifica normalizzata.
+	 * @return int
+	 */
+	public static function invalid_fixed_count( array $notification ): int {
+		$invalid = 0;
+
+		foreach ( array( 'to', 'cc', 'bcc' ) as $key ) {
+			$invalid += RecipientResolver::invalid_fixed_count( (string) ( $notification[ $key ] ?? '' ) );
+		}
+
+		return $invalid;
+	}
+
+	/**
+	 * Voci di To, Cc e Bcc che citano da soli un gruppo ripetibile (`{G}`) o un suo campo (`{C}`): non danno
+	 * destinatari, perché il campo ha un valore per riga; si usa `{G:N:C}` (PF-020).
+	 *
+	 * @param array<string, mixed>                $notification Notifica normalizzata.
+	 * @param array<string, array<string, mixed>> $fields_by_id Campi di primo livello (`ServerValidationPipeline::flatten_fields()`).
+	 * @return int
+	 */
+	public static function group_field_references( array $notification, array $fields_by_id ): int {
+		$group_ids = array();
+
+		foreach ( $fields_by_id as $field_id => $field ) {
+			if ( RepeaterField::TYPE !== ( $field['type'] ?? '' ) ) {
+				continue;
+			}
+
+			$group_ids[] = (string) $field_id;
+
+			foreach ( RepeaterExpander::children( $field ) as $child ) {
+				$group_ids[] = (string) $child['id'];
+			}
+		}
+
+		$count = 0;
+
+		foreach ( array( 'to', 'cc', 'bcc' ) as $key ) {
+			$refs   = RecipientResolver::field_references( (string) ( $notification[ $key ] ?? '' ) );
+			$count += count( array_intersect( $refs, $group_ids ) );
+		}
+
+		return $count;
 	}
 
 	/**
@@ -165,19 +251,22 @@ final class NotificationMailer {
 
 	/**
 	 * @param array<string, mixed>                               $notification Notifica normalizzata.
-	 * @param array<int, string>                                 $to           Destinatari già risolti e validati.
+	 * @param array<string, array<int, string>>                  $recipients   Destinatari `to`/`cc`/`bcc` già risolti e validati (`recipients()`).
 	 * @param array<string, array{label: string, value: string}> $context      Valori (`PlaceholderReplacer::build_context()`).
 	 * @param string                                             $reference    Numero di riferimento.
 	 * @param array<string, array<string, mixed>>                $fields_by_id Campi di primo livello noti.
 	 * @param array<string, mixed>                               $entry_data   Dati salvati della submission.
-	 * @param int                                                $form_id      Id del formulario, solo per il log tecnico in caso di errore (mai dati personali).
+	 * @param int                                                $form_id      Id del formulario (log tecnico, mai dati personali; punti di estensione degli addon).
+	 * @param int                                                $entry_id     Id della risposta, `0` se non salvata.
 	 * @return void
 	 */
-	private static function send( array $notification, array $to, array $context, string $reference, array $fields_by_id, array $entry_data, int $form_id ): void {
+	private static function send( array $notification, array $recipients, array $context, string $reference, array $fields_by_id, array $entry_data, int $form_id, int $entry_id = 0 ): void {
 		$replacer = new PlaceholderReplacer();
 
-		$subject = $replacer->replace_subject( (string) $notification['subject'], $context, $reference );
-		$body    = nl2br( $replacer->replace( (string) $notification['body'], $context, $reference, true ), false );
+		// QC-007 — segnaposto degli addon (escapati per l'oggetto e per il corpo).
+		$field_ids = array_keys( $fields_by_id );
+		$subject   = $replacer->replace_subject( (string) $notification['subject'], $context, $reference, PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_subject', $field_ids ) );
+		$body      = nl2br( $replacer->replace( (string) $notification['body'], $context, $reference, true, PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_body', $field_ids ) ), false );
 
 		$reply_to = RecipientResolver::resolve_reply_to( (string) $notification['reply_to'], $context );
 
@@ -186,6 +275,15 @@ final class NotificationMailer {
 
 		if ( null !== $reply_to ) {
 			$headers[] = 'Reply-To: ' . $reply_to;
+		}
+
+		// PF-012: un'intestazione per indirizzo, già validato con is_email() da RecipientResolver.
+		foreach ( $recipients['cc'] as $address ) {
+			$headers[] = 'Cc: ' . $address;
+		}
+
+		foreach ( $recipients['bcc'] as $address ) {
+			$headers[] = 'Bcc: ' . $address;
 		}
 
 		$attachments = self::attaches_files( $notification )
@@ -200,7 +298,9 @@ final class NotificationMailer {
 			}
 		}
 
-		$sent = wp_mail( $to, $subject, $body, $headers, $attachments );
+		$attachments = array_merge( $attachments, self::addon_attachments( $notification, $form_id, $entry_id, $entry_data ) );
+
+		$sent = wp_mail( $recipients['to'], $subject, $body, $headers, $attachments );
 
 		if ( ! $sent ) {
 			Logger::error(
@@ -212,6 +312,60 @@ final class NotificationMailer {
 				)
 			);
 		}
+	}
+
+	/**
+	 * QC-008 — allegati in più di un addon (per esempio un attestato): solo file esistenti nella cartella dei caricamenti
+	 * del sito, al massimo cinque per notifica. Il file resta dell'addon, che lo crea e lo cancella.
+	 *
+	 * @param array<string, mixed> $notification Notifica normalizzata.
+	 * @param int                  $form_id      Id del form.
+	 * @param int                  $entry_id     Id della risposta, `0` se non salvata.
+	 * @param array<string, mixed> $entry_data   Dati salvati.
+	 * @return string[] Percorsi assoluti ammessi.
+	 */
+	private static function addon_attachments( array $notification, int $form_id, int $entry_id, array $entry_data ): array {
+		/**
+		 * Allegati in più di una notifica (QC-008).
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param string[]             $paths        Percorsi assoluti (vuoto).
+		 * @param array<string, mixed> $notification Notifica (id, destinatari, oggetto…).
+		 * @param int                  $form_id      Id del form.
+		 * @param int                  $entry_id     Id della risposta, `0` se non salvata.
+		 * @param array<string, mixed> $entry_data   Dati salvati, risultati compresi.
+		 */
+		$paths = apply_filters( 'logicoo_form_notification_attachments', array(), $notification, $form_id, $entry_id, $entry_data );
+
+		if ( ! is_array( $paths ) || array() === $paths ) {
+			return array();
+		}
+
+		$base = realpath( (string) wp_upload_dir( null, false )['basedir'] );
+
+		if ( false === $base ) {
+			return array();
+		}
+
+		$base    = trailingslashit( wp_normalize_path( $base ) );
+		$allowed = array();
+
+		foreach ( $paths as $path ) {
+			$real = is_string( $path ) && '' !== $path ? realpath( $path ) : false;
+
+			if ( false === $real || ! is_file( $real ) || 0 !== strpos( wp_normalize_path( $real ), $base ) ) {
+				continue;
+			}
+
+			$allowed[ $real ] = $real;
+
+			if ( count( $allowed ) >= self::MAX_ADDON_ATTACHMENTS ) {
+				break;
+			}
+		}
+
+		return array_values( $allowed );
 	}
 
 	/**
@@ -231,7 +385,14 @@ final class NotificationMailer {
 			return 'yes' === $mode;
 		}
 
-		return null === RecipientResolver::field_reference( (string) ( $notification['to'] ?? '' ) );
+		// PF-013: in "auto" basta un indirizzo scelto dal visitatore in To, Cc o Bcc per non allegare.
+		foreach ( array( 'to', 'cc', 'bcc' ) as $key ) {
+			if ( array() !== RecipientResolver::field_references( (string) ( $notification[ $key ] ?? '' ) ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**

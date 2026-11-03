@@ -100,8 +100,11 @@ final class NotificationRepository {
 	private static function normalize_notification( array $item ): array {
 		return array(
 			'id'           => self::normalize_id( $item['id'] ?? '' ),
-			'to'           => self::truncate( sanitize_text_field( (string) ( $item['to'] ?? '' ) ) ),
-			'reply_to'     => self::normalize_field_reference( $item['reply_to'] ?? '' ),
+			'to'           => self::recipient_list( $item['to'] ?? '' ),
+			// PF-012: stessa sintassi e stessa sanitizzazione del destinatario; assenti nelle notifiche salvate prima.
+			'cc'           => self::recipient_list( $item['cc'] ?? '' ),
+			'bcc'          => self::recipient_list( $item['bcc'] ?? '' ),
+			'reply_to'     => self::normalize_reply_to( $item['reply_to'] ?? '' ),
 			'subject'      => self::truncate( sanitize_text_field( (string) ( $item['subject'] ?? '' ) ) ),
 			'body'         => wp_kses_post( (string) ( $item['body'] ?? '' ) ),
 			'cond_logic'   => 'or' === ( $item['cond_logic'] ?? 'and' ) ? 'or' : 'and',
@@ -130,7 +133,7 @@ final class NotificationRepository {
 				continue;
 			}
 
-			$target = self::normalize_field_reference( $condition['target'] ?? '' );
+			$target = self::normalize_condition_target( $condition['target'] ?? '' );
 
 			if ( '' === $target ) {
 				continue;
@@ -168,6 +171,36 @@ final class NotificationRepository {
 	}
 
 	/**
+	 * Reply-To (RA-002): l'id di un campo come `normalize_field_reference()`, oppure un campo di un gruppo ripetibile
+	 * `gruppo:N:campo` (riga da 1 a 999, come i destinatari PF-018) o `gruppo:*:campo` (tutte le righe).
+	 *
+	 * @param mixed $raw Valore grezzo.
+	 * @return string Stringa vuota se non valido.
+	 */
+	private static function normalize_reply_to( $raw ): string {
+		$value = sanitize_text_field( (string) $raw );
+
+		return 1 === preg_match( '/^[a-zA-Z0-9_\-]{1,64}(?::(?:[1-9][0-9]{0,2}|\*):[a-zA-Z0-9_\-]{1,64})?$/', $value ) ? $value : '';
+	}
+
+	/**
+	 * Bersaglio di una condizione: l'id di un campo oppure, dal 1.4.0, un risultato di un addon `addon:{slug}:{chiave}`
+	 * (QC-004, `Email\PlaceholderReplacer::result_id()`).
+	 *
+	 * @param mixed $raw Valore grezzo.
+	 * @return string
+	 */
+	private static function normalize_condition_target( $raw ): string {
+		$value = sanitize_text_field( (string) $raw );
+
+		if ( 1 === preg_match( '/^addon:[a-z0-9-]{1,64}:[a-z0-9_]{1,32}$/', $value ) ) {
+			return $value;
+		}
+
+		return self::normalize_field_reference( $value );
+	}
+
+	/**
 	 * Identificativo stabile di una notifica (solo per la gestione lato UI —
 	 * riordino/eliminazione di una riga del repeater — mai usato per la
 	 * logica di invio). Rigenerato se assente/malformato.
@@ -179,6 +212,17 @@ final class NotificationRepository {
 		$id = sanitize_key( (string) $raw );
 
 		return '' !== $id ? $id : 'notif_' . wp_generate_password( 8, false, false );
+	}
+
+	/**
+	 * Elenco di destinatari (To, Cc, Bcc): solo testo, una sola riga; un valore non scalare (es. un array in un
+	 * JSON di importazione) diventa vuoto.
+	 *
+	 * @param mixed $raw Valore grezzo.
+	 * @return string
+	 */
+	private static function recipient_list( $raw ): string {
+		return is_scalar( $raw ) ? self::truncate( sanitize_text_field( (string) $raw ) ) : '';
 	}
 
 	/**

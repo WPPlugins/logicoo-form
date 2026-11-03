@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Conditions\ConditionEvaluator;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Sanitization\NumericValueSanitizer;
 
@@ -189,11 +190,72 @@ final class FormStructure {
 			}
 		}
 
-		return array(
+		$normalized = array(
 			'title'    => is_string( $page['title'] ?? null ) ? $page['title'] : '',
 			'disabled' => ! empty( $page['disabled'] ),
 			'fields'   => $fields,
 		);
+
+		// PC-001 — condizioni della pagina, solo se ce ne sono: senza, la struttura salvata resta quella di prima.
+		$conditions = self::normalize_page_conditions( $page['conditions'] ?? null );
+
+		if ( array() !== $conditions ) {
+			$normalized['cond_logic'] = 'or' === ( $page['cond_logic'] ?? 'and' ) ? 'or' : 'and';
+			$normalized['conditions'] = $conditions;
+		}
+
+		return $normalized;
+	}
+
+	/**
+	 * PC-002 — cancello di una pagina attiva per i suoi campi (`_lf_page`, lato server e nella configurazione del
+	 * client): `{ index, cond_logic, conditions }`, oppure `null` se la pagina non ha condizioni.
+	 *
+	 * @param array<string, mixed> $page  Pagina normalizzata.
+	 * @param int                  $index Posizione tra le pagine attive (`data-logicoo-form-page` in pagina).
+	 * @return array{index: int, cond_logic: string, conditions: array<int, array<string, string>>}|null
+	 */
+	public static function page_gate( array $page, int $index ): ?array {
+		if ( empty( $page['conditions'] ) || ! is_array( $page['conditions'] ) ) {
+			return null;
+		}
+
+		return array(
+			'index'      => $index,
+			'cond_logic' => 'or' === ( $page['cond_logic'] ?? 'and' ) ? 'or' : 'and',
+			'conditions' => array_values( $page['conditions'] ),
+		);
+	}
+
+	/**
+	 * Condizioni di una pagina nella forma di quelle dei campi (`{ target, type, val }`, stringhe); una voce senza
+	 * destinazione o con un operatore sconosciuto si scarta.
+	 *
+	 * @param mixed $conditions Condizioni grezze.
+	 * @return array<int, array{target: string, type: string, val: string}>
+	 */
+	private static function normalize_page_conditions( $conditions ): array {
+		$clean = array();
+
+		foreach ( is_array( $conditions ) ? $conditions : array() as $condition ) {
+			if ( ! is_array( $condition ) || ! is_string( $condition['target'] ?? null ) || '' === $condition['target'] ) {
+				continue;
+			}
+
+			$type = is_string( $condition['type'] ?? null ) ? $condition['type'] : 'any';
+
+			if ( ! in_array( $type, ConditionEvaluator::OPERATORS, true ) ) {
+				continue;
+			}
+
+			$clean[] = array(
+				'target' => $condition['target'],
+				'type'   => $type,
+				'val'    => is_scalar( $condition['val'] ?? null ) ? (string) $condition['val'] : '',
+			);
+		}
+
+		return $clean;
 	}
 
 	/**

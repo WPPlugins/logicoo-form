@@ -17,6 +17,7 @@ use LogicooForm\Database\Migrations\Migration_1_2_0;
 use LogicooForm\Database\Migrations\Migration_1_3_0;
 use LogicooForm\Database\Migrations\Migration_1_4_0;
 use LogicooForm\Database\Migrations\Migration_1_5_0;
+use LogicooForm\Database\Migrations\Migration_1_6_0;
 use LogicooForm\Logging\Logger;
 use LogicooForm\PostType\FormPostType;
 
@@ -60,6 +61,7 @@ final class SchemaVersion {
 		'1.3.0' => Migration_1_3_0::class,
 		'1.4.0' => Migration_1_4_0::class,
 		'1.5.0' => Migration_1_5_0::class,
+		'1.6.0' => Migration_1_6_0::class,
 	);
 
 	/**

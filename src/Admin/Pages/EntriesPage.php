@@ -122,6 +122,12 @@ final class EntriesPage {
 		// No-op se il parametro del download non è presente; esce internamente (header binario + exit) se lo è.
 		AttachmentDownloadController::maybe_handle();
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- solo marcatore di presenza, il nonce è verificato dentro process_addon_bulk_action() prima di qualunque azione.
+		if ( isset( $_POST[ EntriesAddons::BULK_ACTION_FIELD ] ) ) {
+			self::process_addon_bulk_action();
+			return;
+		}
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- solo marcatore di presenza, il nonce è verificato dentro process_bulk_delete() prima di qualunque scrittura.
 		if ( isset( $_POST[ self::BULK_SUBMIT_FIELD ] ) ) {
 			self::process_bulk_delete();
@@ -149,6 +155,65 @@ final class EntriesPage {
 		$deleted = self::repository()->bulk_delete( $ids );
 
 		self::redirect_with_notice( 'bulk_deleted', $deleted, absint( $_POST[ self::FILTER_FIELD ] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce già verificato sopra, questo valore serve solo a preservare il filtro attivo nel redirect.
+	}
+
+	/**
+	 * QC-010 — azione in blocco di un addon: stesso nonce e stessa capability dell'eliminazione, azione fra quelle
+	 * dichiarate per il form filtrato (mai senza un form scelto), poi `logicoo_form_entries_bulk_action` con i soli id
+	 * selezionati che appartengono a quel form (QC-SEC-2).
+	 *
+	 * @return void
+	 */
+	private static function process_addon_bulk_action(): void {
+		check_admin_referer( Nonces::ENTRIES_BULK_DELETE );
+
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verificato dalla riga precedente.
+		$action  = sanitize_key( wp_unslash( (string) ( $_POST[ EntriesAddons::BULK_ACTION_FIELD ] ?? '' ) ) );
+		$form_id = absint( $_POST[ self::FILTER_FIELD ] ?? 0 );
+		$ids     = array_values( array_filter( array_map( 'absint', (array) wp_unslash( $_POST[ self::BULK_IDS_FIELD ] ?? array() ) ) ) );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		$actions = EntriesAddons::bulk_actions( $form_id );
+		$ids     = isset( $actions[ $action ] ) ? self::ids_of_form( $ids, $form_id ) : array();
+
+		if ( array() !== $ids ) {
+			/**
+			 * Azione in blocco di un addon sulle risposte selezionate (QC-010), dopo nonce e capability del core.
+			 *
+			 * @since 1.4.0
+			 *
+			 * @param string $action  Azione dichiarata con `logicoo_form_entries_bulk_actions`.
+			 * @param int[]  $ids     Id delle risposte selezionate che appartengono a `$form_id`.
+			 * @param int    $form_id Id del form filtrato (sempre > 0).
+			 */
+			do_action( 'logicoo_form_entries_bulk_action', $action, $ids, $form_id );
+		}
+
+		self::redirect_with_notice( 'bulk_action', count( $ids ), $form_id );
+	}
+
+	/**
+	 * @param int[] $ids     Id selezionati.
+	 * @param int   $form_id Id del form.
+	 * @return int[] Gli id che esistono e appartengono a `$form_id`, nell'ordine ricevuto.
+	 */
+	private static function ids_of_form( array $ids, int $form_id ): array {
+		$owned = array();
+
+		foreach ( self::repository()->find_by_ids( $ids ) as $row ) {
+			if ( (int) $row->form_id === $form_id ) {
+				$owned[ (int) $row->id ] = true;
+			}
+		}
+
+		return array_values(
+			array_filter(
+				array_unique( $ids ),
+				static function ( int $id ) use ( $owned ): bool {
+					return isset( $owned[ $id ] );
+				}
+			)
+		);
 	}
 
 	/**
@@ -209,22 +274,28 @@ final class EntriesPage {
 
 		// AU-M5 — elenco paginato (il totale è un COUNT, mai tutte le righe in memoria).
 		$per_page = self::per_page();
-		$total    = $filter_form_id > 0 ? self::repository()->count_by_form( $filter_form_id ) : self::repository()->count_all();
-		$pages    = max( 1, (int) ceil( $total / $per_page ) );
-		$paged    = min( $pages, max( 1, isset( $_GET['paged'] ) ? absint( $_GET['paged'] ) : 1 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- filtro di sola lettura, nessuna scrittura.
-		$entries  = self::repository()->find_page( $filter_form_id, $per_page, ( $paged - 1 ) * $per_page );
+		// QC-010 — filtro per valore di un addon: totale e pagina da `EntryMeta`, mai leggendo tutte le risposte.
+		$value_filter = EntriesAddons::selected_filter( $filter_form_id );
+		$total        = null !== $value_filter
+			? EntriesAddons::filtered_page( $filter_form_id, $value_filter, 1, 0 )['total']
+			: ( $filter_form_id > 0 ? self::repository()->count_by_form( $filter_form_id ) : self::repository()->count_all() );
+		$pages        = max( 1, (int) ceil( $total / $per_page ) );
+		$paged        = min( $pages, max( 1, isset( $_GET['paged'] ) ? absint( $_GET['paged'] ) : 1 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- filtro di sola lettura, nessuna scrittura.
+		$entries      = null !== $value_filter
+			? self::repository()->find_full_by_ids( EntriesAddons::filtered_page( $filter_form_id, $value_filter, $per_page, ( $paged - 1 ) * $per_page )['ids'] )
+			: self::repository()->find_page( $filter_form_id, $per_page, ( $paged - 1 ) * $per_page );
 
 		echo '<div class="wrap logicoo-form-entries">';
 		echo '<h1>' . esc_html__( 'Entries', 'logicoo-form' ) . '</h1>';
 
 		self::render_notice();
-		self::render_filter_bar( $filter_form_id, array() !== $entries );
+		self::render_filter_bar( $filter_form_id, array() !== $entries, $value_filter );
 
 		if ( array() === $entries ) {
 			echo '<p>' . esc_html__( 'No entries received yet.', 'logicoo-form' ) . '</p>';
 		} else {
 			self::render_table( $entries, $filter_form_id );
-			self::render_pagination( $total, $paged, $pages, $filter_form_id );
+			self::render_pagination( $total, $paged, $pages, $filter_form_id, $value_filter );
 		}
 
 		self::render_modal_shell();
@@ -248,13 +319,14 @@ final class EntriesPage {
 	/**
 	 * Navigazione tra le pagine dell'elenco (solo se ce n'è più di una).
 	 *
-	 * @param int $total          Risposte totali (con il filtro attivo).
-	 * @param int $paged          Pagina corrente.
-	 * @param int $pages          Pagine totali.
-	 * @param int $filter_form_id Formulario selezionato (`0` = tutti).
+	 * @param int                                   $total          Risposte totali (con il filtro attivo).
+	 * @param int                                   $paged          Pagina corrente.
+	 * @param int                                   $pages          Pagine totali.
+	 * @param int                                   $filter_form_id Formulario selezionato (`0` = tutti).
+	 * @param array{id: string, value: string}|null $value_filter Filtro per valore di un addon (QC-010), `null` se assente.
 	 * @return void
 	 */
-	private static function render_pagination( int $total, int $paged, int $pages, int $filter_form_id ): void {
+	private static function render_pagination( int $total, int $paged, int $pages, int $filter_form_id, ?array $value_filter = null ): void {
 		if ( $pages < 2 ) {
 			return;
 		}
@@ -266,6 +338,10 @@ final class EntriesPage {
 
 		if ( $filter_form_id > 0 ) {
 			$base_args[ self::FILTER_FIELD ] = $filter_form_id;
+		}
+
+		if ( null !== $value_filter ) {
+			$base_args[ EntriesAddons::VALUE_FILTER_FIELD ] = rawurlencode( $value_filter['id'] . ':' . $value_filter['value'] );
 		}
 
 		$links = paginate_links(
@@ -315,6 +391,12 @@ final class EntriesPage {
 				_n( '%d entry deleted.', '%d entries deleted.', $count, 'logicoo-form' ),
 				$count
 			);
+		} elseif ( 'bulk_action' === $notice ) {
+			$message = sprintf(
+				/* translators: %d: number of selected entries. */
+				_n( 'Action applied to %d entry.', 'Action applied to %d entries.', $count, 'logicoo-form' ),
+				$count
+			);
 		} else {
 			return;
 		}
@@ -323,13 +405,14 @@ final class EntriesPage {
 	}
 
 	/**
-	 * @param int  $filter_form_id Formulario attualmente selezionato (`0` = tutti).
-	 * @param bool $has_entries    Se `false`, il form di eliminazione bulk (`render_table()`) non viene
-	 *                             renderizzato affatto: il pulsante "Elimina selezionate" qui sotto, che vi
-	 *                             fa riferimento tramite l'attributo `form`, va quindi omesso.
+	 * @param int                                   $filter_form_id Formulario attualmente selezionato (`0` = tutti).
+	 * @param bool                                  $has_entries    Se `false`, il form di eliminazione bulk (`render_table()`) non viene
+	 *                                                              renderizzato affatto: il pulsante "Elimina selezionate" qui sotto, che vi
+	 *                                                              fa riferimento tramite l'attributo `form`, va quindi omesso.
+	 * @param array{id: string, value: string}|null $value_filter Filtro per valore scelto (QC-010).
 	 * @return void
 	 */
-	private static function render_filter_bar( int $filter_form_id, bool $has_entries ): void {
+	private static function render_filter_bar( int $filter_form_id, bool $has_entries, ?array $value_filter = null ): void {
 		/** @var FormRepository $form_repository */
 		$form_repository = Plugin::instance()->container()->get( 'form.repository' );
 		$forms           = $form_repository->get_filter_options();
@@ -356,6 +439,7 @@ final class EntriesPage {
 		}
 
 		echo '</select> ';
+		self::render_value_filter( $filter_form_id, $value_filter );
 		printf( '<button type="submit" class="button">%s</button>', esc_html__( 'Filter', 'logicoo-form' ) );
 
 		if ( $filter_form_id > 0 ) {
@@ -401,6 +485,42 @@ final class EntriesPage {
 	}
 
 	/**
+	 * QC-010 — tendina dei filtri per valore degli addon, un gruppo per filtro (uno alla volta).
+	 *
+	 * @param int                                   $filter_form_id Form filtrato.
+	 * @param array{id: string, value: string}|null $value_filter   Filtro scelto.
+	 * @return void
+	 */
+	private static function render_value_filter( int $filter_form_id, ?array $value_filter ): void {
+		$filters = EntriesAddons::filters( $filter_form_id );
+
+		if ( array() === $filters ) {
+			return;
+		}
+
+		$current = null !== $value_filter ? $value_filter['id'] . ':' . $value_filter['value'] : '';
+
+		printf(
+			'<label for="%1$s" class="screen-reader-text">%2$s</label><select id="%1$s" name="%1$s"><option value="">%3$s</option>',
+			esc_attr( EntriesAddons::VALUE_FILTER_FIELD ),
+			esc_html__( 'Filter by result', 'logicoo-form' ),
+			esc_html__( 'All results', 'logicoo-form' )
+		);
+
+		foreach ( $filters as $id => $filter ) {
+			printf( '<optgroup label="%s">', esc_attr( $filter['label'] ) );
+
+			foreach ( $filter['options'] as $value => $label ) {
+				printf( '<option value="%1$s"%2$s>%3$s</option>', esc_attr( $id . ':' . $value ), selected( $current, $id . ':' . $value, false ), esc_html( $label ) );
+			}
+
+			echo '</optgroup>';
+		}
+
+		echo '</select> ';
+	}
+
+	/**
 	 * @param object[] $entries        Righe grezze da `Database\EntryRepository`.
 	 * @param int      $filter_form_id Filtro attivo, riportato come campo hidden nel form bulk (preservato nel redirect dopo l'eliminazione).
 	 * @return void
@@ -425,6 +545,14 @@ final class EntriesPage {
 		echo '<th>' . esc_html__( 'Form', 'logicoo-form' ) . '</th>';
 		echo '<th>' . esc_html__( 'Date', 'logicoo-form' ) . '</th>';
 		echo '<th>' . esc_html__( 'IP', 'logicoo-form' ) . '</th>';
+
+		// QC-010 — colonne di un addon, solo con il filtro per form attivo.
+		$columns = EntriesAddons::columns( $filter_form_id );
+
+		foreach ( $columns as $label ) {
+			echo '<th>' . esc_html( $label ) . '</th>';
+		}
+
 		echo '<th>' . esc_html__( 'Actions', 'logicoo-form' ) . '</th>';
 		echo '</tr></thead><tbody>';
 
@@ -435,12 +563,12 @@ final class EntriesPage {
 				$field_meta[ $form_id ] = EntryDataFormatter::build_field_meta_map( $form_id, $forms );
 			}
 
-			self::render_row( $entry, $field_meta[ $form_id ], $filter_form_id );
+			self::render_row( $entry, $field_meta[ $form_id ], $filter_form_id, $columns );
 		}
 
 		echo '</tbody></table>';
 
-		self::render_bulk_toolbar();
+		self::render_bulk_toolbar( $filter_form_id );
 
 		echo '</form>';
 	}
@@ -463,9 +591,10 @@ final class EntriesPage {
 	 * `[data-role="select-all"]`/`[data-role="bulk-delete"]` ovunque si
 	 * trovino nel DOM).
 	 *
+	 * @param int $filter_form_id Form filtrato, per le azioni in blocco degli addon (QC-010).
 	 * @return void
 	 */
-	private static function render_bulk_toolbar(): void {
+	private static function render_bulk_toolbar( int $filter_form_id = 0 ): void {
 		echo '<div class="logicoo-form-entries-toolbar">';
 		printf(
 			'<label><input type="checkbox" data-role="select-all"> %s</label> ',
@@ -476,6 +605,17 @@ final class EntriesPage {
 			esc_attr( self::BULK_SUBMIT_FIELD ),
 			esc_html__( 'Delete selected', 'logicoo-form' )
 		);
+
+		// QC-010 — azioni in blocco degli addon, nello stesso form (stesso nonce).
+		foreach ( EntriesAddons::bulk_actions( $filter_form_id ) as $action => $label ) {
+			printf(
+				' <button type="submit" name="%1$s" value="%2$s" class="button">%3$s</button>',
+				esc_attr( EntriesAddons::BULK_ACTION_FIELD ),
+				esc_attr( $action ),
+				esc_html( $label )
+			);
+		}
+
 		echo '</div>';
 	}
 
@@ -483,9 +623,10 @@ final class EntriesPage {
 	 * @param object                              $entry          Riga grezza da `Database\EntryRepository`.
 	 * @param array<string, array<string, mixed>> $field_meta      Mappa prodotta da `Database\EntryDataFormatter::build_field_meta_map()` per il formulario di questa risposta.
 	 * @param int                                 $filter_form_id Filtro attivo, riportato nel link di eliminazione singola.
+	 * @param array<string, string>               $columns        Colonne degli addon (QC-010).
 	 * @return void
 	 */
-	private static function render_row( object $entry, array $field_meta, int $filter_form_id ): void {
+	private static function render_row( object $entry, array $field_meta, int $filter_form_id, array $columns = array() ): void {
 		$entry_id  = (int) $entry->id;
 		$data      = json_decode( (string) $entry->entry_data, true );
 		$parts     = EntryDataKeys::split( is_array( $data ) ? $data : array() );
@@ -493,7 +634,12 @@ final class EntriesPage {
 
 		$form_title = FormRepository::plain_title( (int) $entry->form_id );
 
-		$rows = EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta, $parts['accessory'] );
+		$rows = array_merge(
+			EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta, $parts['accessory'] ),
+			EntryDataFormatter::result_rows( $parts['results'] ),
+			// QC-010 — sezioni di un addon, dopo i risultati.
+			EntriesAddons::detail_rows( (int) $entry->form_id, $entry_id, is_array( $data ) ? $data : array() )
+		);
 		$rows = self::resolve_attachment_urls( $rows, $entry_id );
 
 		$delete_url = self::delete_url( $entry_id, $filter_form_id );
@@ -540,6 +686,11 @@ final class EntriesPage {
 		printf( '<td>%s</td>', esc_html( $form_title ) );
 		printf( '<td>%s</td>', esc_html( self::format_date( (string) $entry->created_at ) ) );
 		printf( '<td>%s</td>', esc_html( '' !== (string) $entry->user_ip ? (string) $entry->user_ip : '—' ) );
+
+		foreach ( array_keys( $columns ) as $key ) {
+			printf( '<td>%s</td>', esc_html( EntriesAddons::cell( $key, $entry, is_array( $data ) ? $data : array(), $filter_form_id ) ) );
+		}
+
 		echo '<td class="logicoo-form-entries-actions">';
 		printf(
 			'<button type="button" class="button button-small" data-role="view-details">%s</button> ',
@@ -567,7 +718,8 @@ final class EntriesPage {
 			esc_attr__( 'Close', 'logicoo-form' )
 		);
 		echo '</div>';
-		echo '<div class="logicoo-form-entries-modal-body" data-role="modal-body"></div>';
+		// EM-001: il corpo scorre, quindi deve poter prendere il fuoco (tastiera: frecce, Pagina su/giù) e avere un nome.
+		echo '<div class="logicoo-form-entries-modal-body" data-role="modal-body" tabindex="0" role="region" aria-labelledby="logicoo-form-entries-modal-title"></div>';
 		echo '<div class="logicoo-form-entries-modal-footer" data-role="modal-footer"></div>';
 		echo '</div>';
 		echo '</div>';

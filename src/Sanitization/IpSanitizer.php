@@ -23,6 +23,10 @@ use LogicooForm\Settings\SettingsRepository;
  * "proxy fidati" configurati dall'amministratore (vuoto di default): senza
  * quella configurazione l'intestazione è falsificabile da chiunque invii la
  * richiesta e resta ignorata.
+ *
+ * `resolve_remote_ip()` e `rate_limit_subject()` sono API pubblica per gli addon
+ * (`docs/ecosystem/CONTRATTO-ADDON.md` §1.1, SD-003): firme e significato non
+ * cambiano nella 1.x.
  */
 final class IpSanitizer {
 

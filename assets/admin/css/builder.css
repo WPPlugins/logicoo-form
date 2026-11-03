@@ -354,6 +354,7 @@ body.logicoo-form-builder-resizing {
  */
 .logicoo-form-page-header {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 	padding: 8px 10px;
@@ -383,9 +384,17 @@ body.logicoo-form-builder-resizing {
 	padding: 4px;
 }
 
+/*
+ * PC-002: con il pulsante "Conditions" l'intestazione può non stare su una riga in una colonna stretta: il titolo
+ * resta leggibile (almeno 10em) e i controlli vanno a capo (`flex-wrap` dell'intestazione), allineati a destra.
+ */
+.logicoo-form-page-header .logicoo-form-page-actions {
+	margin-left: auto;
+}
+
 .logicoo-form-page-title-input {
-	flex: 1;
-	min-width: 0;
+	flex: 1 1 10em;
+	min-width: 10em;
 	border: 1px solid transparent;
 	background: transparent;
 	font-weight: 600;
@@ -405,6 +414,41 @@ body.logicoo-form-builder-resizing {
 	background: #f0b849;
 	color: #1d2327;
 	white-space: nowrap;
+}
+
+/* PC-002: pagina mostrata solo se le sue condizioni sono soddisfatte. */
+.logicoo-form-page-badge--conditional {
+	background: #dcdcde;
+}
+
+/* PC-003: condizione di pagina su un campo che non è su una pagina precedente (testo visibile, non solo colore). */
+.logicoo-form-page-notice {
+	margin: 0;
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--lf-border);
+	border-left: 4px solid #d63638;
+	background: #fcf0f1;
+	color: #1d2327;
+}
+
+/* PC-002: riquadro delle condizioni di una pagina, sotto l'intestazione (resta visibile anche a pagina compressa). */
+.logicoo-form-page-conditions {
+	margin: 0;
+	padding: 8px 10px 10px;
+	border: 0;
+	border-bottom: 1px solid var(--lf-border);
+}
+
+.logicoo-form-page-conditions legend {
+	float: left;
+	width: 100%;
+	margin-bottom: 6px;
+	padding: 0;
+	font-weight: 600;
+}
+
+.logicoo-form-page-conditions legend + * {
+	clear: left;
 }
 
 .logicoo-form-page-actions {
@@ -558,7 +602,9 @@ body.logicoo-form-builder-resizing {
 	position: relative;
 }
 
+.logicoo-form-page-move > button,
 .logicoo-form-field-row-actions > button,
+.logicoo-form-page-move > [data-action="page-drag-handle"],
 .logicoo-form-field-row-actions > [data-action="drag-handle"] {
 	font-size: 12px;
 	padding: 3px 6px;
@@ -1105,6 +1151,29 @@ label.logicoo-form-property-row-checkbox:last-of-type {
 	flex-shrink: 0;
 }
 
+/* QC-002: colonne degli addon sotto l'opzione (es. punti del quiz), una riga che va a capo. */
+.logicoo-form-option-addon-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 6px 10px;
+	margin: 2px 0 4px;
+}
+
+.logicoo-form-option-addon-field {
+	display: flex;
+	flex-direction: column;
+	font-size: 12px;
+}
+
+#logicoo-form-builder-properties .logicoo-form-option-addon-field input[type="text"] {
+	width: 7em;
+}
+
+.logicoo-form-option-addon-row label.logicoo-form-property-row-checkbox {
+	margin-bottom: 0;
+}
+
 /*
  * SC-005/§15.7: motivo del checkbox disabilitato — condivisa tra il
  * controllo "Prezzo a scaglioni" (qui) e "Somma automaticamente tutti i
@@ -1277,6 +1346,80 @@ label.logicoo-form-property-row-checkbox:last-of-type {
 	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
 }
 
+/*
+ * HD-010 — barra di formattazione della descrizione (`description-toolbar.js`):
+ * pulsanti icona-soltanto come "Copia identificativo campo", icone a maschera
+ * SVG dello stesso colore. La riga del link ha `display: flex`, che
+ * annullerebbe l'attributo `hidden`: lo si ripristina esplicitamente.
+ * Selettore con `[data-role]`, come per "Copia identificativo campo": senza,
+ * `.wp-core-ui .button` (padding 0 16px, inline-block) vince e sposta l'icona
+ * a destra.
+ */
+.logicoo-form-desc-toolbar {
+	display: flex;
+	gap: 4px;
+	margin: 0 0 4px;
+}
+
+.logicoo-form-desc-toolbar > button[data-role="desc-format"] {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	min-height: 0;
+	padding: 0;
+}
+
+.logicoo-form-desc-toolbar .logicoo-form-icon {
+	display: block;
+	width: 16px;
+	height: 16px;
+	background-color: var(--lfa-label, #646970);
+	mask-repeat: no-repeat;
+	mask-position: center;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+	-webkit-mask-size: contain;
+}
+
+.logicoo-form-desc-toolbar [data-format="bold"] .logicoo-form-icon {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4h8a4 4 0 010 8H6zM6 12h9a4 4 0 010 8H6z'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4h8a4 4 0 010 8H6zM6 12h9a4 4 0 010 8H6z'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-desc-toolbar [data-format="italic"] .logicoo-form-icon {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 4h-9M14 20H5M15 4L9 20'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 4h-9M14 20H5M15 4L9 20'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-desc-toolbar [data-format="link"] .logicoo-form-icon {
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+}
+
+.logicoo-form-desc-link {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin: 0 0 6px;
+}
+
+.logicoo-form-desc-link[hidden] {
+	display: none;
+}
+
+.logicoo-form-desc-link > label {
+	flex-basis: 100%;
+}
+
+.logicoo-form-desc-link > input {
+	flex: 1 1 140px;
+	min-width: 0;
+}
+
 .logicoo-form-builder-noscript {
 	color: var(--lf-danger);
 	font-weight: 600;
@@ -1445,7 +1588,9 @@ label.logicoo-form-property-row-checkbox:last-of-type {
  * 4 pulsanti sono `!important`: stesso aspetto a prescindere dalla classe
  * nativa del markup.
  */
+.logicoo-form-page-move > button,
 .logicoo-form-field-row-actions > button,
+.logicoo-form-page-move > [data-action="page-drag-handle"],
 .logicoo-form-field-row-actions > [data-action="drag-handle"],
 .logicoo-form-page-actions .button-link-delete {
 	position: relative;
@@ -1488,27 +1633,36 @@ label.logicoo-form-property-row-checkbox:last-of-type {
  * (`host.appendChild(menu)`), e un selettore discendente vincolerebbe
  * anche quei pulsanti a 26×26px, comprimendo il testo delle voci di menu.
  */
+.logicoo-form-page-move > button,
 .logicoo-form-field-row-actions > button,
+.logicoo-form-page-move > [data-action="page-drag-handle"],
 .logicoo-form-field-row-actions > [data-action="drag-handle"] {
 	border-radius: 0;
 	margin-left: -1px;
 }
 
+.logicoo-form-page-move > button:first-child,
 .logicoo-form-field-row-actions > button:first-child,
+.logicoo-form-page-move > [data-action="page-drag-handle"]:first-child,
 .logicoo-form-field-row-actions > [data-action="drag-handle"]:first-child {
 	margin-left: 0;
 	border-top-left-radius: var(--lf-radius);
 	border-bottom-left-radius: var(--lf-radius);
 }
 
+.logicoo-form-page-move > button:last-child,
 .logicoo-form-field-row-actions > button:last-child,
+.logicoo-form-page-move > [data-action="page-drag-handle"]:last-child,
 .logicoo-form-field-row-actions > [data-action="drag-handle"]:last-child {
 	border-top-right-radius: var(--lf-radius);
 	border-bottom-right-radius: var(--lf-radius);
 }
 
+.logicoo-form-page-move > button:hover,
 .logicoo-form-field-row-actions > button:hover,
+.logicoo-form-page-move > button:focus-visible,
 .logicoo-form-field-row-actions > button:focus-visible,
+.logicoo-form-page-move > [data-action="page-drag-handle"]:hover,
 .logicoo-form-field-row-actions > [data-action="drag-handle"]:hover,
 .logicoo-form-page-actions .button-link-delete:hover,
 .logicoo-form-page-actions .button-link-delete:focus-visible {
@@ -1530,14 +1684,19 @@ label.logicoo-form-property-row-checkbox:last-of-type {
  * bordo del vicino (altrimenti la sovrapposizione di `margin-left: -1px`
  * lo taglierebbe a metà sul lato condiviso).
  */
+.logicoo-form-page-move > button:hover,
 .logicoo-form-field-row-actions > button:hover,
+.logicoo-form-page-move > button:focus-visible,
 .logicoo-form-field-row-actions > button:focus-visible,
+.logicoo-form-page-move > [data-action="page-drag-handle"]:hover,
 .logicoo-form-field-row-actions > [data-action="drag-handle"]:hover {
 	position: relative;
 	z-index: 1;
 }
 
+.logicoo-form-page-move > button .logicoo-form-icon,
 .logicoo-form-field-row-actions > button .logicoo-form-icon,
+.logicoo-form-page-move > [data-action="page-drag-handle"] .logicoo-form-icon,
 .logicoo-form-field-row-actions > [data-action="drag-handle"] .logicoo-form-icon,
 .logicoo-form-page-actions .button-link-delete .logicoo-form-icon {
 	display: block;
@@ -1560,14 +1719,17 @@ label.logicoo-form-property-row-checkbox:last-of-type {
  * pulsante si comporta diversamente dagli altri tre accanto (trascina, non
  * clicca).
  */
+.logicoo-form-page-move > [data-action="page-drag-handle"],
 .logicoo-form-field-row-actions > [data-action="drag-handle"] {
 	cursor: grab;
 }
 
+.logicoo-form-page-move > [data-action="page-drag-handle"]:active,
 .logicoo-form-field-row-actions > [data-action="drag-handle"]:active {
 	cursor: grabbing;
 }
 
+.logicoo-form-page-move > [data-action="page-drag-handle"] .logicoo-form-icon,
 .logicoo-form-field-row-actions > [data-action="drag-handle"] .logicoo-form-icon {
 	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='8' cy='5' r='1.8'/%3E%3Ccircle cx='16' cy='5' r='1.8'/%3E%3Ccircle cx='8' cy='12' r='1.8'/%3E%3Ccircle cx='16' cy='12' r='1.8'/%3E%3Ccircle cx='8' cy='19' r='1.8'/%3E%3Ccircle cx='16' cy='19' r='1.8'/%3E%3C/svg%3E");
 	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='8' cy='5' r='1.8'/%3E%3Ccircle cx='16' cy='5' r='1.8'/%3E%3Ccircle cx='8' cy='12' r='1.8'/%3E%3Ccircle cx='16' cy='12' r='1.8'/%3E%3Ccircle cx='8' cy='19' r='1.8'/%3E%3Ccircle cx='16' cy='19' r='1.8'/%3E%3C/svg%3E");
@@ -1592,11 +1754,13 @@ label.logicoo-form-property-row-checkbox:last-of-type {
 	box-shadow: inset 0 -2px 0 var(--lf-accent);
 }
 
+.logicoo-form-page-move > [data-action="page-move-up"] .logicoo-form-icon,
 .logicoo-form-field-row-actions > [data-action="move-up"] .logicoo-form-icon {
 	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 15 12 9 18 15'/%3E%3C/svg%3E");
 	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 15 12 9 18 15'/%3E%3C/svg%3E");
 }
 
+.logicoo-form-page-move > [data-action="page-move-down"] .logicoo-form-icon,
 .logicoo-form-field-row-actions > [data-action="move-down"] .logicoo-form-icon {
 	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
 	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
@@ -1842,4 +2006,42 @@ label.logicoo-form-property-row-checkbox:last-of-type {
 /* QC-003: una voce di tavolozza legata a una funzione spenta non si mostra (lo stile dei pulsanti vincerebbe su `hidden`). */
 .logicoo-form-palette-button[hidden] {
 	display: none;
+}
+
+/*
+ * RO-001/RO-002 (docs/ARCHITECTURE.md §37.2): maniglia e pulsanti su/giù nell'intestazione di una pagina, stesso
+ * gruppo a bordi uniti della riga di un campo (le regole sopra elencano anche `.logicoo-form-page-move`). Durante il
+ * trascinamento la scheda sorgente è semitrasparente e una linea `--lf-accent` sopra o sotto la scheda bersaglio
+ * indica dove andrà la pagina.
+ */
+.logicoo-form-page-move {
+	display: inline-flex;
+	align-items: center;
+}
+
+/* Pulsante senza effetto (su della prima pagina, giù dell'ultima): resta per stabilità e fuoco, attenuato. */
+.logicoo-form-page-move > button[aria-disabled="true"] {
+	cursor: default;
+}
+
+/* Al passaggio del mouse nessun invito al clic; il bordo di fuoco da tastiera (`:focus-visible`) resta. */
+.logicoo-form-page-move > button[aria-disabled="true"]:hover:not(:focus-visible) {
+	background: var(--lf-bg) !important;
+	border-color: var(--lf-border) !important;
+}
+
+.logicoo-form-page-move > button[aria-disabled="true"] .logicoo-form-icon {
+	opacity: 0.35;
+}
+
+.logicoo-form-page-card--dragging {
+	opacity: 0.5;
+}
+
+.logicoo-form-page-card--drag-over-before {
+	box-shadow: 0 -3px 0 var(--lf-accent);
+}
+
+.logicoo-form-page-card--drag-over-after {
+	box-shadow: 0 3px 0 var(--lf-accent);
 }

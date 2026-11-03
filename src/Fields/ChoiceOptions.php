@@ -32,8 +32,79 @@ use LogicooForm\Sanitization\PricingTiersSanitizer;
  * un buco — raggiungibile solo bypassando il builder, che le blocca già al
  * salvataggio, mai tramite il percorso normale) fanno degradare l'intera
  * opzione a prezzo fisso, non un errore fatale né un calcolo indefinito.
+ *
+ * **Dati degli addon (QC-002, dal 1.4.0)**: `options[i].addons[slug][chiave]`, solo scalari, letti con
+ * `addon_data()`. `normalize()` non li restituisce mai: è anche la lista di ciò che arriva nella pagina pubblica
+ * (`data-lf-fields`), e un addon (es. le risposte corrette di un quiz) decide da sé cosa mostrare.
  */
 final class ChoiceOptions {
+
+	/**
+	 * Lunghezza massima di un valore di un addon, in caratteri.
+	 *
+	 * @var int
+	 */
+	public const MAX_ADDON_VALUE_CHARS = 200;
+
+	/**
+	 * Dati di un addon su un'opzione (QC-002). **API stabile dal core 1.4.0.**
+	 *
+	 * @param mixed  $option Riga grezza di `options[]` (stringa o array).
+	 * @param string $addon  Slug dell'addon.
+	 * @return array<string, string> Chiave => valore; vuoto se l'opzione non ne ha.
+	 */
+	public static function addon_data( $option, string $addon ): array {
+		$raw = is_array( $option ) && isset( $option['addons'][ $addon ] ) && is_array( $option['addons'][ $addon ] ) ? $option['addons'][ $addon ] : array();
+
+		return self::clean_addon_values( $raw );
+	}
+
+	/**
+	 * Ripulisce `addons` di un'opzione al salvataggio della struttura (`Form\StructureSanitizer`), anche per gli addon
+	 * non attivi: slug `/^[a-z0-9-]{1,64}$/`, chiavi `/^[a-z0-9_]{1,32}$/`, solo scalari, testo semplice.
+	 *
+	 * @param mixed $addons Valore grezzo di `options[i].addons`.
+	 * @return array<string, array<string, string>>
+	 */
+	public static function sanitize_addons( $addons ): array {
+		$clean = array();
+
+		foreach ( is_array( $addons ) ? $addons : array() as $addon => $values ) {
+			if ( ! is_string( $addon ) || 1 !== preg_match( '/^[a-z0-9-]{1,64}$/', $addon ) || ! is_array( $values ) ) {
+				continue;
+			}
+
+			$values = self::clean_addon_values( $values );
+
+			if ( array() !== $values ) {
+				$clean[ $addon ] = $values;
+			}
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * @param array<mixed, mixed> $values Valori grezzi di un addon.
+	 * @return array<string, string>
+	 */
+	private static function clean_addon_values( array $values ): array {
+		$clean = array();
+
+		foreach ( $values as $key => $value ) {
+			if ( ! is_string( $key ) || 1 !== preg_match( '/^[a-z0-9_]{1,32}$/', $key ) || ! is_scalar( $value ) ) {
+				continue;
+			}
+
+			$text = mb_substr( sanitize_text_field( is_bool( $value ) ? ( $value ? '1' : '0' ) : (string) $value ), 0, self::MAX_ADDON_VALUE_CHARS );
+
+			if ( '' !== $text ) {
+				$clean[ $key ] = $text;
+			}
+		}
+
+		return $clean;
+	}
 
 	/**
 	 * @param array<int, mixed> $options Righe grezze di `options[]`, forma legacy o nuova mischiate.

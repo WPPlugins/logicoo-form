@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Fields\ChoiceOptions;
+use LogicooForm\Fields\FieldDescription;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Fields\SectionField;
 use LogicooForm\Support\EntryDataKeys;
@@ -25,11 +27,13 @@ use LogicooForm\Support\EntryDataKeys;
  *   si scartano con il loro valore;
  * - stringhe: UTF-8 valido, caratteri di controllo tolti (tranne tab e a capo).
  *   I tag **non** si tolgono dal testo semplice: etichette, segnaposto,
- *   descrizioni e titoli di pagina si stampano sempre con `esc_html()`/`esc_attr()`,
+ *   opzioni e titoli di pagina si stampano sempre con `esc_html()`/`esc_attr()`,
  *   e togliere i tag cancellerebbe contenuto legittimo (`x<3`, la lookbehind
  *   `(?<!…)` di un'espressione regolare);
  * - contenuto del campo HTML: `wp_kses_post()`; titolo di un campo Sezione:
  *   lo stesso HTML in linea ammesso in output (`SectionField::allowed_inline_html()`);
+ *   descrizione di ogni campo: `FieldDescription::sanitize()` (HTML ristretto, `<`
+ *   letterali conservati, `docs/ARCHITECTURE.md` §38);
  * - il tipo non si confronta con il registro: il campo di un addon disattivato
  *   si conserva e resta inerte finché il tipo non torna registrato;
  * - id dei campi e dei sotto-campi unici nel formulario: ogni duplicato dopo
@@ -70,10 +74,59 @@ final class StructureSanitizer {
 
 			$page['title']  = self::clean_text( (string) ( $page['title'] ?? '' ) );
 			$page['fields'] = $fields;
-			$pages[]        = $page;
+
+			// PC-001 — condizioni della pagina: destinazione con la forma di un id, valore come il testo di un campo.
+			if ( isset( $page['conditions'] ) ) {
+				$page['conditions'] = array_values(
+					array_filter(
+						array_map(
+							static function ( array $condition ): array {
+								$condition['target'] = (string) $condition['target'];
+								$condition['val']    = self::clean_text( (string) $condition['val'] );
+
+								return $condition;
+							},
+							$page['conditions']
+						),
+						static function ( array $condition ): bool {
+							return 1 === preg_match( self::KEY_PATTERN, $condition['target'] );
+						}
+					)
+				);
+			}
+
+			$pages[] = $page;
 		}
 
 		return FormStructure::from_array( array( 'pages' => $pages ) );
+	}
+
+	/**
+	 * SR-003 — campi restituiti da `logicoo_form_resolve_field` (`FieldResolver`): stesse regole di un campo salvato,
+	 * ma un id già usato, riservato o vuoto non si rinomina, rende `null` (la sostituzione si scarta).
+	 *
+	 * @param array<int, array<string, mixed>> $fields Campi proposti.
+	 * @param array<string, bool>              $used   Id già usati nel form (aggiornato se il risultato è valido).
+	 * @return array<int, array<string, mixed>>|null
+	 */
+	public static function sanitize_resolved_fields( array $fields, array &$used ): ?array {
+		$claimed = $used;
+		$clean   = array();
+
+		foreach ( $fields as $field ) {
+			$sanitized = self::sanitize_field( $field );
+			$unique    = self::with_unique_ids( $sanitized, $claimed );
+
+			if ( $unique !== $sanitized ) {
+				return null;
+			}
+
+			$clean[] = $sanitized;
+		}
+
+		$used = $claimed;
+
+		return $clean;
 	}
 
 	/**
@@ -94,12 +147,33 @@ final class StructureSanitizer {
 			$clean['fields'] = array_values( array_map( array( self::class, 'sanitize_field' ), array_filter( $children, 'is_array' ) ) );
 		}
 
+		// QC-002 — dati degli addon sulle opzioni: forma e lunghezze fisse, anche con l'addon spento.
+		if ( isset( $clean['options'] ) && is_array( $clean['options'] ) ) {
+			foreach ( $clean['options'] as $index => $option ) {
+				if ( ! is_array( $option ) || ! array_key_exists( 'addons', $option ) ) {
+					continue;
+				}
+
+				$addons = ChoiceOptions::sanitize_addons( $option['addons'] );
+
+				if ( array() === $addons ) {
+					unset( $clean['options'][ $index ]['addons'] );
+				} else {
+					$clean['options'][ $index ]['addons'] = $addons;
+				}
+			}
+		}
+
 		if ( 'html' === $type && isset( $field['content'] ) && is_string( $field['content'] ) ) {
 			$clean['content'] = wp_kses_post( self::clean_text( $field['content'] ) );
 		}
 
 		if ( 'section' === $type && isset( $field['label'] ) && is_string( $field['label'] ) ) {
 			$clean['label'] = wp_kses( self::clean_text( $field['label'] ), SectionField::allowed_inline_html() );
+		}
+
+		if ( isset( $field['description'] ) && is_string( $field['description'] ) ) {
+			$clean['description'] = FieldDescription::sanitize( self::clean_text( $field['description'] ) );
 		}
 
 		return $clean;

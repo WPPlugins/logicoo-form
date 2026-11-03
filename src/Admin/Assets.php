@@ -15,10 +15,12 @@ use LogicooForm\Fields\ChoiceOptions;
 use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Form\RepeaterExpander;
+use LogicooForm\Form\AddonConfig;
 use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
+use LogicooForm\Submission\EntryResults;
 use LogicooForm\Support\AssetVersion;
 use LogicooForm\Support\PhonePrefixes;
 
@@ -78,6 +80,19 @@ final class Assets {
 		self::enqueue_notifications_assets();
 		self::enqueue_form_settings_assets();
 		self::enqueue_limits_assets();
+		self::enqueue_unsaved_changes_assets();
+	}
+
+	/**
+	 * Avviso di modifiche non salvate su tutta la schermata del form (UC, `docs/ARCHITECTURE.md` §40): modulo autonomo,
+	 * nessuna dipendenza, nessuna stringa (la finestra è quella del browser).
+	 *
+	 * @return void
+	 */
+	private static function enqueue_unsaved_changes_assets(): void {
+		$base_dir = LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/';
+
+		wp_enqueue_script( 'logicoo-form-unsaved-changes', LOGICOO_FORM_PLUGIN_URL . 'assets/admin/js/unsaved-changes.js', array(), AssetVersion::for_file( $base_dir . 'js/unsaved-changes.js' ), true );
 	}
 
 	/**
@@ -129,10 +144,19 @@ final class Assets {
 			true
 		);
 
+		// HD-010 (docs/ARCHITECTURE.md §38.3): barra di formattazione della descrizione, usata da `fields.js`.
+		wp_enqueue_script(
+			'logicoo-form-builder-description-toolbar',
+			$base_url . 'js/builder/description-toolbar.js',
+			array( 'logicoo-form-builder-state' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/description-toolbar.js' ),
+			true
+		);
+
 		wp_enqueue_script(
 			'logicoo-form-builder-fields',
 			$base_url . 'js/builder/fields.js',
-			array( 'logicoo-form-builder-state', 'logicoo-form-builder-conditions', 'logicoo-form-builder-source-fields', 'logicoo-form-builder-options' ),
+			array( 'logicoo-form-builder-state', 'logicoo-form-builder-conditions', 'logicoo-form-builder-source-fields', 'logicoo-form-builder-options', 'logicoo-form-builder-description-toolbar' ),
 			AssetVersion::for_file( $base_dir . 'js/builder/fields.js' ),
 			true
 		);
@@ -161,6 +185,15 @@ final class Assets {
 			true
 		);
 
+		// RO-001…RO-004 (docs/ARCHITECTURE.md §37): funzioni pure del riordino delle pagine, usate da `render.js`.
+		wp_enqueue_script(
+			'logicoo-form-builder-page-order',
+			$base_url . 'js/builder/page-order.js',
+			array( 'logicoo-form-builder-state' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/page-order.js' ),
+			true
+		);
+
 		wp_enqueue_script(
 			'logicoo-form-builder-render',
 			$base_url . 'js/builder/render.js',
@@ -170,6 +203,8 @@ final class Assets {
 				'logicoo-form-builder-move-menu',
 				'logicoo-form-builder-placement-modal',
 				'logicoo-form-builder-resize',
+				'logicoo-form-builder-page-order',
+				'wp-a11y',
 			),
 			AssetVersion::for_file( $base_dir . 'js/builder/render.js' ),
 			true
@@ -512,8 +547,77 @@ final class Assets {
 		$post = get_post();
 
 		return array(
-			'fields' => $post instanceof \WP_Post ? self::flatten_fields_for_notifications( $post->ID ) : array(),
-			'i18n'   => self::notifications_i18n_strings(),
+			'fields'  => $post instanceof \WP_Post ? array_merge( self::flatten_fields_for_notifications( $post->ID ), EntryResults::catalogue( $post->ID ) ) : array(),
+			'replyTo' => $post instanceof \WP_Post ? self::reply_to_options( $post->ID ) : array(
+				'fields' => array(),
+				'groups' => array(),
+			),
+			'i18n'    => self::notifications_i18n_strings(),
+		);
+	}
+
+	/**
+	 * Voci del menu "Reply-To" (RA-001, RA-004): i campi di primo livello senza le voci "numero di righe" dei gruppi
+	 * né i risultati degli addon (non danno mai un indirizzo), più, per ogni gruppo, la riga 1 e tutte le righe di
+	 * ciascun figlio di tipo Email.
+	 *
+	 * @param int $post_id ID del formulario.
+	 * @return array{fields: array<int, array<string, string>>, groups: array<int, array{label: string, options: array<int, array{id: string, label: string}>}>}
+	 */
+	private static function reply_to_options( int $post_id ): array {
+		$fields = array_values(
+			array_filter(
+				self::flatten_fields_for_notifications( $post_id ),
+				static function ( array $field ): bool {
+					return RepeaterField::TYPE !== $field['type'];
+				}
+			)
+		);
+
+		/** @var FormRepository $repository */
+		$repository = Plugin::instance()->container()->get( 'form.repository' );
+		$groups     = array();
+
+		foreach ( $repository->get_active_pages( $post_id ) as $page ) {
+			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
+				if ( ! is_array( $field ) || RepeaterField::TYPE !== ( $field['type'] ?? '' ) || ! empty( $field['exclude_from_data'] ) ) {
+					continue;
+				}
+
+				$group_id = (string) ( $field['id'] ?? '' );
+				$options  = array();
+
+				foreach ( RepeaterExpander::children( $field ) as $child ) {
+					if ( 'email' !== ( $child['type'] ?? '' ) || ! empty( $child['exclude_from_data'] ) ) {
+						continue;
+					}
+
+					$label     = (string) ( $child['label'] ?? '' );
+					$label     = '' !== $label ? $label : (string) $child['id'];
+					$options[] = array(
+						'id'    => $group_id . ':1:' . $child['id'],
+						/* translators: %s: label of an Email field inside a repeating group. */
+						'label' => sprintf( __( '%s (first item)', 'logicoo-form' ), $label ),
+					);
+					$options[] = array(
+						'id'    => $group_id . ':*:' . $child['id'],
+						/* translators: %s: label of an Email field inside a repeating group. */
+						'label' => sprintf( __( '%s (all items)', 'logicoo-form' ), $label ),
+					);
+				}
+
+				if ( '' !== $group_id && array() !== $options ) {
+					$groups[] = array(
+						'label'   => '' !== (string) ( $field['label'] ?? '' ) ? (string) $field['label'] : $group_id,
+						'options' => $options,
+					);
+				}
+			}
+		}
+
+		return array(
+			'fields' => $fields,
+			'groups' => $groups,
 		);
 	}
 
@@ -591,7 +695,10 @@ final class Assets {
 			'deleteConfirm'             => __( 'Delete this notification?', 'logicoo-form' ),
 			'notificationTitle'         => __( 'Notification', 'logicoo-form' ),
 			'to'                        => __( 'Recipient', 'logicoo-form' ),
-			'toHint'                    => __( 'One or more email addresses separated by a comma, or {field_id} to use a form field\'s value', 'logicoo-form' ),
+			'toHint'                    => __( 'Email addresses and {field_id} (the value of a form field), separated by commas, for example: admin@example.com, {field_id}. For a field in a repeating group: {group_id:item:field_id}.', 'logicoo-form' ),
+			'cc'                        => __( 'Cc', 'logicoo-form' ),
+			'bcc'                       => __( 'Bcc', 'logicoo-form' ),
+			'ccBccHint'                 => __( 'Optional. Same format as the recipient.', 'logicoo-form' ),
 			'replyTo'                   => __( 'Reply-To', 'logicoo-form' ),
 			'replyToNone'               => __( '— none —', 'logicoo-form' ),
 			'subject'                   => __( 'Subject', 'logicoo-form' ),
@@ -602,10 +709,10 @@ final class Assets {
 			'attachPdf'                 => __( 'Attach the generated PDF to this notification', 'logicoo-form' ),
 			'attachPdfHint'             => __( 'Only effective if PDF Generation is enabled for this form (Form Settings → PDF Generation) and generation succeeds — otherwise the notification is still sent, without an attachment.', 'logicoo-form' ),
 			'attachFiles'               => __( 'Files uploaded by the visitor', 'logicoo-form' ),
-			'attachFilesAuto'           => __( 'Attach only if the recipient is a fixed address', 'logicoo-form' ),
+			'attachFilesAuto'           => __( 'Attach only if all recipients (including Cc and Bcc) are fixed addresses', 'logicoo-form' ),
 			'attachFilesYes'            => __( 'Always attach', 'logicoo-form' ),
 			'attachFilesNo'             => __( 'Never attach', 'logicoo-form' ),
-			'attachFilesHint'           => __( 'When the recipient is taken from a form field, whoever fills in the form chooses where the files are sent: choose "Always attach" only if that is intended.', 'logicoo-form' ),
+			'attachFilesHint'           => __( 'When a recipient is taken from a form field, whoever fills in the form chooses where the files are sent: choose "Always attach" only if that is intended.', 'logicoo-form' ),
 			'conditionsTitle'           => __( 'Only send if…', 'logicoo-form' ),
 			'conditionsLogicAnd'        => __( 'All conditions (AND)', 'logicoo-form' ),
 			'conditionsLogicOr'         => __( 'At least one condition (OR)', 'logicoo-form' ),
@@ -810,6 +917,8 @@ final class Assets {
 			'phonePrefixes'      => self::phone_prefix_options(),
 			// QC-001/QC-003, RP-001: stato iniziale degli interruttori; poi lo aggiorna la meta box sulla stessa pagina.
 			'features'           => $post instanceof \WP_Post ? FormFeatures::switches( $post->ID ) : array(),
+			// QC-022: configurazione iniziale dei pannelli degli addon (`LFB.Features.getConfig()`).
+			'featureConfigs'     => $post instanceof \WP_Post ? (object) AddonConfig::for_builder( $post->ID ) : new \stdClass(),
 			// RP-002, RP-003, RP-005 (docs/ARCHITECTURE.md §31.5).
 			'repeaterChildTypes' => RepeaterField::builder_child_types( FieldTypeRegistry::all() ),
 			'repeaterCeiling'    => RepeaterField::ceiling( $settings->get( 'logicoo_form_repeater_ceiling' ) ),
@@ -854,9 +963,25 @@ final class Assets {
 			'pageFieldsToggle'             => __( 'Fields of page %d', 'logicoo-form' ),
 			'deletePage'                   => __( 'Delete page', 'logicoo-form' ),
 			'deletePageConfirm'            => __( 'Delete this page and all its fields?', 'logicoo-form' ),
+			/* translators: %s: page number, or page number and title (for example "2 (Details)"). Accessible name of a button. */
+			'movePageUp'                   => __( 'Move page %s up', 'logicoo-form' ),
+			/* translators: %s: page number, or page number and title (for example "2 (Details)"). Accessible name of a button. */
+			'movePageDown'                 => __( 'Move page %s down', 'logicoo-form' ),
+			/* translators: 1: page number, 2: page title. Used inside "Move page %s up" and "Move page %s down". */
+			'pageLabelTitled'              => __( '%1$d (%2$s)', 'logicoo-form' ),
+			/* translators: 1: new position of the page, 2: number of pages. Announced to screen readers after a page is moved. */
+			'pageMoved'                    => __( 'Page moved to position %1$d of %2$d.', 'logicoo-form' ),
 			'enablePage'                   => __( 'Enable', 'logicoo-form' ),
 			'disablePage'                  => __( 'Disable', 'logicoo-form' ),
 			'pageDisabledBadge'            => __( 'Disabled', 'logicoo-form' ),
+			// PC-002/PC-003: condizioni di una pagina intera.
+			'pageConditions'               => __( 'Conditions', 'logicoo-form' ),
+			/* translators: %s: page number, or page number and title (for example "2 (Details)"). Accessible name of the button that shows or hides the conditions of a page. */
+			'pageConditionsFor'            => __( 'Conditions for page %s', 'logicoo-form' ),
+			'pageConditionsLegend'         => __( 'Show this page only if…', 'logicoo-form' ),
+			'pageConditionalBadge'         => __( 'Conditional', 'logicoo-form' ),
+			'pageConditionsInvalid'        => __( 'A condition of this page uses a field that is not on an earlier page or no longer exists. Check the conditions of this page.', 'logicoo-form' ),
+			'pageConditionsNoTargets'      => __( 'Add fields to an earlier page to use them in the conditions of this page.', 'logicoo-form' ),
 			'collapseAll'                  => __( '− Collapse all', 'logicoo-form' ),
 			'expandAll'                    => __( '+ Expand all', 'logicoo-form' ),
 			'noFields'                     => __( 'No fields on this page', 'logicoo-form' ),
@@ -891,6 +1016,13 @@ final class Assets {
 			'descriptionPosition'          => __( 'Description position', 'logicoo-form' ),
 			'descAfterLabel'               => __( 'After the label', 'logicoo-form' ),
 			'descAfterField'               => __( 'After the field', 'logicoo-form' ),
+			'descFormatting'               => __( 'Description formatting', 'logicoo-form' ),
+			'descBold'                     => __( 'Bold', 'logicoo-form' ),
+			'descItalic'                   => __( 'Italic', 'logicoo-form' ),
+			'descLink'                     => __( 'Link', 'logicoo-form' ),
+			'descLinkUrl'                  => __( 'Link address', 'logicoo-form' ),
+			'descLinkInsert'               => __( 'Insert link', 'logicoo-form' ),
+			'descFormatHint'               => __( 'Allowed: links, bold, italic, line breaks.', 'logicoo-form' ),
 			'required'                     => __( 'Required field', 'logicoo-form' ),
 			'excludeFromData'              => __( 'Exclude from saved entries and email notifications', 'logicoo-form' ),
 			'columnWidth'                  => __( 'Column width', 'logicoo-form' ),
@@ -899,6 +1031,9 @@ final class Assets {
 			'width1_3'                     => __( 'One third', 'logicoo-form' ),
 			'shortcodeCopy'                => __( 'Copy field ID', 'logicoo-form' ),
 			'shortcodeCopied'              => __( 'Copied!', 'logicoo-form' ),
+			'groupItemId'                  => __( 'Field ID in a group item', 'logicoo-form' ),
+			'groupItemIdHint'              => __( 'Change 1 to the item number. Use it in notification recipients, subject and message.', 'logicoo-form' ),
+			'groupItemIdCopy'              => __( 'Copy field ID in a group item', 'logicoo-form' ),
 			'options'                      => __( 'Options (one per line)', 'logicoo-form' ),
 			'addOption'                    => __( '+ Add option', 'logicoo-form' ),
 			'removeOption'                 => __( 'Remove option', 'logicoo-form' ),

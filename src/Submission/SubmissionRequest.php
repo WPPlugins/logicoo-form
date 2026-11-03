@@ -89,9 +89,22 @@ final class SubmissionRequest {
 	public const FIELD_EXTRA = 'logicoo_form_extra';
 
 	/**
+	 * Spazio di nomi dei dati di un addon legati al form e non a un campo: `logicoo_form_addon[{slug}][{chiave}]`
+	 * (QC-005, `docs/ARCHITECTURE.md` §34.3), per esempio il gettone del timer di un quiz.
+	 *
+	 * @since 1.4.0
+	 */
+	public const FIELD_ADDON = 'logicoo_form_addon';
+
+	/**
 	 * Lunghezza massima di un dato in più, in byte.
 	 */
 	private const MAX_EXTRA_INPUT_BYTES = 1024;
+
+	/**
+	 * Chiavi lette per ogni addon in `logicoo_form_addon`: le altre si ignorano.
+	 */
+	private const MAX_ADDON_INPUTS = 8;
 
 	/**
 	 * @var int
@@ -323,6 +336,39 @@ final class SubmissionRequest {
 		}
 
 		return $extra;
+	}
+
+	/**
+	 * Dato di un addon inviato con il form (QC-005): `logicoo_form_addon[{slug}][{chiave}]`. Contano solo le prime
+	 * otto chiavi dell'addon; un valore che non è una stringa, supera 1.024 byte o non è UTF-8 vale come assente.
+	 * L'addon lo verifica da sé (firma, scadenza): il core lo consegna soltanto, mai da `$_POST` diretto.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $slug Identificativo della funzione dell'addon (come in `Form\FormFeatures`).
+	 * @param string $key  Chiave, `[a-z0-9_]{1,32}`.
+	 * @return string|null
+	 */
+	public function addon_input( string $slug, string $key ): ?string {
+		if ( 1 !== preg_match( '/^[a-z0-9][a-z0-9_-]{0,63}$/', $slug ) || 1 !== preg_match( EntryResults::KEY_PATTERN, $key ) ) {
+			return null;
+		}
+
+		$all   = $this->post[ self::FIELD_ADDON ] ?? null;
+		$given = is_array( $all ) && isset( $all[ $slug ] ) && is_array( $all[ $slug ] ) ? $all[ $slug ] : array();
+
+		// Chiavi come stringhe: PHP converte in intero una chiave di sole cifre.
+		if ( ! in_array( $key, array_map( 'strval', array_slice( array_keys( $given ), 0, self::MAX_ADDON_INPUTS ) ), true ) ) {
+			return null;
+		}
+
+		$value = $given[ $key ];
+
+		if ( ! is_string( $value ) || strlen( $value ) > self::MAX_EXTRA_INPUT_BYTES || ( '' !== $value && '' === wp_check_invalid_utf8( $value ) ) ) {
+			return null;
+		}
+
+		return $value;
 	}
 
 	/**

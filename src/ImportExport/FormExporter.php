@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Email\NotificationRepository;
+use LogicooForm\Form\AddonConfig;
 use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
@@ -132,7 +133,7 @@ final class FormExporter {
 		/** @var FormSettingsRepository $settings */
 		$settings = Plugin::instance()->container()->get( 'form.settings_repository' );
 
-		return array(
+		$export = array(
 			'logicoo_form_export_version' => self::EXPORT_VERSION,
 			// Titolo salvato, non `get_the_title()`: le entità e le virgolette tipografiche di `wptexturize()` finirebbero nel form importato (P-08).
 			'post_title'                  => (string) get_post_field( 'post_title', $post_id, 'raw' ),
@@ -142,6 +143,15 @@ final class FormExporter {
 			'limits'                      => ( new LimitRuleRepository() )->get_limits( $post_id ),
 			'features'                    => FormFeatures::stored( $post_id ),
 		);
+
+		// QC-022 — solo se c'è: l'esportazione di un form senza configurazione degli addon resta come prima.
+		$addon_config = AddonConfig::stored( $post_id );
+
+		if ( array() !== $addon_config ) {
+			$export['addon_config'] = $addon_config;
+		}
+
+		return $export;
 	}
 
 	/**

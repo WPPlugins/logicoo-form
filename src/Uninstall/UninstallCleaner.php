@@ -18,6 +18,7 @@ use LogicooForm\SaveContinue\SaveContinueScheduler;
 use LogicooForm\Privacy\PrivacyIntegration;
 use LogicooForm\Database\EntriesTable;
 use LogicooForm\Database\Migrations\Migration_1_5_0;
+use LogicooForm\Database\EntryMetaTable;
 use LogicooForm\Database\SavedProgressTable;
 use LogicooForm\Database\ViewsTable;
 use LogicooForm\Form\FormDeletionCleaner;
@@ -84,6 +85,7 @@ final class UninstallCleaner {
 		self::drop_entries_table();
 		self::drop_views_table();
 		self::drop_saved_progress_table();
+		self::drop_entry_meta_table();
 		self::delete_all_forms();
 		self::delete_options();
 		self::delete_rate_limit_transients();
@@ -131,6 +133,20 @@ final class UninstallCleaner {
 		global $wpdb;
 
 		$table = ViewsTable::table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.NoCaching -- nessun valore utente, solo il nome tabella (costante interna) interpolato; DROP TABLE non è comunque parametrizzabile con $wpdb->prepare().
+		$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+	}
+
+	/**
+	 * Tabella dei dati degli addon legati alle risposte (QC-014).
+	 *
+	 * @return void
+	 */
+	private static function drop_entry_meta_table(): void {
+		global $wpdb;
+
+		$table = EntryMetaTable::table_name();
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.NoCaching -- nessun valore utente, solo il nome tabella (costante interna) interpolato; DROP TABLE non è comunque parametrizzabile con $wpdb->prepare().
 		$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );

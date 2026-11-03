@@ -284,6 +284,7 @@ final class Assets {
 			'prev'                      => __( 'Back', 'logicoo-form' ),
 			'sending'                   => __( 'Submitting…', 'logicoo-form' ),
 			'progressText'              => __( 'Page {current} of {total}', 'logicoo-form' ),
+			'progressLabel'             => __( 'Form progress', 'logicoo-form' ),
 			'successDefault'            => __( 'Thank you, your message has been sent successfully.', 'logicoo-form' ),
 			'referenceLabel'            => __( 'Reference number:', 'logicoo-form' ),
 			'errorDefault'              => __( 'An error occurred. Please check your details and try again.', 'logicoo-form' ),

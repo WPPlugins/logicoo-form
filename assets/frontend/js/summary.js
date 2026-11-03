@@ -343,18 +343,35 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		return rowEl;
 	}
 
+	/*
+	 * Contatore per gli id dei titoli: più form con il riepilogo nella stessa
+	 * pagina (PF-002).
+	 */
+	var titleCount = 0;
+
 	/**
+	 * Il riquadro è una `<section>` con il nome dato dal suo titolo
+	 * (`aria-labelledby`): un landmark "region", ammesso dentro il `main` del
+	 * tema, a differenza di un `<aside>` (PF-002). Niente `aria-live`: una
+	 * regione live faceva rileggere l'intero riepilogo a ogni modifica di un
+	 * campo (PF-001); Totale, Totale quantità e gruppi ripetibili hanno i
+	 * propri annunci. Titolo `<h2>`, come quelli del form e delle pagine, per
+	 * non saltare livelli (PF-003, docs/ARCHITECTURE.md §33.1).
+	 *
 	 * @param {boolean} sidebar Se il box va posizionato come colonna laterale (RD-001, posizione configurabile per formulario).
 	 * @return {HTMLElement}
 	 */
 	function buildSummaryElement( sidebar ) {
-		var aside = document.createElement( 'aside' );
-		aside.className = 'logicoo-form-summary' + ( sidebar ? ' logicoo-form-summary--sidebar' : '' );
-		aside.setAttribute( 'data-logicoo-form-summary', '' );
-		aside.setAttribute( 'aria-live', 'polite' );
+		var section = document.createElement( 'section' );
+		var titleId = 'logicoo-form-summary-title-' + ( ++titleCount );
 
-		var heading = document.createElement( 'h3' );
+		section.className = 'logicoo-form-summary' + ( sidebar ? ' logicoo-form-summary--sidebar' : '' );
+		section.setAttribute( 'data-logicoo-form-summary', '' );
+		section.setAttribute( 'aria-labelledby', titleId );
+
+		var heading = document.createElement( 'h2' );
 		heading.className = 'logicoo-form-summary-title';
+		heading.id = titleId;
 		heading.textContent = i18n.summaryTitle || 'Summary';
 
 		var empty = document.createElement( 'p' );
@@ -365,11 +382,11 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		list.className = 'logicoo-form-summary-list';
 		list.hidden = true;
 
-		aside.appendChild( heading );
-		aside.appendChild( empty );
-		aside.appendChild( list );
+		section.appendChild( heading );
+		section.appendChild( empty );
+		section.appendChild( list );
 
-		return aside;
+		return section;
 	}
 
 	/**

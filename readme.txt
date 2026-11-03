@@ -5,7 +5,7 @@ Tags: form builder, contact form, multi-step form, conditional logic, pdf
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -19,11 +19,11 @@ Every form works with plain HTML first: JavaScript only adds enhancements (step 
 
 = Features =
 
-* **Visual form builder** (meta box in the form editor): multiple pages, drag and drop field ordering, column widths, and AND/OR conditional logic between fields.
+* **Visual form builder** (meta box in the form editor): multiple pages that can be reordered and shown or hidden with conditions, drag and drop field ordering, column widths, AND/OR conditional logic between fields, field descriptions with links and bold or italic text, and a warning before leaving the page with unsaved changes.
 * **Field types**: text, email, textarea, select, checkbox, radio buttons, two-column text, phone number, website (URL), date, time, quantity, rating (stars or slider), total, total quantity, file upload, digital signature, section, free HTML and repeatable group.
 * **Repeatable groups** (enabled per form): visitors add the same group of fields as many times as they need, for example one block per participant, product or contact, within a minimum and maximum you choose. Each item can be moved, duplicated, collapsed or removed, and each of these buttons except Remove can be hidden per group; the Add button can span the full width. Totals, conditions, notifications, PDF, CSV export, summary and "Save and continue later" handle every item, with an optional subtotal per item. Adding and removing items also works without JavaScript.
 * **Works without JavaScript**: a single server-side submission handler processes AJAX and classic POST submissions in exactly the same way; after an error the form comes back with the answers filled in and each error next to its field. JavaScript progressively adds step navigation, page-by-page validation, the attachment dropzone and the +/- quantity buttons. Forms with reCAPTCHA or a digital signature field require JavaScript.
-* **Email notifications**: several independent notifications per form, with fixed recipients or a recipient taken from a field, Reply-To, placeholders (`{field_id}`, `{ref}`, `{all_fields}`, `{summary}`) and AND/OR sending conditions. Uploaded files are attached by default only to notifications sent to a fixed address; the generated PDF can be attached to any notification.
+* **Email notifications**: several independent notifications per form, with fixed addresses and addresses taken from form fields in the recipient, Cc and Bcc, Reply-To, placeholders (`{field_id}`, `{ref}`, `{all_fields}`, `{summary}`) and AND/OR sending conditions. Uploaded files are attached by default only to notifications sent to fixed addresses; the generated PDF can be attached to any notification.
 * **Entries screen**: paginated list filterable by form, single and bulk deletion, details window and CSV export. The details window downloads every attachment, signature and PDF of an entry in one ZIP file (requires the PHP zip extension, available on almost every hosting).
 * **Numeric values and "Total" field**: assign a numeric value to each option of a select, checkbox or radio field, or a price to a Quantity field; a dedicated Total field sums the selected values (optionally multiplied by a linked Quantity field) with a live preview while the visitor fills in the form. The saved total is always recalculated on the server.
 * **Quantity-based pricing**: price tiers per option or per Quantity field (per unit, progressive or package price), applied automatically in the Total field.
@@ -98,7 +98,7 @@ Yes, with the free add-on [Logicoo Form Payments & Shop](https://wordpress.org/p
 
 = Can visitors fill in the same fields several times, for example one block per participant? =
 
-Yes. Turn on "Repeatable fields" in the form's Features settings, add a "Repeatable group" field and put the fields to repeat inside it. You choose the minimum and maximum number of items (the highest maximum is set in the plugin settings: 20, 50 or 100). Items added but left untouched beyond the minimum are not saved. Notifications can list every item (`{all_fields}`) or a single value with `{group_id:N:field_id}`, and the entries screen, PDF and CSV export show one section or set of columns per item.
+Yes. Turn on "Repeatable fields" in the form's Features settings, add a "Repeatable group" field and put the fields to repeat inside it. You choose the minimum and maximum number of items (the highest maximum is set in the plugin settings: 20, 50 or 100). Items added but left untouched beyond the minimum are not saved. Notifications can list every item (`{all_fields}`) or a single value with `{group_id:N:field_id}` (the form builder shows it ready to copy in the properties of each field of the group); the Reply-To can be an Email field of the group, from the first item or from all items. The entries screen, PDF and CSV export show one section or set of columns per item.
 
 = Where can I get support? =
 
@@ -116,6 +116,36 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 8. A repeatable group in the form builder: add fields to the group and set its options in the field properties.
 
 == Changelog ==
+
+= 1.5.0 =
+* New: extension points for add-ons such as quizzes and scoring: results calculated when a form is sent (shown in the entry details, CSV export and notification conditions), checks before an entry is saved, a custom message or address after sending, extra placeholders, PDF sections and attachments, changes to the form markup, columns, filters and bulk actions in Entries, form templates, and settings saved with a form.
+* New: add-ons can show shared content in place of a form field, for example a question kept in a question bank, with the same validation, saving, notifications, PDF and Entries as any other field.
+* New: add-ons can read a saved entry again, read the fields of a form on the server and the visitor IP address resolved with the "Trusted proxies" setting, and are told when a form is reopened from a "Save and continue later" link, for example to resume a quiz timer where it was.
+* New: a form can require an add-on feature: when that add-on is not active, visitors see the "temporarily unavailable" notice and form managers see which add-on is missing.
+* New: JavaScript events when a visitor starts filling in a form, sends it, saves it for later or resumes it.
+* New: a database table for the values that add-ons store with each entry. It is created automatically when the plugin is updated and removed with the plugin data.
+* New: conditions for a whole page. In the form builder, the "Conditions" button of a page (from the second page on) shows the page only when answers on earlier pages match, with the same rules as field conditions. Next and Back skip a hidden page, Submit appears on the last visible page and the progress bar counts only visible pages. The fields of a hidden page are not required, not saved and not included in notifications, PDF and totals. The builder warns when a page condition uses a field that is not on an earlier page, for example after the pages are reordered.
+* New: in the form builder, pages can be reordered by dragging their handle or with the "Move page up" and "Move page down" buttons, which also work with the keyboard; screen readers announce the new position.
+* New: field descriptions accept links, bold, italic and line breaks. In the form builder, the Bold, Italic and Link buttons above the description wrap the selected text; any other HTML is removed. Links that open in a new tab tell screen reader users so. Line breaks in existing descriptions now show on the form, and HTML tags typed in an existing description are now applied instead of being shown as text.
+* New: when you edit a form and try to leave the page without saving, the browser asks you to confirm. This covers the builder, the form settings, notifications, submission limits and add-on panels; before, only a changed title was noticed.
+* New: in the form builder, the properties of a field inside a repeatable group show its ID for one item, `{group_id:1:field_id}`, ready to copy into notification recipients, subject and message. The hint under To, Cc and Bcc and the notice about group recipients now use an example with real IDs.
+* New: the Reply-To of a notification can be an Email field inside a repeatable group, from the first item or from all items (up to 10 addresses). The Reply-To menu no longer lists choices that can never give an address, such as the number of items of a group.
+* New: the Support page mentions the AI assistant available on logicoo.dev.
+* Fix: the progress bar of a multi-page form has the name "Form progress", and screen readers read the same text as the visible progress line.
+* Fix: the entry details window in Entries works with the keyboard: its content can be scrolled with the arrow keys, Tab stays inside the window and, when it closes, the focus goes back to the "Details" button that opened it.
+* Fix: in the entry details window, screen readers read each page and group title in its place instead of repeating all titles as column headers on every cell.
+* Fix: forms with long chains of conditions (a field or page that depends on fields that depend on others, and so on) no longer slow down the form page or the submission.
+* Fix: in the form builder, a collapsed page stays collapsed when another page is moved or deleted (before, the collapsed state stayed with the position, not with the page).
+
+= 1.3.1 =
+* Fix: screen readers no longer read the whole live summary again after every change in a field. The summary box is now a named region with a level 2 heading (it was an `aside` with a level 3 heading); themes that style it through the `aside` or `h3` element selectors may need to use the `.logicoo-form-summary` classes.
+* Fix: the Total, Total quantity and item subtotals are announced by screen readers only when their value changes, not after every key press.
+* Fix: in the form builder, clicking the icon of the "Copy field ID" button now copies the ID (before, only a click on the button border worked).
+* Fix: in the form builder, two quick changes to the options of a field (for example a label typed and then a price or a tier) no longer lose the first change.
+* New: the form builder shows the ID of each sub-field of a two-column text field, with its own copy button, to use in notifications.
+* New: the recipient of an email notification accepts several form fields, also together with fixed addresses (for example `admin@example.com, {field_id}, {other_field_id}`).
+* New: Cc and Bcc for email notifications, with the same format as the recipient. Uploaded files are attached by default only when all the recipients, Cc and Bcc included, are fixed addresses.
+* New: a field of a repeatable group can be a recipient, Cc or Bcc for one item, with `{group_id:item:field_id}` (for example `{f111:1:f222}`, where `f111` is the group ID and `f222` the field ID). A notice after saving explains this when a group or one of its fields is used alone, which gives no recipient.
 
 = 1.3.0 =
 * New: repeatable groups, enabled per form: visitors add the same group of fields several times (one item per participant, product or contact), with minimum and maximum, move, duplicate, collapse and remove actions, and an optional subtotal per item. Totals, conditions, submission limits, notifications and placeholders, PDF, CSV export, summary, "Save and continue later", privacy tools, form import and export, and file and signature fields all work with the items.
@@ -138,6 +168,12 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.5.0 =
+Conditions for whole pages, page reordering, links and formatting in field descriptions, Reply-To from repeatable groups, an unsaved changes warning and new extension points for add-ons. Existing forms and entries are not changed. Adds one database table, created automatically on update.
+
+= 1.3.1 =
+Several form fields, Cc and Bcc in email notifications, screen reader fixes for the live summary and the totals, and form builder fixes for copying field IDs and editing options. Existing notifications work as before. No database changes.
 
 = 1.3.0 =
 Adds repeatable groups of fields, switched on per form, and a ZIP download of all the attachments of an entry. Existing forms and entries are not changed. No database changes.

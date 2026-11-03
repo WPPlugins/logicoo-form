@@ -314,8 +314,9 @@ abstract class AbstractField implements FieldTypeInterface {
 		$input_id         = $this->field_input_id( $field );
 		$description      = (string) ( $field['description'] ?? '' );
 		$description_id   = $input_id . '-description';
-		$description_html = '' !== $description
-			? '<p class="logicoo-form-field-description" id="' . esc_attr( $description_id ) . '">' . esc_html( $description ) . '</p>'
+		$description_html = FieldDescription::to_html( $description );
+		$description_html = '' !== $description_html
+			? '<p class="logicoo-form-field-description" id="' . esc_attr( $description_id ) . '">' . $description_html . '</p>'
 			: '';
 
 		// M-17 — errori di un invio senza JavaScript (`Frontend\FormRenderer::render_field()`), sotto il controllo.

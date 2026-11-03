@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Entries\EntryMeta;
 use LogicooForm\Limits\EntryLookup;
 use LogicooForm\Logging\Logger;
 use LogicooForm\Sanitization\IpSanitizer;
@@ -209,6 +210,8 @@ final class EntryRepository implements EntryLookup {
 		);
 
 		if ( is_int( $affected ) && $affected > 0 ) {
+			EntryMeta::delete_for_entries( array( $entry_id ) );
+
 			/** Vedi `bulk_delete()`. */
 			do_action( 'logicoo_form_entries_deleted', array( $entry_id ) );
 		}
@@ -262,6 +265,9 @@ final class EntryRepository implements EntryLookup {
 		}
 
 		if ( (int) $result > 0 ) {
+			// QC-014 — i dati degli addon spariscono con la risposta, prima che gli addon ricevano l'azione.
+			EntryMeta::delete_for_entries( $existing );
+
 			/**
 			 * Dopo l'eliminazione di una o più risposte (manuale, in blocco, Autoclean o strumenti
 			 * privacy): consente a un addon di ripulire i dati personali che ha collegato a quegli id.
@@ -332,6 +338,32 @@ final class EntryRepository implements EntryLookup {
 		$sql = $wpdb->prepare( "SELECT id, form_id, entry_data, pdf_path FROM `{$table}` WHERE id IN ({$placeholders})", $entry_ids );
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- $sql è già il risultato di $wpdb->prepare() sulla riga precedente, non una stringa grezza.
+		return $wpdb->get_results( $sql );
+	}
+
+	/**
+	 * Righe complete di un insieme di risposte, dalla più recente: la pagina di "Risposte" con un filtro per valore di
+	 * un addon (QC-010), i cui id arrivano già paginati da `Entries\EntryMeta::entry_ids_where()`.
+	 *
+	 * @param int[] $entry_ids Identificativi delle risposte (al più una pagina).
+	 * @return object[]
+	 */
+	public function find_full_by_ids( array $entry_ids ): array {
+		global $wpdb;
+
+		$entry_ids = array_values( array_filter( array_map( 'intval', $entry_ids ) ) );
+
+		if ( array() === $entry_ids ) {
+			return array();
+		}
+
+		$table        = EntriesTable::table_name();
+		$placeholders = implode( ',', array_fill( 0, count( $entry_ids ), '%d' ) );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- come in find_by_ids(): {$placeholders} espande a una sequenza reale di segnaposto %d prima che prepare() la veda.
+		$sql = $wpdb->prepare( "SELECT * FROM `{$table}` WHERE id IN ({$placeholders}) ORDER BY id DESC", $entry_ids );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- $sql è il risultato di $wpdb->prepare() sulla riga precedente.
 		return $wpdb->get_results( $sql );
 	}
 

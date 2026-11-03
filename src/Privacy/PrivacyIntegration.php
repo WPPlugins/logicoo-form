@@ -190,7 +190,7 @@ final class PrivacyIntegration {
 				);
 			}
 
-			foreach ( EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta[ $form_id ], $parts['accessory'] ) as $row ) {
+			foreach ( array_merge( EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta[ $form_id ], $parts['accessory'] ), EntryDataFormatter::result_rows( $parts['results'] ) ) as $row ) {
 				$export_fields[] = array(
 					'name'  => '' !== $row['label'] ? $row['label'] : $row['id'],
 					'value' => $row['value'],
@@ -308,7 +308,7 @@ final class PrivacyIntegration {
 			return $chosen;
 		}
 
-		foreach ( ( new FormRepository() )->get_structure( $form_id )->pages() as $page ) {
+		foreach ( ( new FormRepository() )->get_resolved_structure( $form_id )->pages() as $page ) {
 			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
 				if ( 'email' === ( $field['type'] ?? '' ) && '' !== (string) ( $field['id'] ?? '' ) ) {
 					return (string) $field['id'];

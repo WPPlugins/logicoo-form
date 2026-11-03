@@ -63,7 +63,7 @@ final class ServerValidationPipeline {
 		$fields_by_id = self::flatten_fields( $structure );
 		$submitted    = self::collect_submitted_values( $fields_by_id, $request );
 
-		return $this->validate_fields( VisibleFields::resolve( $fields_by_id, $submitted ), $fields_by_id, $submitted );
+		return $this->validate_fields( VisibleFields::resolve( $fields_by_id, $submitted, $request ), $fields_by_id, $submitted );
 	}
 
 	/**
@@ -191,17 +191,30 @@ final class ServerValidationPipeline {
 	 * i target delle condizioni: un solo punto che decide quali id sono
 	 * legittimi, non una lista separata.
 	 *
+	 * PC-002: ogni campo di una pagina con condizioni porta la chiave interna
+	 * `_lf_page` (`FormStructure::page_gate()`), che `ConditionEvaluator`
+	 * valuta come un cancello in più; tolta sempre prima, così un valore
+	 * salvato o importato dentro un campo non conta.
+	 *
 	 * @param FormStructure $structure Struttura del formulario.
 	 * @return array<string, array<string, mixed>>
 	 */
 	public static function flatten_fields( FormStructure $structure ): array {
 		$flat = array();
 
-		foreach ( $structure->active_pages() as $page ) {
+		foreach ( $structure->active_pages() as $index => $page ) {
+			$gate = FormStructure::page_gate( $page, $index );
+
 			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
 				$field_id = (string) ( $field['id'] ?? '' );
 
 				if ( '' !== $field_id ) {
+					unset( $field['_lf_page'] );
+
+					if ( null !== $gate ) {
+						$field['_lf_page'] = $gate;
+					}
+
 					$flat[ $field_id ] = $field;
 				}
 			}

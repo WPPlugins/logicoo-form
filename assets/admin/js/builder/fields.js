@@ -395,16 +395,41 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	 * pattern dei pulsanti azione della riga campo in `render.js`
 	 * (`<span class="logicoo-form-icon">` + `<span class="screen-reader-text">`,
 	 * mai `font-size:0` — vedi il commento gemello in `builder.css`).
+	 *
+	 * `describedBy` (facoltativo): id del titolo del blocco di un sotto-campo
+	 * `text2col`, così i due pulsanti con lo stesso nome si distinguono
+	 * (PF-005, docs/ARCHITECTURE.md §33.3).
 	 */
-	function shortcodeRow( i18n, field ) {
+	function shortcodeRow( i18n, field, describedBy ) {
 		var placeholder = '{' + field.id + '}';
+		var describedByAttr = describedBy ? ' aria-describedby="' + escAttr( describedBy ) + '"' : '';
 
 		return '<div class="logicoo-form-settings-field"><label>' + esc( i18n.shortcodeCopy ) + '</label>' +
 			'<div class="logicoo-form-shortcode-field"><code>' + esc( placeholder ) + '</code>' +
-			'<button type="button" class="button" data-role="copy-shortcode" data-value="' + escAttr( placeholder ) + '">' +
+			'<button type="button" class="button" data-role="copy-shortcode" data-value="' + escAttr( placeholder ) + '"' + describedByAttr + '>' +
 				'<span class="logicoo-form-icon" aria-hidden="true"></span>' +
 				'<span class="screen-reader-text">' + esc( i18n.shortcodeCopy ) + '</span>' +
 			'</button></div></div>';
+	}
+
+	/*
+	 * Riga `{G:1:C}` di un campo dentro un gruppo ripetibile (GI-001,
+	 * docs/ARCHITECTURE.md §35.1): stesso markup e stesso pulsante di
+	 * `shortcodeRow()`, più un aiuto collegato con `aria-describedby`
+	 * (dopo l'eventuale titolo del sotto-campo `text2col`).
+	 */
+	function groupItemRow( i18n, groupId, field, describedBy ) {
+		var placeholder = '{' + groupId + ':1:' + field.id + '}';
+		var hintId = 'logicoo-form-group-item-hint-' + field.id;
+		var describedByIds = ( describedBy ? describedBy + ' ' : '' ) + hintId;
+
+		return '<div class="logicoo-form-settings-field"><label>' + esc( i18n.groupItemId ) + '</label>' +
+			'<div class="logicoo-form-shortcode-field"><code>' + esc( placeholder ) + '</code>' +
+			'<button type="button" class="button" data-role="copy-shortcode" data-value="' + escAttr( placeholder ) + '" aria-describedby="' + escAttr( describedByIds ) + '">' +
+				'<span class="logicoo-form-icon" aria-hidden="true"></span>' +
+				'<span class="screen-reader-text">' + esc( i18n.groupItemIdCopy ) + '</span>' +
+			'</button></div>' +
+			'<p class="description" id="' + escAttr( hintId ) + '">' + esc( i18n.groupItemIdHint ) + '</p></div>';
 	}
 
 	function commonTop( i18n, field ) {
@@ -415,8 +440,8 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	function commonRest( i18n, field ) {
 		var html = '';
 
-		html += '<div class="logicoo-form-settings-field"><label>' + esc( i18n.description ) + '</label>' +
-			'<textarea data-key="description" rows="2">' + esc( field.description || '' ) + '</textarea></div>';
+		// HD-006, HD-010: barra di formattazione, campo e aiuto (`description-toolbar.js`).
+		html += LFB.DescriptionToolbar.html( i18n, field );
 
 		html += '<div class="logicoo-form-settings-field"><label>' + esc( i18n.descriptionPosition ) + '</label>' +
 			'<select data-key="desc_position">' +
@@ -445,14 +470,17 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		return html;
 	}
 
-	function textTwoColSubFields( i18n, field ) {
+	function textTwoColSubFields( i18n, field, groupId ) {
 		var subs = Array.isArray( field.sub ) ? field.sub : [];
 
 		return subs.map( function ( sub, idx ) {
 			var titleKey = 0 === idx ? 'sub1Label' : 'sub2Label';
+			var titleId = sub.id ? 'logicoo-form-subfield-title-' + sub.id : '';
 
 			return '<div class="logicoo-form-property-subfield" data-sub-index="' + idx + '">' +
-				'<div class="logicoo-form-property-subfield-title">' + esc( i18n[ titleKey ] ) + '</div>' +
+				'<div class="logicoo-form-property-subfield-title"' + ( titleId ? ' id="' + escAttr( titleId ) + '"' : '' ) + '>' + esc( i18n[ titleKey ] ) + '</div>' +
+				( sub.id ? shortcodeRow( i18n, sub, titleId ) : '' ) +
+				( sub.id && groupId ? groupItemRow( i18n, groupId, sub, titleId ) : '' ) +
 				'<div class="logicoo-form-settings-field"><label>' + esc( i18n.label ) + '</label>' +
 					'<input type="text" data-sub-key="label" value="' + escAttr( sub.label || '' ) + '"></div>' +
 				'<div class="logicoo-form-settings-field"><label>' + esc( i18n.placeholder ) + '</label>' +
@@ -479,6 +507,8 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	function renderPanel( container, field ) {
 		var i18n = LFB.cfg.i18n;
 		var typeInfo = LFB.cfg.fieldTypes[ field.type ] || { label: field.type };
+		// GI-001: `''` al primo livello. Sezione e HTML non hanno valore da citare.
+		var groupId = 'section' !== field.type && 'html' !== field.type ? LFB.State.groupIdOf( field.id ) : '';
 
 		var html = '<h3 class="logicoo-form-properties-title">' + esc( i18n.propertiesTitle ) + '<br>' + esc( typeInfo.label ) + '</h3>';
 
@@ -491,6 +521,10 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 		if ( 'text2col' !== field.type ) {
 			html += shortcodeRow( i18n, field );
+
+			if ( groupId ) {
+				html += groupItemRow( i18n, groupId, field );
+			}
 		}
 
 		html += commonTop( i18n, field );
@@ -502,7 +536,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		html += '</fieldset>';
 
 		var fieldSettingsHtml = 'text2col' === field.type
-			? textTwoColSubFields( i18n, field )
+			? textTwoColSubFields( i18n, field, groupId )
 			: ( TYPE_FIELDS[ field.type ] || [] ).filter( function ( spec ) {
 				// QC-003: righe legate a una funzione del form spenta non si mostrano.
 				return ! spec.feature || LFB.Features.isEnabled( spec.feature );
@@ -612,13 +646,17 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			} );
 		}
 
+		// `closest()`: un clic sull'icona interna ha come `event.target` lo
+		// `<span>`, non il pulsante (PF-004).
 		container.onclick = function ( event ) {
-			var role = event.target.getAttribute( 'data-role' );
+			var button = event.target.closest( '[data-role="copy-shortcode"]' );
 
-			if ( 'copy-shortcode' === role ) {
-				copyToClipboard( event.target.getAttribute( 'data-value' ), event.target );
+			if ( button ) {
+				copyToClipboard( button.getAttribute( 'data-value' ), button );
 			}
 		};
+
+		LFB.DescriptionToolbar.wire( container, field );
 	}
 
 	/*

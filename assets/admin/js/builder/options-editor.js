@@ -54,6 +54,148 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	 */
 	var editState = { fieldId: null, index: null, error: null };
 
+	/*
+	 * QC-002: colonne degli addon nell'editor delle opzioni. Ogni addon registra una funzione che, dato il campo,
+	 * restituisce le sue colonne (es. una colonna di punti per ogni scala del quiz); i valori finiscono in
+	 * `options[i].addons[addon][key]`, solo scalari.
+	 */
+	var COLUMN_TYPES = [ 'number', 'checkbox', 'text', 'select' ];
+	var ADDON_PATTERN = /^[a-z0-9-]{1,64}$/;
+	var COLUMN_KEY_PATTERN = /^[a-z0-9_]{1,32}$/;
+	var MAX_TEXT_LENGTH = 200;
+	var columnProviders = [];
+
+	/**
+	 * @param {string}   addon    Slug dell'addon (id della sua funzione, QC-001).
+	 * @param {Function} provider `( field ) => [ { key, type, label, options? } ]`; `type` fra number, checkbox, text,
+	 *                            select (`options: [ [ valore, etichetta ], … ]`).
+	 * @param {Object}   [config] `{ feature }`: colonne mostrate solo con quella funzione accesa (QC-003).
+	 * @return {boolean} `true` se la registrazione è valida.
+	 */
+	function registerColumns( addon, provider, config ) {
+		if ( 'string' !== typeof addon || ! ADDON_PATTERN.test( addon ) || 'function' !== typeof provider ) {
+			window.console.warn( 'Logicoo Form: registerColumns() richiede uno slug /^[a-z0-9-]{1,64}$/ e una funzione.' );
+			return false;
+		}
+
+		columnProviders.push( { addon: addon, provider: provider, feature: config && 'string' === typeof config.feature ? config.feature : '' } );
+
+		return true;
+	}
+
+	/**
+	 * Colonne valide per questo campo, nell'ordine di registrazione.
+	 *
+	 * @param {Object} field Campo corrente.
+	 * @return {Array<Object>}
+	 */
+	function addonColumns( field ) {
+		var columns = [];
+
+		columnProviders.forEach( function ( entry ) {
+			if ( '' !== entry.feature && ! LFB.Features.isEnabled( entry.feature ) ) {
+				return;
+			}
+
+			var declared;
+
+			try {
+				declared = entry.provider( field );
+			} catch ( error ) {
+				window.console.warn( 'Logicoo Form: colonne non disponibili per l\'addon "' + entry.addon + '".', error );
+				return;
+			}
+
+			( Array.isArray( declared ) ? declared : [] ).forEach( function ( column ) {
+				if ( ! column || 'string' !== typeof column.key || ! COLUMN_KEY_PATTERN.test( column.key ) || -1 === COLUMN_TYPES.indexOf( column.type ) ) {
+					window.console.warn( 'Logicoo Form: colonna ignorata per l\'addon "' + entry.addon + '":', column );
+					return;
+				}
+
+				columns.push( {
+					addon: entry.addon,
+					key: column.key,
+					type: column.type,
+					label: String( column.label || column.key ),
+					options: 'select' === column.type && Array.isArray( column.options ) ? column.options.filter( function ( option ) {
+						return Array.isArray( option ) && option.length >= 2;
+					} ) : []
+				} );
+			} );
+		} );
+
+		return columns;
+	}
+
+	function addonValue( opt, column ) {
+		var data = opt.addons && opt.addons[ column.addon ];
+		var value = data ? data[ column.key ] : undefined;
+
+		return undefined === value || null === value ? '' : String( value );
+	}
+
+	function addonColumnsHtml( opt, idx, columns ) {
+		if ( ! columns.length ) {
+			return '';
+		}
+
+		return '<div class="logicoo-form-option-addon-row">' + columns.map( function ( column ) {
+			var value = addonValue( opt, column );
+			var attrs = ' data-role="option-addon" data-index="' + idx + '" data-addon="' + escAttr( column.addon ) + '" data-key="' + escAttr( column.key ) + '" data-type="' + escAttr( column.type ) + '"';
+			var control;
+
+			if ( 'checkbox' === column.type ) {
+				return '<label class="logicoo-form-property-row-checkbox"><input type="checkbox"' + attrs + ( '' !== value && '0' !== value ? ' checked' : '' ) + '> ' + esc( column.label ) + '</label>';
+			}
+
+			if ( 'select' === column.type ) {
+				control = '<select' + attrs + '>' + column.options.map( function ( option ) {
+					return '<option value="' + escAttr( String( option[ 0 ] ) ) + '"' + ( String( option[ 0 ] ) === value ? ' selected' : '' ) + '>' + esc( String( option[ 1 ] ) ) + '</option>';
+				} ).join( '' ) + '</select>';
+			} else {
+				control = '<input type="text"' + ( 'number' === column.type ? ' inputmode="decimal"' : ' maxlength="' + MAX_TEXT_LENGTH + '"' ) + attrs + ' value="' + escAttr( value ) + '">';
+			}
+
+			return '<label class="logicoo-form-option-addon-field"><span>' + esc( column.label ) + '</span>' + control + '</label>';
+		} ).join( '' ) + '</div>';
+	}
+
+	/**
+	 * Opzione con il valore di una colonna aggiornato; un valore vuoto toglie la chiave (e l'oggetto rimasto vuoto).
+	 *
+	 * @param {Object} opt   Opzione.
+	 * @param {string} addon Slug.
+	 * @param {string} key   Chiave.
+	 * @param {string} value Valore ('' = assente).
+	 * @return {Object}
+	 */
+	function withAddonValue( opt, addon, key, value ) {
+		var addons = Object.assign( {}, opt.addons || {} );
+		var data = Object.assign( {}, addons[ addon ] || {} );
+
+		if ( '' === value ) {
+			delete data[ key ];
+		} else {
+			data[ key ] = value;
+		}
+
+		if ( Object.keys( data ).length ) {
+			addons[ addon ] = data;
+		} else {
+			delete addons[ addon ];
+		}
+
+		var next = Object.assign( {}, opt );
+
+		if ( Object.keys( addons ).length ) {
+			next.addons = addons;
+		} else {
+			delete next.addons;
+		}
+
+		return next;
+	}
+
 	/**
 	 * Normalizza una riga `options[]` (forma semplice stringa, o `{label, value}`
 	 * LF-001, o con le 4 chiavi a scaglioni SC-001) in un oggetto per
@@ -74,6 +216,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 					row.tiers = Array.isArray( opt.tiers ) ? opt.tiers : [];
 					row.tier_calc_mode = opt.tier_calc_mode || 'unit';
 					row.tier_overflow = opt.tier_overflow || 'block';
+				}
+
+				// QC-002: i dati degli addon restano sull'opzione anche se nessun addon li mostra (addon spento).
+				if ( opt.addons && 'object' === typeof opt.addons && ! Array.isArray( opt.addons ) ) {
+					row.addons = opt.addons;
 				}
 
 				return row;
@@ -206,7 +353,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		return 1 === count ? i18n.tiersCountOne.replace( '%d', '1' ) : i18n.tiersCountOther.replace( '%d', String( count ) );
 	}
 
-	function optionRowHtml( i18n, opt, idx, isEditingTiers, error ) {
+	function optionRowHtml( i18n, opt, idx, isEditingTiers, error, columns ) {
 		var numValue = null === opt.value || undefined === opt.value ? '' : opt.value;
 		var isTiered = 'tiered' === opt.pricing_mode;
 
@@ -237,7 +384,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		'</div>' +
 		( tieredDisabled ? '<p class="logicoo-form-cross-validation-hint">' + esc( i18n.tieredPricingDisabledHint ) + '</p>' : '' );
 
-		return '<div class="logicoo-form-option-item" data-option-index="' + idx + '">' + mainRow + toggleRow +
+		return '<div class="logicoo-form-option-item" data-option-index="' + idx + '">' + mainRow + addonColumnsHtml( opt, idx, columns || [] ) + toggleRow +
 			( isEditingTiers ? tiersEditorHtml( i18n, opt, idx, error ) : '' ) +
 		'</div>';
 	}
@@ -282,9 +429,10 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		}
 
 		var options = normalize( Array.isArray( field[ key ] ) ? field[ key ] : [] );
+		var columns = addonColumns( field );
 
 		var rowsHtml = options.map( function ( opt, idx ) {
-			return optionRowHtml( i18n, opt, idx, idx === editState.index, idx === editState.index ? editState.error : null );
+			return optionRowHtml( i18n, opt, idx, idx === editState.index, idx === editState.index ? editState.error : null, columns );
 		} ).join( '' );
 
 		container.innerHTML = rowsHtml + '<button type="button" class="button" data-role="option-add">' + esc( i18n.addOption ) + '</button>';
@@ -293,8 +441,17 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			LFB.State.updateFieldProperty( field.id, key, next );
 		}
 
+		/*
+		 * Le opzioni si rileggono dal campo a ogni scrittura: il ridisegno del pannello è rinviato a dopo il `click`
+		 * (P-14, `render.js`), quindi un secondo cambiamento subito dopo il primo (valore digitato, poi una casella
+		 * cliccata) troverebbe in `options` la copia di prima e cancellerebbe il primo.
+		 */
+		function currentOptions() {
+			return normalize( Array.isArray( field[ key ] ) ? field[ key ] : [] );
+		}
+
 		function cloneOptions() {
-			return options.map( function ( opt ) {
+			return currentOptions().map( function ( opt ) {
 				return Object.assign( {}, opt );
 			} );
 		}
@@ -308,7 +465,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			}
 
 			if ( 'option-add' === role ) {
-				if ( ! attemptCloseEditor( field, key, options ) ) {
+				if ( ! attemptCloseEditor( field, key, currentOptions() ) ) {
 					render( container, field, key );
 					return;
 				}
@@ -337,12 +494,12 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				var editIdx = parseInt( trigger.getAttribute( 'data-index' ), 10 );
 
 				if ( editState.index === editIdx ) {
-					attemptCloseEditor( field, key, options );
+					attemptCloseEditor( field, key, currentOptions() );
 					render( container, field, key );
 					return;
 				}
 
-				if ( ! attemptCloseEditor( field, key, options ) ) {
+				if ( ! attemptCloseEditor( field, key, currentOptions() ) ) {
 					render( container, field, key );
 					return;
 				}
@@ -354,7 +511,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			}
 
 			if ( 'tiers-editor-done' === role ) {
-				if ( ! attemptCloseEditor( field, key, options ) ) {
+				if ( ! attemptCloseEditor( field, key, currentOptions() ) ) {
 					render( container, field, key );
 					return;
 				}
@@ -388,6 +545,27 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		container.onchange = function ( event ) {
 			var target = event.target;
 			var role = target.getAttribute( 'data-role' );
+
+			if ( 'option-addon' === role ) {
+				var addonIdx = parseInt( target.getAttribute( 'data-index' ), 10 );
+				var columnType = target.getAttribute( 'data-type' );
+				var addonRaw = 'checkbox' === columnType ? ( target.checked ? '1' : '' ) : target.value.trim();
+
+				if ( 'number' === columnType && ! isValidNumericValue( addonRaw ) ) {
+					target.classList.add( 'logicoo-form-input-error' );
+					target.setCustomValidity( i18n.optionValueInvalid );
+					target.reportValidity();
+					return;
+				}
+
+				target.classList.remove( 'logicoo-form-input-error' );
+				target.setCustomValidity( '' );
+
+				var withAddon = cloneOptions();
+				withAddon[ addonIdx ] = withAddonValue( withAddon[ addonIdx ], target.getAttribute( 'data-addon' ), target.getAttribute( 'data-key' ), addonRaw.slice( 0, MAX_TEXT_LENGTH ) );
+				writeOptions( withAddon );
+				return;
+			}
 
 			if ( 'option-value' === role ) {
 				var labelIdx = parseInt( target.getAttribute( 'data-index' ), 10 );
@@ -589,5 +767,5 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		};
 	}
 
-	LFB.Options = { render: render, normalize: normalize, tiersAreValid: tiersAreValid, renderFieldTiers: renderFieldTiers };
+	LFB.Options = { render: render, normalize: normalize, tiersAreValid: tiersAreValid, renderFieldTiers: renderFieldTiers, registerColumns: registerColumns };
 } )( window.LogicooFormBuilder );
