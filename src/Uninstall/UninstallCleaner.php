@@ -19,6 +19,10 @@ use LogicooForm\Privacy\PrivacyIntegration;
 use LogicooForm\Database\EntriesTable;
 use LogicooForm\Database\Migrations\Migration_1_5_0;
 use LogicooForm\Database\EntryMetaTable;
+use LogicooForm\Database\JobLogTable;
+use LogicooForm\Database\JobsTable;
+use LogicooForm\Jobs\JobRunner;
+use LogicooForm\Security\SecretStore;
 use LogicooForm\Database\SavedProgressTable;
 use LogicooForm\Database\ViewsTable;
 use LogicooForm\Form\FormDeletionCleaner;
@@ -86,12 +90,14 @@ final class UninstallCleaner {
 		self::drop_views_table();
 		self::drop_saved_progress_table();
 		self::drop_entry_meta_table();
+		self::drop_jobs_tables();
 		self::delete_all_forms();
 		self::delete_options();
 		self::delete_rate_limit_transients();
 		// La disattivazione di rete rimuove gli eventi solo dal sito principale.
 		wp_clear_scheduled_hook( AutocleanScheduler::HOOK );
 		wp_clear_scheduled_hook( SaveContinueScheduler::HOOK );
+		wp_clear_scheduled_hook( JobRunner::HOOK );
 		ProtectedFileStorage::remove_directory();
 	}
 
@@ -149,6 +155,25 @@ final class UninstallCleaner {
 		$table = EntryMetaTable::table_name();
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.NoCaching -- nessun valore utente, solo il nome tabella (costante interna) interpolato; DROP TABLE non è comunque parametrizzabile con $wpdb->prepare().
+		$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+	}
+
+	/**
+	 * Tabelle della coda dei lavori degli addon (QC-015).
+	 *
+	 * @return void
+	 */
+	private static function drop_jobs_tables(): void {
+		global $wpdb;
+
+		$table = JobsTable::table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.NoCaching -- nessun valore utente, solo il nome tabella (costante interna) interpolato; DROP TABLE non è comunque parametrizzabile con $wpdb->prepare().
+		$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+
+		$table = JobLogTable::table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.NoCaching -- vedi sopra.
 		$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
 	}
 
@@ -219,7 +244,7 @@ final class UninstallCleaner {
 	 */
 	private static function option_keys(): array {
 		return array_merge(
-			array( SchemaVersion::option_name(), SchemaVersion::checked_option_name(), ErrorLog::OPTION_NAME, Migration_1_5_0::OPTION_NAME ),
+			array( SchemaVersion::option_name(), SchemaVersion::checked_option_name(), ErrorLog::OPTION_NAME, Migration_1_5_0::OPTION_NAME, JobRunner::CHANNELS_OPTION, SecretStore::OPTION_NAME ),
 			array_keys( SettingsSchema::all() )
 		);
 	}

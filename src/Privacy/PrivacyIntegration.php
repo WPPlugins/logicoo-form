@@ -77,6 +77,13 @@ final class PrivacyIntegration {
 	public const PAGE_SIZE = 50;
 
 	/**
+	 * Righe aggiunte dagli addon, al massimo, per ogni risposta esportata (QC-028).
+	 *
+	 * @var int
+	 */
+	public const MAX_ADDON_ROWS = 100;
+
+	/**
 	 * Prefisso del transient con il cursore del cancellatore (seguito dall'hash dell'indirizzo).
 	 *
 	 * @var string
@@ -197,6 +204,8 @@ final class PrivacyIntegration {
 				);
 			}
 
+			$export_fields = array_merge( $export_fields, self::addon_export_rows( (int) $entry->id, $form_id ) );
+
 			$data[] = array(
 				'group_id'          => self::ID,
 				'group_label'       => __( 'Form entries', 'logicoo-form' ),
@@ -210,6 +219,58 @@ final class PrivacyIntegration {
 			'data' => $data,
 			'done' => $batch['scanned'] < self::PAGE_SIZE,
 		);
+	}
+
+	/**
+	 * Righe aggiunte dagli addon alla voce di una risposta (QC-028, docs/ARCHITECTURE.md §48.7): solo coppie
+	 * nome/valore in testo semplice, al massimo `MAX_ADDON_ROWS`.
+	 *
+	 * @param int $entry_id Id della risposta.
+	 * @param int $form_id  Id del form.
+	 * @return array<int, array{name: string, value: string}>
+	 */
+	private static function addon_export_rows( int $entry_id, int $form_id ): array {
+		/**
+		 * Righe in più per una risposta nell'esportazione dei dati personali.
+		 *
+		 * Ogni riga è `array( 'name' => string, 'value' => string )` in testo semplice. Il filtro parte con un array
+		 * vuoto: un addon aggiunge le proprie righe e non vede né toglie quelle del core.
+		 *
+		 * @since 1.6.0
+		 *
+		 * @param array<int, array{name: string, value: string}> $items    Righe aggiunte finora.
+		 * @param int                                            $entry_id Id della risposta.
+		 * @param int                                            $form_id  Id del form.
+		 */
+		$items = apply_filters( 'logicoo_form_privacy_entry_export', array(), $entry_id, $form_id );
+		$rows  = array();
+
+		if ( ! is_array( $items ) ) {
+			return $rows;
+		}
+
+		foreach ( $items as $item ) {
+			if ( ! is_array( $item ) || ! isset( $item['name'], $item['value'] ) || ! is_scalar( $item['name'] ) || ! is_scalar( $item['value'] ) ) {
+				continue;
+			}
+
+			$name = sanitize_text_field( (string) $item['name'] );
+
+			if ( '' === $name ) {
+				continue;
+			}
+
+			$rows[] = array(
+				'name'  => $name,
+				'value' => sanitize_textarea_field( (string) $item['value'] ),
+			);
+
+			if ( count( $rows ) >= self::MAX_ADDON_ROWS ) {
+				break;
+			}
+		}
+
+		return $rows;
 	}
 
 	/**

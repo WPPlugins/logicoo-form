@@ -46,6 +46,19 @@ final class Assets {
 	private const PRESERVE_FOCUS_HANDLE = 'logicoo-form-admin-preserve-focus';
 
 	/**
+	 * Handle di `assets/admin/js/conditions-editor.js` (QC-026), pubblico: un addon lo dichiara come dipendenza per
+	 * usare `window.LogicooFormConditionsEditor` nella modifica di un form (stesso editor delle notifiche).
+	 */
+	public const CONDITIONS_EDITOR_HANDLE = 'logicoo-form-conditions-editor';
+
+	/**
+	 * Stringhe delle notifiche passate all'editor comune (il suggerimento "nessuna condizione" lo dà chi lo usa).
+	 *
+	 * @var string[]
+	 */
+	private const CONDITIONS_EDITOR_STRINGS = array( 'conditionsTitle', 'conditionsLogicAnd', 'conditionsLogicOr', 'addCondition', 'removeCondition', 'conditionTargetLabel', 'conditionTypeLabel', 'conditionTypeAny', 'conditionTypeSpecific', 'conditionTypeNot', 'conditionTypeGreater', 'conditionTypeGte', 'conditionTypeLess', 'conditionValuePlaceholder' );
+
+	/**
 	 * Registra gli hook di questa classe.
 	 *
 	 * @return void
@@ -228,9 +241,22 @@ final class Assets {
 		self::register_escape_script();
 
 		wp_enqueue_style( 'logicoo-form-notifications', $base_url . 'css/notifications.css', array( 'logicoo-form-admin-tokens' ), AssetVersion::for_file( $base_dir . 'css/notifications.css' ) );
-		wp_enqueue_script( 'logicoo-form-notifications', $base_url . 'js/notifications.js', array( self::ESCAPE_HANDLE, self::PRESERVE_FOCUS_HANDLE ), AssetVersion::for_file( $base_dir . 'js/notifications.js' ), true );
+		$data = self::notifications_data();
 
-		wp_localize_script( 'logicoo-form-notifications', 'LogicooFormNotificationsData', self::notifications_data() );
+		// QC-026 — editor delle condizioni comune, con gli stessi bersagli e le stesse stringhe delle notifiche.
+		wp_register_script( self::CONDITIONS_EDITOR_HANDLE, $base_url . 'js/conditions-editor.js', array( self::ESCAPE_HANDLE, self::PRESERVE_FOCUS_HANDLE ), AssetVersion::for_file( $base_dir . 'js/conditions-editor.js' ), true );
+		wp_localize_script(
+			self::CONDITIONS_EDITOR_HANDLE,
+			'LogicooFormConditionsEditorData',
+			array(
+				'targets' => $data['fields'],
+				'i18n'    => array_merge( array_intersect_key( $data['i18n'], array_flip( self::CONDITIONS_EDITOR_STRINGS ) ), array( 'noConditions' => '' ) ),
+			)
+		);
+
+		wp_enqueue_script( 'logicoo-form-notifications', $base_url . 'js/notifications.js', array( self::ESCAPE_HANDLE, self::PRESERVE_FOCUS_HANDLE, self::CONDITIONS_EDITOR_HANDLE ), AssetVersion::for_file( $base_dir . 'js/notifications.js' ), true );
+
+		wp_localize_script( 'logicoo-form-notifications', 'LogicooFormNotificationsData', $data );
 	}
 
 	/**

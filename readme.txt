@@ -5,7 +5,7 @@ Tags: form builder, contact form, multi-step form, conditional logic, pdf
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -117,6 +117,13 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 
 == Changelog ==
 
+= 1.6.0 =
+* New: extension points for add-ons that send entries to other services, such as email marketing tools: a shared background queue that runs tasks a few seconds after a form is sent and retries them when the service does not answer (with WP-Cron, or with the `wp logicoo-form jobs run` command when WP-Cron is disabled), encrypted storage for API keys, safe HTTPS requests, conditions on a saved entry and the same conditions editor as notifications in add-on panels.
+* New: an add-on can mark an entry as waiting, for example for a payment, so that other add-ons act only once it is confirmed.
+* New: add-ons can add their own lines to the data of an entry in the personal data export (Tools > Export Personal Data).
+* New: two database tables for the background queue. They are created automatically when the plugin is updated and removed with the plugin data.
+* Note: API keys saved by add-ons are encrypted with a key taken from wp-config.php: `LOGICOO_FORM_SECRET_KEY` (at least 32 characters) or, if it is not defined, `SECURE_AUTH_KEY` and `SECURE_AUTH_SALT`. Changing these keys makes saved API keys unreadable, and they must be entered again.
+
 = 1.5.0 =
 * New: extension points for add-ons such as quizzes and scoring: results calculated when a form is sent (shown in the entry details, CSV export and notification conditions), checks before an entry is saved, a custom message or address after sending, extra placeholders, PDF sections and attachments, changes to the form markup, columns, filters and bulk actions in Entries, form templates, and settings saved with a form.
 * New: add-ons can show shared content in place of a form field, for example a question kept in a question bank, with the same validation, saving, notifications, PDF and Entries as any other field.
@@ -168,6 +175,9 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.6.0 =
+New extension points for add-ons that send entries to other services: a background queue, encrypted API keys, safe HTTPS requests and an entry status. Existing forms, entries and notifications are not changed. Adds two database tables, created automatically on update.
 
 = 1.5.0 =
 Conditions for whole pages, page reordering, links and formatting in field descriptions, Reply-To from repeatable groups, an unsaved changes warning and new extension points for add-ons. Existing forms and entries are not changed. Adds one database table, created automatically on update.

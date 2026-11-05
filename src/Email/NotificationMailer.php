@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Conditions\ConditionEvaluator;
+use LogicooForm\Conditions\EntryConditions;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\RepeaterExpander;
@@ -77,26 +78,9 @@ final class NotificationMailer {
 		$structure    = $forms->get_resolved_structure( $form_id );
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
 		$context      = PlaceholderReplacer::build_context( $fields_by_id, $entry_data, PlaceholderReplacer::resolve_page_titles( $structure ) );
-		$values       = self::values_only( $context );
 
-		// RP-012 (d) — un gruppo come bersaglio vale il numero di righe: la condizione legge le righe salvate.
-		foreach ( $fields_by_id as $field_id => $field ) {
-			if ( RepeaterField::TYPE === ( $field['type'] ?? '' ) ) {
-				$values[ $field_id ] = $entry_data[ $field_id ] ?? array();
-			}
-		}
-
-		// QC-004 — un risultato di un addon è un bersaglio delle condizioni come un campo sempre visibile.
-		$condition_fields = $fields_by_id;
-
-		foreach ( $context as $id => $entry ) {
-			if ( ! empty( $entry['result'] ) ) {
-				$condition_fields[ $id ] = array(
-					'id'   => $id,
-					'type' => 'result',
-				);
-			}
-		}
+		// QC-025 — stessa preparazione delle condizioni su una risposta salvata usata dagli addon.
+		list( $condition_fields, $values ) = EntryConditions::prepare( $fields_by_id, $context, $entry_data );
 
 		$evaluator = new ConditionEvaluator();
 
@@ -211,19 +195,6 @@ final class NotificationMailer {
 		Logger::warning( sprintf( 'Notification "%1$s" of form #%2$d: %3$d recipient address(es) are not valid email addresses and were skipped.', $notification_id, $form_id, $invalid ) );
 	}
 
-	/**
-	 * @param array<string, array{label: string, value: string}> $context Valori (`PlaceholderReplacer::build_context()`).
-	 * @return array<string, string>
-	 */
-	private static function values_only( array $context ): array {
-		$values = array();
-
-		foreach ( $context as $field_id => $entry ) {
-			$values[ $field_id ] = $entry['value'];
-		}
-
-		return $values;
-	}
 
 	/**
 	 * Valuta `cond_logic`/`conditions` di una notifica riusando
@@ -240,13 +211,7 @@ final class NotificationMailer {
 	 * @return bool
 	 */
 	private static function condition_met( array $notification, array $fields_by_id, array $values, ConditionEvaluator $evaluator ): bool {
-		$pseudo_field = array(
-			'id'         => '',
-			'cond_logic' => $notification['cond_logic'] ?? 'and',
-			'conditions' => $notification['conditions'] ?? array(),
-		);
-
-		return $evaluator->is_field_visible( $pseudo_field, $fields_by_id, $values );
+		return EntryConditions::evaluate( $fields_by_id, $values, (string) ( $notification['cond_logic'] ?? 'and' ), (array) ( $notification['conditions'] ?? array() ), $evaluator );
 	}
 
 	/**

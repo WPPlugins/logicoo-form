@@ -44,6 +44,8 @@ use LogicooForm\SaveContinue\ResumeMailer;
 use LogicooForm\SaveContinue\ResumeRateLimiter;
 use LogicooForm\SaveContinue\SaveContinueCleaner;
 use LogicooForm\SaveContinue\SaveContinueScheduler;
+use LogicooForm\Jobs\JobRunner;
+use LogicooForm\Jobs\JobsCommand;
 use LogicooForm\SaveContinue\SaveProgressHandler;
 use LogicooForm\Settings\SettingsRepository;
 use LogicooForm\Submission\AjaxSubmissionHandler;
@@ -290,5 +292,9 @@ final class Plugin {
 		SaveContinueCleaner::register();
 		AutocleanScheduler::register();
 		SaveContinueScheduler::register();
+
+		// QC-015 — coda comune dei lavori degli addon.
+		JobRunner::register();
+		JobsCommand::register();
 	}
 }

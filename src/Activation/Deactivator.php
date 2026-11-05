@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Autoclean\AutocleanScheduler;
+use LogicooForm\Jobs\JobRunner;
 use LogicooForm\SaveContinue\SaveContinueScheduler;
 
 /**
@@ -40,5 +41,6 @@ final class Deactivator {
 	public static function deactivate(): void {
 		AutocleanScheduler::deactivate();
 		SaveContinueScheduler::deactivate();
+		wp_clear_scheduled_hook( JobRunner::HOOK );
 	}
 }

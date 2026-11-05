@@ -17,14 +17,8 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 ( function ( LFN, cfg ) {
 	'use strict';
 
-	var OPERATORS = [
-		[ 'any', 'conditionTypeAny' ],
-		[ 'specific', 'conditionTypeSpecific' ],
-		[ 'not', 'conditionTypeNot' ],
-		[ 'greater', 'conditionTypeGreater' ],
-		[ 'gte', 'conditionTypeGte' ],
-		[ 'less', 'conditionTypeLess' ]
-	];
+	// QC-026 — editor delle condizioni comune (`conditions-editor.js`, dipendenza dichiarata di questo script).
+	var ConditionsEditor = window.LogicooFormConditionsEditor;
 
 	// A-03: escape unico dell'admin (`escape.js`, dipendenza dichiarata di questo script).
 	var escapeHtml = window.LogicooFormEscape.html;
@@ -140,15 +134,6 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 		}
 	};
 
-	function fieldOptionsHtml( selectedId ) {
-		return ( cfg.fields || [] )
-			.map( function ( field ) {
-				var selected = field.id === selectedId ? ' selected' : '';
-				return '<option value="' + escapeAttr( field.id ) + '"' + selected + '>' + escapeHtml( field.label || field.id ) + '</option>';
-			} )
-			.join( '' );
-	}
-
 	/**
 	 * Voci del menu "Reply-To" (RA-001, RA-004, `Admin\Assets::reply_to_options()`): campi di primo livello, poi un
 	 * `<optgroup>` per gruppo ripetibile con la riga 1 e tutte le righe di ogni campo Email. Un valore salvato che non è
@@ -167,55 +152,20 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			} ).join( '' );
 	}
 
-	function renderConditionRow( notification, condition, index ) {
-		var operatorsHtml = OPERATORS
-			.map( function ( op ) {
-				var selected = op[ 0 ] === condition.type ? ' selected' : '';
-				return '<option value="' + op[ 0 ] + '"' + selected + '>' + escapeHtml( cfg.i18n[ op[ 1 ] ] ) + '</option>';
-			} )
-			.join( '' );
+	function conditionsOptions( notification ) {
+		return {
+			name: 'lf-notif-logic-' + notification.id,
+			targets: cfg.fields || [],
+			i18n: cfg.i18n
+		};
+	}
 
-		var showValue = 'any' !== condition.type;
-
-		return (
-			'<div class="logicoo-form-notification-condition-row" data-condition-index="' + index + '">' +
-				'<label>' + escapeHtml( cfg.i18n.conditionTargetLabel ) + '</label>' +
-				'<select data-role="condition-target" aria-label="' + escapeAttr( cfg.i18n.conditionTargetLabel ) + '">' + fieldOptionsHtml( condition.target ) + '</select>' +
-				'<select data-role="condition-type" aria-label="' + escapeAttr( cfg.i18n.conditionTypeLabel ) + '">' + operatorsHtml + '</select>' +
-				( showValue
-					? '<input type="text" data-role="condition-value" value="' + escapeAttr( condition.val || '' ) + '" placeholder="' + escapeAttr( cfg.i18n.conditionValuePlaceholder ) + '" aria-label="' + escapeAttr( cfg.i18n.conditionValuePlaceholder ) + '">'
-					: '<span></span>' ) +
-				'<button type="button" class="button-link-delete" data-role="condition-remove">' + escapeHtml( cfg.i18n.removeCondition ) + '</button>' +
-			'</div>'
-		);
+	function conditionsValue( notification ) {
+		return { logic: notification.cond_logic, conditions: notification.conditions };
 	}
 
 	function renderConditionsEditor( notification ) {
-		var conditions = notification.conditions;
-
-		var logicHtml = conditions.length >= 2
-			? (
-				'<label class="logicoo-form-notification-radio"><input type="radio" name="lf-notif-logic-' + escapeHtml( notification.id ) + '" value="and" data-role="cond-logic"' +
-					( 'or' !== notification.cond_logic ? ' checked' : '' ) + '> ' + escapeHtml( cfg.i18n.conditionsLogicAnd ) + '</label>' +
-				'<label class="logicoo-form-notification-radio"><input type="radio" name="lf-notif-logic-' + escapeHtml( notification.id ) + '" value="or" data-role="cond-logic"' +
-					( 'or' === notification.cond_logic ? ' checked' : '' ) + '> ' + escapeHtml( cfg.i18n.conditionsLogicOr ) + '</label>'
-			)
-			: '';
-
-		var rowsHtml = conditions.length
-			? conditions.map( function ( condition, index ) {
-				return renderConditionRow( notification, condition, index );
-			} ).join( '' )
-			: '<p class="logicoo-form-notification-hint">' + escapeHtml( cfg.i18n.noConditions ) + '</p>';
-
-		return (
-			'<fieldset class="logicoo-form-notification-conditions">' +
-				'<legend>' + escapeHtml( cfg.i18n.conditionsTitle ) + '</legend>' +
-				logicHtml +
-				rowsHtml +
-				'<button type="button" class="button" data-role="condition-add">' + escapeHtml( cfg.i18n.addCondition ) + '</button>' +
-			'</fieldset>'
-		);
+		return ConditionsEditor.html( conditionsValue( notification ), conditionsOptions( notification ) );
 	}
 
 	function renderNotification( notification, index ) {
@@ -325,19 +275,12 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			return;
 		}
 
-		if ( 'condition-add' === role ) {
-			var next = notification.conditions.slice();
-			next.push( { target: ( cfg.fields || [] )[ 0 ] ? cfg.fields[ 0 ].id : '', type: 'any', val: '' } );
-			State.update( notificationId, 'conditions', next );
-			return;
-		}
+		if ( 'condition-add' === role || 'condition-remove' === role ) {
+			var next = ConditionsEditor.reduce( conditionsValue( notification ), event, conditionsOptions( notification ) );
 
-		if ( 'condition-remove' === role ) {
-			var row = event.target.closest( '[data-condition-index]' );
-			var idx = parseInt( row.getAttribute( 'data-condition-index' ), 10 );
-			var withoutRemoved = notification.conditions.slice();
-			withoutRemoved.splice( idx, 1 );
-			State.update( notificationId, 'conditions', withoutRemoved );
+			if ( next ) {
+				State.update( notificationId, 'conditions', next.conditions );
+			}
 		}
 	}
 
@@ -365,31 +308,18 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			return;
 		}
 
+		var changed = ConditionsEditor.reduce( conditionsValue( notification ), event, conditionsOptions( notification ) );
+
+		if ( ! changed ) {
+			return;
+		}
+
 		if ( 'cond-logic' === role ) {
-			State.update( notificationId, 'cond_logic', event.target.value );
+			State.update( notificationId, 'cond_logic', changed.logic );
 			return;
 		}
 
-		var row = event.target.closest( '[data-condition-index]' );
-
-		if ( ! row ) {
-			return;
-		}
-
-		var idx = parseInt( row.getAttribute( 'data-condition-index' ), 10 );
-		var updated = notification.conditions.map( function ( condition ) {
-			return Object.assign( {}, condition );
-		} );
-
-		if ( 'condition-target' === role ) {
-			updated[ idx ].target = event.target.value;
-		} else if ( 'condition-type' === role ) {
-			updated[ idx ].type = event.target.value;
-		} else if ( 'condition-value' === role ) {
-			updated[ idx ].val = event.target.value;
-		}
-
-		State.update( notificationId, 'conditions', updated );
+		State.update( notificationId, 'conditions', changed.conditions );
 	}
 
 	function init() {

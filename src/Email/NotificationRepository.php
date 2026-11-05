@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Conditions\EntryConditions;
 use LogicooForm\Form\FormMetaSchema;
 
 /**
@@ -108,7 +109,7 @@ final class NotificationRepository {
 			'subject'      => self::truncate( sanitize_text_field( (string) ( $item['subject'] ?? '' ) ) ),
 			'body'         => wp_kses_post( (string) ( $item['body'] ?? '' ) ),
 			'cond_logic'   => 'or' === ( $item['cond_logic'] ?? 'and' ) ? 'or' : 'and',
-			'conditions'   => self::normalize_conditions( (array) ( $item['conditions'] ?? array() ) ),
+			'conditions'   => EntryConditions::normalize_conditions( (array) ( $item['conditions'] ?? array() ) ),
 			// PD-007: allegato PDF opt-in per singola notifica — `bool`, non `'1'`/`'0'`
 			// come le impostazioni scalari di `FormMetaSchema` (questo repository salva/legge un array
 			// PHP nativo via JSON, mai passato attraverso `$_POST`/`checked()`, nessun bisogno di quella
@@ -121,57 +122,7 @@ final class NotificationRepository {
 	}
 
 	/**
-	 * @param array<int, mixed> $raw Condizioni grezze.
-	 * @return array<int, array<string, string>>
-	 */
-	private static function normalize_conditions( array $raw ): array {
-		$operators  = array( 'any', 'specific', 'not', 'greater', 'gte', 'less' );
-		$conditions = array();
-
-		foreach ( $raw as $condition ) {
-			if ( ! is_array( $condition ) ) {
-				continue;
-			}
-
-			$target = self::normalize_condition_target( $condition['target'] ?? '' );
-
-			if ( '' === $target ) {
-				continue;
-			}
-
-			$type = (string) ( $condition['type'] ?? 'any' );
-
-			$conditions[] = array(
-				'target' => $target,
-				'type'   => in_array( $type, $operators, true ) ? $type : 'any',
-				'val'    => self::truncate( sanitize_text_field( (string) ( $condition['val'] ?? '' ) ) ),
-			);
-		}
-
-		return $conditions;
-	}
-
-	/**
-	 * Sanitizza un riferimento a un id di campo (`reply_to`, `conditions[].target`)
-	 * **senza** alterarne il maiuscolo/minuscolo: a differenza di `sanitize_key()`
-	 * (che minuscolizza), qui serve preservare esattamente lo stesso id con cui
-	 * il campo è indicizzato in `Validation\ServerValidationPipeline::flatten_fields()`
-	 * al momento dell'invio — un id lowercased non troverebbe mai corrispondenza
-	 * per un campo il cui id contiene lettere maiuscole (stessa invarianza già
-	 * applicata dalle condizioni dei campi nel builder, mai passate da
-	 * `sanitize_key()`). Stesso charset di `Form\FormStructure::is_valid_field_id()`.
-	 *
-	 * @param mixed $raw Valore grezzo.
-	 * @return string Stringa vuota se non valido.
-	 */
-	private static function normalize_field_reference( $raw ): string {
-		$value = sanitize_text_field( (string) $raw );
-
-		return 1 === preg_match( '/^[a-zA-Z0-9_\-]{1,64}$/', $value ) ? $value : '';
-	}
-
-	/**
-	 * Reply-To (RA-002): l'id di un campo come `normalize_field_reference()`, oppure un campo di un gruppo ripetibile
+	 * Reply-To (RA-002): l'id di un campo come `Conditions\EntryConditions::normalize_target()`, oppure un campo di un gruppo ripetibile
 	 * `gruppo:N:campo` (riga da 1 a 999, come i destinatari PF-018) o `gruppo:*:campo` (tutte le righe).
 	 *
 	 * @param mixed $raw Valore grezzo.
@@ -181,23 +132,6 @@ final class NotificationRepository {
 		$value = sanitize_text_field( (string) $raw );
 
 		return 1 === preg_match( '/^[a-zA-Z0-9_\-]{1,64}(?::(?:[1-9][0-9]{0,2}|\*):[a-zA-Z0-9_\-]{1,64})?$/', $value ) ? $value : '';
-	}
-
-	/**
-	 * Bersaglio di una condizione: l'id di un campo oppure, dal 1.4.0, un risultato di un addon `addon:{slug}:{chiave}`
-	 * (QC-004, `Email\PlaceholderReplacer::result_id()`).
-	 *
-	 * @param mixed $raw Valore grezzo.
-	 * @return string
-	 */
-	private static function normalize_condition_target( $raw ): string {
-		$value = sanitize_text_field( (string) $raw );
-
-		if ( 1 === preg_match( '/^addon:[a-z0-9-]{1,64}:[a-z0-9_]{1,32}$/', $value ) ) {
-			return $value;
-		}
-
-		return self::normalize_field_reference( $value );
 	}
 
 	/**
