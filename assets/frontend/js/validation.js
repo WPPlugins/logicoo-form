@@ -205,6 +205,8 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	function validateScope( scopeEl ) {
 		scopeEl.classList.add( 'logicoo-form-was-validated' );
 
+		Array.prototype.forEach.call( scopeEl.querySelectorAll( '[data-lf-required-choice]' ), syncRequiredChoice );
+
 		var controls = scopeEl.querySelectorAll( 'input, select, textarea' );
 
 		for ( var i = 0; i < controls.length; i++ ) {
@@ -225,9 +227,57 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		return true;
 	}
 
+	/**
+	 * Traccia CK — Casella di controllo obbligatoria a più opzioni
+	 * (`Fields\CheckboxField`): nessuna casella porta `required`, perché per
+	 * il browser una checkbox `required` deve essere spuntata essa stessa. Il
+	 * contenitore `[data-lf-required-choice]` chiede invece "almeno una": se
+	 * nessuna casella è spuntata, la prima riceve il messaggio del form con
+	 * `setCustomValidity()`, così il ciclo di `validateScope()` la trova non
+	 * valida e mostra il fumetto nativo; altrimenti il messaggio si toglie. Un
+	 * gruppo in un campo nascosto dalle condizioni viene solo ripulito.
+	 *
+	 * @param {HTMLElement} groupEl Contenitore `.logicoo-form-choice-group`.
+	 * @return {void}
+	 */
+	function syncRequiredChoice( groupEl ) {
+		var boxes = groupEl.querySelectorAll( 'input[type="checkbox"]' );
+
+		if ( ! boxes.length ) {
+			return;
+		}
+
+		var wrapper = groupEl.closest( '[data-logicoo-form-field]' );
+		var message = '';
+
+		if ( ! ( wrapper && wrapper.hidden ) && ! Array.prototype.some.call( boxes, function ( box ) {
+			return box.checked;
+		} ) ) {
+			var i18n = ( window.LogicooFormFrontendData && window.LogicooFormFrontendData.i18n ) || {};
+
+			message = i18n.checkboxRequired || 'Please select at least one option.';
+		}
+
+		boxes[ 0 ].setCustomValidity( message );
+	}
+
+	// Una casella cambiata ricalcola subito il suo gruppo: nessuna resta "non
+	// valida" dopo la scelta (vale anche per le righe aggiunte dopo il caricamento).
+	if ( 'undefined' !== typeof document && document.addEventListener ) {
+		document.addEventListener( 'change', function ( event ) {
+			var target = event.target;
+			var group  = target && 'checkbox' === target.type && target.closest ? target.closest( '[data-lf-required-choice]' ) : null;
+
+			if ( group ) {
+				syncRequiredChoice( group );
+			}
+		} );
+	}
+
 	LFF.Validation = {
 		getFieldValue: getFieldValue,
 		collectValues: collectValues,
-		validateScope: validateScope
+		validateScope: validateScope,
+		syncRequiredChoice: syncRequiredChoice
 	};
 } )( window.LogicooFormFrontend );

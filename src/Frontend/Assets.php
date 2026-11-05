@@ -296,6 +296,8 @@ final class Assets {
 			'filesSelectedOne'          => __( '1 file selected', 'logicoo-form' ),
 			'filesSelectedMany'         => __( '{count} files selected', 'logicoo-form' ),
 			'removeFile'                => __( 'Remove', 'logicoo-form' ),
+			// Traccia CK: caselle obbligatorie a più opzioni (`validation.js::syncRequiredChoice()`).
+			'checkboxRequired'          => __( 'Please select at least one option.', 'logicoo-form' ),
 			'quantityIncrease'          => __( 'Increase', 'logicoo-form' ),
 			'quantityDecrease'          => __( 'Decrease', 'logicoo-form' ),
 			'recaptchaError'            => __( 'Anti-spam verification failed (script not loaded or service unreachable). Reload the page and try again.', 'logicoo-form' ),

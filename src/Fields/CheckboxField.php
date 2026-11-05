@@ -18,13 +18,16 @@ use LogicooForm\Validation\ValidationResult;
  * checkbox reali con nome `[]` — o `single` — renderizzate come
  * `<input type="radio">` con lo stesso `name`).
  *
- * **Nota di comportamento**: l'attributo HTML `required` è messo solo sulla
- * prima opzione, mai su tutte, in entrambe le modalità — il gruppo di
- * checkbox con `required` su un solo elemento non impedisce comunque
- * nativamente l'invio senza selezione: la vera validazione "almeno
- * un'opzione" è quella server-side in `validate()`, indipendente da questo
- * attributo. Vedi `RadioField`, dove invece
- * `required` è su ogni opzione perché per i radio nativi funziona davvero.
+ * **Obbligatorio** (traccia CK): in modalità `single` l'attributo HTML
+ * `required` sta sulla prima opzione e vale per tutto il gruppo di radio con
+ * lo stesso `name`, come nei radio nativi. In modalità `multiple` nessuna
+ * casella ha `required`: per il browser una checkbox `required` deve essere
+ * spuntata essa stessa, quindi bloccherebbe chi sceglie solo un'altra
+ * opzione. Il contenitore riceve invece `data-lf-required-choice` e
+ * `assets/frontend/js/validation.js` controlla "almeno una casella" con un
+ * messaggio del form; lo stato obbligatorio è annunciato da un testo nascosto
+ * alla vista nel titolo del gruppo (`required_mark()`). Senza JavaScript
+ * decide `validate()` sul server, sempre autorevole.
  */
 final class CheckboxField extends AbstractField implements AcceptsArrayValue {
 
@@ -93,6 +96,7 @@ final class CheckboxField extends AbstractField implements AcceptsArrayValue {
 
 		$options_html = '';
 		$is_first     = true;
+		$required     = ! empty( $field['required'] );
 
 		// L'id va sulla prima opzione soltanto (ancora per l'invio/errori di
 		// validazione, univoco nella pagina): il titolo del gruppo non è un
@@ -111,14 +115,34 @@ final class CheckboxField extends AbstractField implements AcceptsArrayValue {
 				esc_attr( $name ),
 				esc_attr( $option ),
 				in_array( $option, $selected, true ) ? ' checked' : '',
-				( $is_first && ! empty( $field['required'] ) ) ? ' required' : '',
+				( $is_first && $required && ! $multiple ) ? ' required' : '',
 				esc_html( $option )
 			);
 
 			$is_first = false;
 		}
 
-		return $this->render_wrapper( $field, '<div class="logicoo-form-choice-group">' . $options_html . '</div>', true );
+		$group_attr = ( $required && $multiple ) ? ' data-lf-required-choice' : '';
+
+		return $this->render_wrapper( $field, '<div class="logicoo-form-choice-group"' . $group_attr . '>' . $options_html . '</div>', true );
+	}
+
+	/**
+	 * In modalità multipla nessuna casella porta `required` (vedi la nota
+	 * della classe): lo stato obbligatorio arriva agli screen reader da un
+	 * testo nascosto alla vista dentro il titolo del gruppo, che dà il nome
+	 * accessibile al `role="group"` (l'asterisco è `aria-hidden`).
+	 *
+	 * {@inheritDoc}
+	 */
+	protected function required_mark( array $field ): string {
+		$mark = parent::required_mark( $field );
+
+		if ( '' === $mark || ! self::is_multiple( $field ) ) {
+			return $mark;
+		}
+
+		return $mark . '<span class="logicoo-form-visually-hidden"> ' . esc_html__( '(required)', 'logicoo-form' ) . '</span>';
 	}
 
 	/**
