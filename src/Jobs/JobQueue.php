@@ -129,11 +129,14 @@ final class JobQueue {
 			return $existing > 0 ? $existing : new \WP_Error( 'db_error', 'The job could not be saved.' );
 		}
 
+		// Letto subito: `request_run()` scrive un'option e cambierebbe `insert_id`.
+		$id = (int) $wpdb->insert_id;
+
 		if ( ! $deferred ) {
 			JobRunner::request_run();
 		}
 
-		return (int) $wpdb->insert_id;
+		return $id;
 	}
 
 	/**
@@ -276,6 +279,109 @@ final class JobQueue {
 		}
 
 		return $counts;
+	}
+
+	/**
+	 * Lavori falliti di un addon conclusi da una certa data, con l'ultimo errore. Sola lettura per la diagnostica.
+	 *
+	 * @param string $owner   Slug dell'addon.
+	 * @param string $channel Canale, `''` = tutti.
+	 * @param int    $since   Timestamp da cui contare.
+	 * @return array{count: int, last_at: int, last_code: string, last_message: string}
+	 */
+	public static function failures_since( string $owner, string $channel, int $since ): array {
+		global $wpdb;
+
+		$table = JobsTable::table_name();
+		$from  = gmdate( 'Y-m-d H:i:s', $since );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- tabella propria, nome interno; valori preparati.
+		$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$table}` WHERE owner = %s AND ( %s = '' OR channel = %s ) AND status = %s AND finished_at >= %s", $owner, $channel, $channel, self::STATUS_FAILED, $from ) );
+		$last  = $wpdb->get_row( $wpdb->prepare( "SELECT finished_at, last_code, last_message FROM `{$table}` WHERE owner = %s AND ( %s = '' OR channel = %s ) AND status = %s AND finished_at >= %s ORDER BY finished_at DESC, id DESC LIMIT 1", $owner, $channel, $channel, self::STATUS_FAILED, $from ), ARRAY_A );
+		// phpcs:enable
+
+		return array(
+			'count'        => $count,
+			'last_at'      => is_array( $last ) ? (int) strtotime( $last['finished_at'] . ' UTC' ) : 0,
+			'last_code'    => is_array( $last ) ? (string) $last['last_code'] : '',
+			'last_message' => is_array( $last ) ? (string) $last['last_message'] : '',
+		);
+	}
+
+	/**
+	 * Tentativi registrati di un addon, i più recenti prima. Il registro non contiene dati personali.
+	 *
+	 * @param string               $owner Slug dell'addon.
+	 * @param array<string, mixed> $args  `channel` (`''` = tutti), `limit` (1–200, default 50), `before` (id della riga: solo le precedenti).
+	 * @return array<int, array{id: int, job_id: int, entry_id: int, channel: string, handler: string, at: int, outcome: string, http_status: int, code: string, duration_ms: int}>
+	 */
+	public static function attempts( string $owner, array $args = array() ): array {
+		global $wpdb;
+
+		$jobs    = JobsTable::table_name();
+		$log     = JobLogTable::table_name();
+		$channel = isset( $args['channel'] ) ? (string) $args['channel'] : '';
+		$before  = isset( $args['before'] ) ? max( 0, (int) $args['before'] ) : 0;
+		$limit   = isset( $args['limit'] ) ? min( 200, max( 1, (int) $args['limit'] ) ) : 50;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- tabelle proprie, nomi interni; valori preparati.
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT l.id, l.job_id, j.entry_id, j.channel, j.handler, l.at, l.outcome, l.http_status, l.code, l.duration_ms FROM `{$log}` l INNER JOIN `{$jobs}` j ON j.id = l.job_id WHERE j.owner = %s AND ( %s = '' OR j.channel = %s ) AND ( %d = 0 OR l.id < %d ) ORDER BY l.id DESC LIMIT %d", $owner, $channel, $channel, $before, $before, $limit ), ARRAY_A );
+		$out  = array();
+
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$out[] = array(
+				'id'          => (int) $row['id'],
+				'job_id'      => (int) $row['job_id'],
+				'entry_id'    => (int) $row['entry_id'],
+				'channel'     => (string) $row['channel'],
+				'handler'     => (string) $row['handler'],
+				'at'          => (int) strtotime( $row['at'] . ' UTC' ),
+				'outcome'     => (string) $row['outcome'],
+				'http_status' => (int) $row['http_status'],
+				'code'        => (string) $row['code'],
+				'duration_ms' => (int) $row['duration_ms'],
+			);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Da quando aspetta il lavoro scaduto da più tempo. Solo `queued` e `running`: un lavoro rinviato aspetta un evento esterno
+	 * e non è in ritardo, uno con un nuovo tentativo futuro non è ancora scaduto. Sola lettura per la diagnostica.
+	 *
+	 * @param string $owner   Slug dell'addon.
+	 * @param string $channel Canale, `''` = tutti.
+	 * @return int Timestamp, 0 se nessun lavoro è scaduto.
+	 */
+	public static function oldest_due( string $owner, string $channel = '' ): int {
+		global $wpdb;
+
+		$table = JobsTable::table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- tabella propria, nome interno; valori preparati.
+		$oldest = $wpdb->get_var( $wpdb->prepare( "SELECT MIN(run_after) FROM `{$table}` WHERE owner = %s AND ( %s = '' OR channel = %s ) AND status IN ( %s, %s ) AND run_after <= %s", $owner, $channel, $channel, self::STATUS_QUEUED, self::STATUS_RUNNING, gmdate( 'Y-m-d H:i:s' ) ) );
+
+		return is_string( $oldest ) && '' !== $oldest ? (int) strtotime( $oldest . ' UTC' ) : 0;
+	}
+
+	/**
+	 * Id dei lavori falliti o scaduti di un addon, i più vecchi prima, da passare a `retry()`. Sola lettura.
+	 *
+	 * @param string $owner   Slug dell'addon.
+	 * @param string $channel Canale, `''` = tutti.
+	 * @param int    $limit   Quanti al massimo (1–1000).
+	 * @return array<int, int>
+	 */
+	public static function failed_ids( string $owner, string $channel = '', int $limit = 500 ): array {
+		global $wpdb;
+
+		$table = JobsTable::table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- tabella propria, nome interno; valori preparati.
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM `{$table}` WHERE owner = %s AND ( %s = '' OR channel = %s ) AND status IN ( %s, %s ) ORDER BY id ASC LIMIT %d", $owner, $channel, $channel, self::STATUS_FAILED, self::STATUS_EXPIRED, max( 1, min( 1000, $limit ) ) ) );
+
+		return array_map( 'intval', is_array( $ids ) ? $ids : array() );
 	}
 
 	/**

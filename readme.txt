@@ -5,7 +5,7 @@ Tags: form builder, contact form, multi-step form, conditional logic, pdf
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.6.1
+Stable tag: 1.6.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -117,6 +117,10 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 
 == Changelog ==
 
+= 1.6.2 =
+* Fixed: a background task of an add-on (for example sending a contact to an email marketing service) could wait until the next form submission when another plugin was running its own scheduled tasks at the same moment, as WooCommerce does every minute. The waiting task now starts on the next page view.
+* Fixed: the "Remove condition" button in the conditions of a notification had too little contrast with its background. It now looks like the other remove links of WordPress.
+
 = 1.6.1 =
 * Fixed: in a required Checkbox field with several options, the form could only be sent when the first option was checked. Any option is now enough, and a clear message asks to select at least one option when none is checked.
 * Improved: screen readers announce a required Checkbox field as required on the whole group of options, not only on the first one.
@@ -179,6 +183,9 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.6.2 =
+Background tasks of add-ons no longer wait for the next form submission when another plugin runs its scheduled tasks at the same time. No database changes.
 
 = 1.6.1 =
 Fixes required Checkbox fields with several options: the form can now be sent with any option checked, not only the first one. No database changes.

@@ -87,7 +87,7 @@ window.LogicooFormConditionsEditor = window.LogicooFormConditionsEditor || {};
 				( showValue
 					? '<input type="text" data-role="condition-value" value="' + escapeAttr( condition.val || '' ) + '" placeholder="' + escapeAttr( i18n.conditionValuePlaceholder ) + '" aria-label="' + escapeAttr( i18n.conditionValuePlaceholder ) + '">'
 					: '<span></span>' ) +
-				'<button type="button" class="button-link-delete" data-role="condition-remove">' + escapeHtml( i18n.removeCondition ) + '</button>' +
+				'<button type="button" class="button-link button-link-delete" data-role="condition-remove">' + escapeHtml( i18n.removeCondition ) + '</button>' +
 			'</div>'
 		);
 	}

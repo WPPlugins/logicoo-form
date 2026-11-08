@@ -24,6 +24,9 @@ use LogicooForm\Database\JobsTable;
  *   eseguono mai lo stesso lavoro. Un lavoro rimasto `running` oltre il blocco (processo interrotto) torna in coda.
  * - Il gestore dell'addon arriva dal filtro `logicoo_form_job_handlers`. Senza gestore (addon disattivato) il lavoro
  *   aspetta un'ora alla volta, e dopo 7 giorni scade.
+ * - Un giro di WP-Cron già in corso può riscrivere l'option `cron` con la copia letta all'avvio e cancellare l'evento
+ *   appena programmato. Il segno `PENDING_OPTION` e il controllo su `wp_loaded` (`ensure_scheduled()`) lo ricreano alla
+ *   richiesta successiva (docs/ARCHITECTURE.md §50).
  */
 final class JobRunner {
 
@@ -40,6 +43,13 @@ final class JobRunner {
 	 * @var string
 	 */
 	public const CHANNELS_OPTION = 'logicoo_form_job_channels';
+
+	/**
+	 * Option "ci sono lavori da eseguire" (`'1'`/`'0'`), autoload sì: il controllo di ogni richiesta la legge senza query.
+	 *
+	 * @var string
+	 */
+	public const PENDING_OPTION = 'logicoo_form_jobs_pending';
 
 	/**
 	 * Attesa prima del tentativo successivo, per numero di tentativi già fatti (1 min … 12 h).
@@ -95,6 +105,29 @@ final class JobRunner {
 		add_action( self::HOOK, array( self::class, 'run_from_cron' ) );
 		add_action( 'logicoo_form_entries_deleted', array( self::class, 'delete_for_entries' ) );
 		add_action( AutocleanScheduler::HOOK, array( self::class, 'cleanup' ) );
+		add_action( 'wp_loaded', array( self::class, 'ensure_scheduled' ) );
+	}
+
+	/**
+	 * Ricrea l'evento della coda se manca mentre ci sono lavori da eseguire (JW-002, JW-003).
+	 *
+	 * Con il segno spento o l'evento presente non fa query: option e array cron sono in autoload.
+	 *
+	 * @return void
+	 */
+	public static function ensure_scheduled(): void {
+		$flag = get_option( self::PENDING_OPTION, null );
+
+		if ( '0' === $flag || false !== wp_next_scheduled( self::HOOK ) ) {
+			return;
+		}
+
+		// Segno assente: sito aggiornato da una versione senza segno, tabelle forse non ancora create.
+		if ( null === $flag && ! JobsTable::exists() ) {
+			return;
+		}
+
+		self::schedule_next();
 	}
 
 	/**
@@ -103,6 +136,9 @@ final class JobRunner {
 	 * @return void
 	 */
 	public static function request_run(): void {
+		// Subito, non a `shutdown`: se la richiesta si interrompe, il segno c'è già (JW-001).
+		self::mark_pending( true );
+
 		if ( self::$requested ) {
 			return;
 		}
@@ -193,6 +229,8 @@ final class JobRunner {
 	public static function schedule_next(): void {
 		$next = self::next_due();
 
+		self::mark_pending( null !== $next );
+
 		if ( null === $next ) {
 			return;
 		}
@@ -210,6 +248,16 @@ final class JobRunner {
 		}
 
 		wp_schedule_single_event( $target, self::HOOK );
+	}
+
+	/**
+	 * Accende o spegne il segno dei lavori da eseguire. WordPress non scrive se il valore non cambia.
+	 *
+	 * @param bool $pending Ci sono lavori da eseguire.
+	 * @return void
+	 */
+	private static function mark_pending( bool $pending ): void {
+		update_option( self::PENDING_OPTION, $pending ? '1' : '0', true );
 	}
 
 	/**

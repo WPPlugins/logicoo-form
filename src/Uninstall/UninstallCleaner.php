@@ -244,7 +244,7 @@ final class UninstallCleaner {
 	 */
 	private static function option_keys(): array {
 		return array_merge(
-			array( SchemaVersion::option_name(), SchemaVersion::checked_option_name(), ErrorLog::OPTION_NAME, Migration_1_5_0::OPTION_NAME, JobRunner::CHANNELS_OPTION, SecretStore::OPTION_NAME ),
+			array( SchemaVersion::option_name(), SchemaVersion::checked_option_name(), ErrorLog::OPTION_NAME, Migration_1_5_0::OPTION_NAME, JobRunner::CHANNELS_OPTION, JobRunner::PENDING_OPTION, SecretStore::OPTION_NAME ),
 			array_keys( SettingsSchema::all() )
 		);
 	}

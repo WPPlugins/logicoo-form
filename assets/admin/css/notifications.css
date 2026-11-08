@@ -130,6 +130,11 @@
 	margin: 8px 0;
 }
 
+/* "Remove condition" dell'editor comune: rosso scuro del core, 4,5:1 sullo sfondo della riga (#f6f7f7). */
+.logicoo-form-notification-condition-row .button-link-delete {
+	color: #b32d2e;
+}
+
 .logicoo-form-notification-condition-row label {
 	font-weight: normal;
 }

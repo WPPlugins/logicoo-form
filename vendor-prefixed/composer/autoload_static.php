@@ -4,7 +4,7 @@
 
 namespace LogicooForm\Vendor\Composer\Autoload;
 
-class ComposerStaticInit91fb3f2bfae2a05a90865536c9e20711
+class ComposerStaticInitff2c85a71f2f890b2898047a56c6c206
 {
     public static $files = array (
         'b10143dde705ece3890aa9048267b28c' => __DIR__ . '/..' . '/sabberworm/php-css-parser/src/Rule/Rule.php',
@@ -273,9 +273,9 @@ class ComposerStaticInit91fb3f2bfae2a05a90865536c9e20711
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit91fb3f2bfae2a05a90865536c9e20711::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit91fb3f2bfae2a05a90865536c9e20711::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit91fb3f2bfae2a05a90865536c9e20711::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInitff2c85a71f2f890b2898047a56c6c206::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInitff2c85a71f2f890b2898047a56c6c206::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInitff2c85a71f2f890b2898047a56c6c206::$classMap;
 
         }, null, ClassLoader::class);
     }
