@@ -155,6 +155,7 @@ final class FieldTypeRegistry {
 			'rating'         => new RatingField(),
 			'signature'      => new SignatureField(),
 			'url'            => new UrlField(),
+			'hidden'         => new HiddenField(),
 			'repeater'       => new RepeaterField(),
 		);
 	}

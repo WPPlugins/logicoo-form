@@ -5,7 +5,7 @@ Tags: form builder, contact form, multi-step form, conditional logic, pdf
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.6.2
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,13 +20,14 @@ Every form works with plain HTML first: JavaScript only adds enhancements (step 
 = Features =
 
 * **Visual form builder** (meta box in the form editor): multiple pages that can be reordered and shown or hidden with conditions, drag and drop field ordering, column widths, AND/OR conditional logic between fields, field descriptions with links and bold or italic text, and a warning before leaving the page with unsaved changes.
-* **Field types**: text, email, textarea, select, checkbox, radio buttons, two-column text, phone number, website (URL), date, time, quantity, rating (stars or slider), total, total quantity, file upload, digital signature, section, free HTML and repeatable group.
+* **Field types**: text, email, textarea, select, checkbox, radio buttons, two-column text, phone number, website (URL), date, time, quantity, rating (stars or slider), total, total quantity, file upload, digital signature, hidden, section, free HTML and repeatable group.
 * **Repeatable groups** (enabled per form): visitors add the same group of fields as many times as they need, for example one block per participant, product or contact, within a minimum and maximum you choose. Each item can be moved, duplicated, collapsed or removed, and each of these buttons except Remove can be hidden per group; the Add button can span the full width. Totals, conditions, notifications, PDF, CSV export, summary and "Save and continue later" handle every item, with an optional subtotal per item. Adding and removing items also works without JavaScript.
 * **Works without JavaScript**: a single server-side submission handler processes AJAX and classic POST submissions in exactly the same way; after an error the form comes back with the answers filled in and each error next to its field. JavaScript progressively adds step navigation, page-by-page validation, the attachment dropzone and the +/- quantity buttons. Forms with reCAPTCHA or a digital signature field require JavaScript.
 * **Email notifications**: several independent notifications per form, with fixed addresses and addresses taken from form fields in the recipient, Cc and Bcc, Reply-To, placeholders (`{field_id}`, `{ref}`, `{all_fields}`, `{summary}`) and AND/OR sending conditions. Uploaded files are attached by default only to notifications sent to fixed addresses; the generated PDF can be attached to any notification.
-* **Entries screen**: paginated list filterable by form, single and bulk deletion, details window and CSV export. The details window downloads every attachment, signature and PDF of an entry in one ZIP file (requires the PHP zip extension, available on almost every hosting).
+* **Entries screen**: paginated list with a search box (it finds words in the answers, the reference and the entry number, and updates the list while you type), filters by form and by category, single and bulk deletion, details window, a direct link to each entry and CSV export. The details window downloads every attachment, signature and PDF of an entry in one ZIP file (requires the PHP zip extension, available on almost every hosting).
 * **Numeric values and "Total" field**: assign a numeric value to each option of a select, checkbox or radio field, or a price to a Quantity field; a dedicated Total field sums the selected values (optionally multiplied by a linked Quantity field) with a live preview while the visitor fills in the form. The saved total is always recalculated on the server.
 * **Quantity-based pricing**: price tiers per option or per Quantity field (per unit, progressive or package price), applied automatically in the Total field.
+* **Form categories** (off by default, enabled in the Settings): put each form in a category, create categories from the form editor, and filter the form list and the entries by category.
 * **Live summary and review step**: a real-time summary of the values entered, and a review of all answers before the final submission.
 * **PDF generation**: optionally generate a PDF when a form is completed, with logo, custom header and footer text and the form fields (including the signature). Admins can download it from the entries screen and attach it to notification emails.
 * **Digital signature field**: an interactive drawing area (mouse or touch); the image is stored in a dedicated protected folder, never in the public media library. See the FAQ about its legal value.
@@ -57,7 +58,9 @@ Logicoo Form stores the submissions sent through the forms published on your sit
 
 The plugin integrates with the native WordPress privacy tools: a personal data export request for an email address finds every entry that contains it or that was sent by that registered user. An erasure request deletes the entries that belong to that person (the address is in the form's identifying email field, by default the first Email field, or the entry was sent by that registered user) and, in entries of other people that mention the address, anonymizes only the address. WordPress keeps a whole personal data export in a single database value: for a person with thousands of entries (roughly 1,500 for every MB of the MySQL `max_allowed_packet` setting) WordPress may leave the later entries out of the export file without showing an error. Raising `max_allowed_packet` avoids it.
 
-Uploaded files, signature images and generated PDFs are stored in a dedicated subfolder (`logicoo-form-private/`) that is never given a public URL: they can only be downloaded from the entries screen by an authenticated administrator with the required capability. The plugin writes deny-all protection files for Apache (`.htaccess`) and IIS (`web.config`) in that folder and restores them before every write; Nginx ignores those files, and Apache ignores `.htaccess` when the server configuration does not allow it (`AllowOverride None`): in those cases the matching rule shown in the "Status and Support" tab (Nginx or Apache) must be added to the server configuration. The "Check protection" button in that tab tells whether the folder can be read from the web. These files are deleted together with their entry and when the plugin is uninstalled, unless the administrator has chosen to keep the data.
+Uploaded files, signature images and generated PDFs are stored in a dedicated subfolder (`logicoo-form-private/`) that is never given a public URL: they can only be downloaded from the entries screen by an authenticated administrator with the required capability, or through a download link that an active add-on creates for one file, which works without signing in and expires after the time the add-on sets (at most 30 days). Logicoo Form itself never creates such links. The plugin writes deny-all protection files for Apache (`.htaccess`) and IIS (`web.config`) in that folder and restores them before every write; Nginx ignores those files, and Apache ignores `.htaccess` when the server configuration does not allow it (`AllowOverride None`): in those cases the matching rule shown in the "Status and Support" tab (Nginx or Apache) must be added to the server configuration. The "Check protection" button in that tab tells whether the folder can be read from the web. These files are deleted together with their entry and when the plugin is uninstalled, unless the administrator has chosen to keep the data.
+
+To make entries searchable, the plugin keeps a plain text copy of the values of each entry in a dedicated table. The copy is updated when the entry changes or is anonymized, deleted together with the entry, and removed when the plugin is uninstalled, unless the administrator has chosen to keep the data.
 
 After a submission without JavaScript, the outcome (and, after an error, the submitted values, to fill the form in again) is kept for at most 15 minutes and deleted as soon as the page shows it.
 
@@ -109,13 +112,23 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 1. A catering order form on the front end: package choice, guest quantity, automatic total and a live summary of the answers.
 2. A multi-page event registration form with progress bar, dropdown, radio buttons, checkboxes, star rating and a Back button.
 3. The visual form builder: add fields from the palette, arrange pages and edit each field's properties.
-4. The Entries screen lists every submission, with form filter, CSV export and bulk delete.
+4. The Entries screen lists every submission, with search, form and category filters, CSV export and bulk delete.
 5. The entry details window shows all submitted answers, grouped by form page.
 6. The Statistics screen: daily submissions, views and conversion rate for one form or all forms.
 7. A repeatable group on the front end: one item per participant, each with its own subtotal and move, duplicate, collapse and remove actions, plus the form total.
 8. A repeatable group in the form builder: add fields to the group and set its options in the field properties.
 
 == Changelog ==
+
+= 1.7.0 =
+* New: search in Entries. Type words from the answers, the reference or the entry number: the list updates while you type, and with JavaScript disabled the Filter button gives the same result. All words must match, without regard to upper case, lower case or accents. The search works together with the form and category filters; the CSV export keeps following the form and category filters only.
+* New: a direct address for each entry. It opens Entries with only that entry, its details window already open, and a link back to all entries; if the entry has been deleted, a notice says so. Add-ons use it to link their own records or alert emails to the entry they concern.
+* New: form categories, off by default (Settings > General > "Enable form categories"). Choose or create a category in the form editor, manage categories from the Logicoo Form menu, and filter the form list and the entries by category. Categories travel with the form when it is exported and imported. Turning the option off hides categories without deleting them.
+* New: "Hidden" field type, also inside repeatable groups. It is not shown to visitors, and its value is saved with the entry and shown in Entries, CSV export, notifications and privacy tools like any other field.
+* New: extension points for add-ons that fill in forms with data from other systems or send entries to them: initial values of fields and repeatable groups, the options of select, radio and checkbox fields (checked again when the form is sent), time-limited download links for uploaded files, creating and updating entries, and reading the entries of a form one page at a time. Without such an add-on, forms and entries do not change.
+* New: add-ons can make the values they store with an entry searchable in Entries.
+* New: a database table for the search. It is created automatically when the plugin is updated and filled in the background for existing entries; until it is complete, the first search fills in the missing entries.
+* Fixed: the tabs of the Settings screen stay on one line in every language, and their panel is no longer covered by the background that some other plugins add to admin pages.
 
 = 1.6.2 =
 * Fixed: a background task of an add-on (for example sending a contact to an email marketing service) could wait until the next form submission when another plugin was running its own scheduled tasks at the same moment, as WooCommerce does every minute. The waiting task now starts on the next page view.
@@ -183,6 +196,9 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.7.0 =
+Search in Entries, optional form categories, a Hidden field and new extension points for add-ons. Existing forms and entries are not changed. Adds one database table, created automatically on update.
 
 = 1.6.2 =
 Background tasks of add-ons no longer wait for the next form submission when another plugin runs its scheduled tasks at the same time. No database changes.

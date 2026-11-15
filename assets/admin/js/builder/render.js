@@ -258,7 +258,8 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		 * o colore — l'unico modo per capire a colpo d'occhio se un campo è
 		 * obbligatorio senza aprire il pannello proprietà.
 		 */
-		if ( field.required ) {
+		// Un campo Nascosto non è mai obbligatorio (WD-C2), anche se lo dice un form importato.
+		if ( field.required && 'hidden' !== field.type ) {
 			typeLabel = '* ' + typeLabel;
 		}
 

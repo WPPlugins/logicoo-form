@@ -30,6 +30,23 @@ final class Nonces {
 	public const SETTINGS_SAVE = 'logicoo_form_settings_save';
 
 	/**
+	 * Creazione rapida di una categoria dal riquadro "Category" (FC-003, docs/ARCHITECTURE.md §54.2).
+	 *
+	 * @var string
+	 */
+	public const FORM_CATEGORY_ADD = 'logicoo_form_add_category';
+
+	/**
+	 * Salvataggio della categoria di un form, per post (stesso principio di `form_settings_save()`).
+	 *
+	 * @param int $form_id ID del post formulario.
+	 * @return string
+	 */
+	public static function form_category_save( int $form_id ): string {
+		return 'logicoo_form_save_category_' . $form_id;
+	}
+
+	/**
 	 * Azione nonce per il salvataggio della struttura di un formulario dal
 	 * builder — parametrizzata per post: un nonce generato per il
 	 * formulario A non deve poter salvare il formulario B.
@@ -123,6 +140,13 @@ final class Nonces {
 	 * @var string
 	 */
 	public const ENTRIES_EXPORT_CSV = 'logicoo_form_entries_export_csv';
+
+	/**
+	 * Azione nonce dell'aggiornamento in tempo reale della lista delle Risposte (ES-005, ES-012): sola lettura.
+	 *
+	 * @var string
+	 */
+	public const ENTRIES_LIST = 'logicoo_form_entries_list';
 
 	/**
 	 * Azione nonce per l'export JSON di un singolo formulario —

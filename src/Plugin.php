@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Entries\SearchIndexer;
 use LogicooForm\Activation\SchemaVersion;
 use LogicooForm\Admin\Assets;
 use LogicooForm\Admin\MenuManager;
@@ -21,6 +22,10 @@ use LogicooForm\Admin\MetaBoxes\SubmissionLimitsMetaBox;
 use LogicooForm\Admin\Notices;
 use LogicooForm\Admin\FormTemplates;
 use LogicooForm\Admin\UnregisteredFieldsNotice;
+use LogicooForm\Admin\Pages\EntriesPage;
+use LogicooForm\Entries\EntryFileLink;
+use LogicooForm\Admin\MetaBoxes\FormCategoryMetaBox;
+use LogicooForm\PostType\FormCategoryTaxonomy;
 use LogicooForm\Autoclean\AutocleanRunner;
 use LogicooForm\Autoclean\AutocleanScheduler;
 use LogicooForm\Database\EntryRepository;
@@ -260,11 +265,15 @@ final class Plugin {
 		add_action( 'current_screen', array( SchemaVersion::class, 'verify_on_plugin_screen' ) );
 
 		FormPostType::register();
+		FormCategoryTaxonomy::register();
 		MenuManager::register();
 		BuilderMetaBox::register();
 		EmailNotificationsMetaBox::register();
 		FormSettingsMetaBox::register();
 		SubmissionLimitsMetaBox::register();
+		FormCategoryMetaBox::register();
+		EntriesPage::register();
+		EntryFileLink::register();
 		Notices::register();
 		UnregisteredFieldsNotice::register();
 		FormTemplates::register();
@@ -295,6 +304,7 @@ final class Plugin {
 
 		// QC-015 — coda comune dei lavori degli addon.
 		JobRunner::register();
+		SearchIndexer::register();
 		JobsCommand::register();
 	}
 }

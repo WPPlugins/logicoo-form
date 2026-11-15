@@ -18,6 +18,7 @@ use LogicooForm\PostType\FormPostType;
 use LogicooForm\Storage\ProtectedFileStorage;
 use LogicooForm\Support\Capabilities;
 use LogicooForm\Support\EntryAttachmentArchive;
+use LogicooForm\Support\EntryFileStream;
 use LogicooForm\Support\Nonces;
 
 /**
@@ -164,19 +165,7 @@ final class AttachmentDownloadController {
 	 * @return array{path: string, name: string, type: string}|null
 	 */
 	public static function resolve_file( object $entry, string $field_id, int $file_index, string $group = '', int $row = 0 ): ?array {
-		$value = self::stored_value( $entry, $field_id, $group, $row );
-		$files = is_array( $value ) ? array_values( $value ) : array();
-		$file  = $files[ $file_index ] ?? null;
-
-		if ( ! is_array( $file ) || '' === (string) ( $file['path'] ?? '' ) ) {
-			return null;
-		}
-
-		return array(
-			'path' => (string) $file['path'],
-			'name' => sanitize_file_name( (string) ( $file['name'] ?? '' ) ),
-			'type' => (string) ( $file['type'] ?? '' ),
-		);
+		return EntryFileStream::resolve_file( $entry, $field_id, $file_index, $group, $row );
 	}
 
 	/**
@@ -198,46 +187,13 @@ final class AttachmentDownloadController {
 		}
 
 		if ( 'signature' === $kind ) {
-			$value = self::stored_value( $entry, $field_id, $group, $row );
+			$value = EntryFileStream::stored_value( $entry, $field_id, $group, $row );
 			$path  = is_array( $value ) ? (string) ( $value['path'] ?? '' ) : '';
 
 			return '' !== $path ? $path : null;
 		}
 
 		return null;
-	}
-
-	/**
-	 * Valore salvato di un campo, di primo livello o nella riga `$row` (posizione) del gruppo `$group`.
-	 *
-	 * @param object $entry    Riga grezza da `DatabaseEntryRepository::find()`.
-	 * @param string $field_id Id del campo.
-	 * @param string $group    Id del gruppo, vuoto per un campo di primo livello.
-	 * @param int    $row      Posizione della riga nel gruppo.
-	 * @return mixed|null
-	 */
-	private static function stored_value( object $entry, string $field_id, string $group, int $row ) {
-		if ( '' === $field_id ) {
-			return null;
-		}
-
-		$data = json_decode( (string) ( $entry->entry_data ?? '' ), true );
-
-		if ( ! is_array( $data ) ) {
-			return null;
-		}
-
-		if ( '' === $group ) {
-			return $data[ $field_id ] ?? null;
-		}
-
-		$rows = $data[ $group ] ?? null;
-
-		if ( ! is_array( $rows ) || ! isset( $rows[ $row ] ) || ! is_array( $rows[ $row ] ) || array_keys( $rows ) !== range( 0, count( $rows ) - 1 ) ) {
-			return null;
-		}
-
-		return $rows[ $row ][ $field_id ] ?? null;
 	}
 
 	/**
@@ -263,18 +219,7 @@ final class AttachmentDownloadController {
 			$disposition  = 'attachment';
 		}
 
-		nocache_headers();
-		header( 'Content-Type: ' . $content_type );
-		header( 'Content-Disposition: ' . $disposition . '; filename="' . $filename . '"' );
-		header( 'X-Content-Type-Options: nosniff' );
-		header( 'X-Frame-Options: DENY' );
-		header( "Content-Security-Policy: default-src 'none'" );
-		header( 'Referrer-Policy: no-referrer' );
-		header( 'Content-Length: ' . filesize( $absolute_path ) );
-
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- streaming diretto di un file binario dalla cartella protetta del plugin verso l'output HTTP, stesso principio già accettato per fopen/fwrite in CsvEntriesExporter: WP_Filesystem non si applica.
-		readfile( $absolute_path );
-		exit;
+		EntryFileStream::send( $absolute_path, $content_type, $filename, $disposition );
 	}
 
 	/**

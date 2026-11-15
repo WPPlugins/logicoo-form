@@ -139,6 +139,17 @@ final class EntryResults {
 	}
 
 	/**
+	 * Voci di un addon ridotte alla forma salvata, con le stesse regole del filtro (usato anche da
+	 * `Entries\EntryWriter::add_results()`, WD-C6).
+	 *
+	 * @param array<mixed, mixed> $items Voci grezze `[ { key, label, value }, … ]`.
+	 * @return array<string, array{label: string, value: string}>|null `null` se una voce non è valida.
+	 */
+	public static function normalize( array $items ): ?array {
+		return self::items( $items );
+	}
+
+	/**
 	 * @param array<mixed, mixed> $items Voci grezze di un addon.
 	 * @return array<string, array{label: string, value: string}>|null `null` se una voce non è valida.
 	 */

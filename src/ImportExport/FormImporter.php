@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\PostType\FormCategoryTaxonomy;
 use LogicooForm\Email\NotificationRepository;
 use LogicooForm\Email\RecipientResolver;
 use LogicooForm\Fields\RepeaterField;
@@ -182,6 +183,7 @@ final class FormImporter {
 		FormFeatures::import( $post_id, $data['features'] ?? null );
 		// QC-022 — configurazione strutturata delle funzioni degli addon.
 		AddonConfig::import( $post_id, $data['addon_config'] ?? null );
+		FormCategoryTaxonomy::import( $post_id, $data['category'] ?? null );
 
 		return array(
 			'success' => true,

@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\PostType\FormCategoryTaxonomy;
 use LogicooForm\Email\NotificationRepository;
 use LogicooForm\Form\AddonConfig;
 use LogicooForm\Form\FormFeatures;
@@ -149,6 +150,13 @@ final class FormExporter {
 
 		if ( array() !== $addon_config ) {
 			$export['addon_config'] = $addon_config;
+		}
+
+		// FC-009 — il nome della categoria, solo se il form ne ha una (anche con la funzione spenta).
+		$category = FormCategoryTaxonomy::export_name( $post_id );
+
+		if ( '' !== $category ) {
+			$export['category'] = $category;
 		}
 
 		return $export;

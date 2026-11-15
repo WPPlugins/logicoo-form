@@ -515,6 +515,8 @@ final class SettingsSchema {
 			// Unica impostazione booleana disattivata di default: la pagina
 			// "Statistiche" compare solo a chi la attiva.
 			'logicoo_form_enable_statistics_page'          => self::checkbox_field( 'general', __( 'Enable the "Statistics" page', 'logicoo-form' ), false ),
+			// FC-001 — categorie dei form, spente di default: spente non lasciano traccia in nessuna schermata.
+			'logicoo_form_enable_form_categories'          => self::checkbox_field( 'general', __( 'Enable form categories', 'logicoo-form' ), false ),
 			// RP-005 — tetto delle righe di un gruppo ripetibile, in ogni form; il massimo del gruppo non lo supera mai.
 			'logicoo_form_repeater_ceiling'                => self::select_field(
 				'general',

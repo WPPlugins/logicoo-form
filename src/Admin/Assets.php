@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Admin\MetaBoxes\FormCategoryMetaBox;
+use LogicooForm\Admin\Pages\EntriesPage;
 use LogicooForm\Fields\ChoiceOptions;
 use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Fields\RepeaterField;
@@ -20,8 +22,10 @@ use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
+use LogicooForm\PostType\FormCategoryTaxonomy;
 use LogicooForm\Submission\EntryResults;
 use LogicooForm\Support\AssetVersion;
+use LogicooForm\Support\Nonces;
 use LogicooForm\Support\PhonePrefixes;
 
 /**
@@ -94,6 +98,35 @@ final class Assets {
 		self::enqueue_form_settings_assets();
 		self::enqueue_limits_assets();
 		self::enqueue_unsaved_changes_assets();
+		self::enqueue_category_assets();
+	}
+
+	/**
+	 * Creazione rapida della categoria nel riquadro "Category" (FC-003), solo con la funzione accesa.
+	 *
+	 * @return void
+	 */
+	private static function enqueue_category_assets(): void {
+		if ( ! FormCategoryTaxonomy::enabled() ) {
+			return;
+		}
+
+		$base_dir = LOGICOO_FORM_PLUGIN_DIR . 'assets/admin/';
+
+		wp_enqueue_script( 'logicoo-form-category', LOGICOO_FORM_PLUGIN_URL . 'assets/admin/js/form-category.js', array(), AssetVersion::for_file( $base_dir . 'js/form-category.js' ), true );
+		wp_localize_script(
+			'logicoo-form-category',
+			'LogicooFormCategoryData',
+			array(
+				'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
+				'action'       => FormCategoryMetaBox::AJAX_ACTION,
+				'nonce'        => wp_create_nonce( Nonces::FORM_CATEGORY_ADD ),
+				'emptyName'    => __( 'Enter a category name.', 'logicoo-form' ),
+				'genericError' => __( 'The category could not be created.', 'logicoo-form' ),
+				/* translators: %s: category name. */
+				'created'      => __( 'Category "%s" created and selected.', 'logicoo-form' ),
+			)
+		);
 	}
 
 	/**
@@ -555,6 +588,10 @@ final class Assets {
 			// PD-006: link di download nel footer della modale di dettaglio.
 			'downloadPdf'         => __( 'Download PDF', 'logicoo-form' ),
 			'downloadAttachments' => __( 'Download attachments', 'logicoo-form' ),
+			// ES-005 — aggiornamento in tempo reale della lista.
+			'ajaxUrl'             => admin_url( 'admin-ajax.php' ),
+			'listAction'          => EntriesPage::LIST_ACTION,
+			'listNonce'           => wp_create_nonce( Nonces::ENTRIES_LIST ),
 		);
 	}
 
@@ -1170,6 +1207,8 @@ final class Assets {
 			'ratingSliderDefault'          => __( 'Slider starting value (1-10)', 'logicoo-form' ),
 			// UR-001 (docs/ARCHITECTURE.md §22.8): pannello proprietà del campo "Sito web".
 			'urlDefaultValue'              => __( 'Default value', 'logicoo-form' ),
+			'hiddenDefaultValue'           => __( 'Value', 'logicoo-form' ),
+			'hiddenDefaultValueHint'       => __( 'Not shown to visitors and saved with the entry. An add-on or a script on the page can change it.', 'logicoo-form' ),
 			'urlStrictFormatEnabled'       => __( 'Require a valid URL format (http:// or https://)', 'logicoo-form' ),
 			'qtyMin'                       => __( 'Minimum', 'logicoo-form' ),
 			'qtyMax'                       => __( 'Maximum', 'logicoo-form' ),

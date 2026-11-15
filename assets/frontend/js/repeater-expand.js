@@ -350,7 +350,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			for ( var i = kept.length - 1; i >= 0 && kept.length > min; i-- ) {
 				var key   = kept[ i ];
 				var empty = ( group.children || [] ).every( function ( child ) {
-					if ( -1 !== [ 'file', 'section', 'html' ].indexOf( child.type ) ) {
+					if ( -1 !== [ 'file', 'section', 'html', 'hidden' ].indexOf( child.type ) ) {
 						return true;
 					}
 

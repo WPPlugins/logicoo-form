@@ -237,6 +237,22 @@ final class SecretStore {
 	}
 
 	/**
+	 * Chiave da 32 byte per un uso del core diverso dalla cifratura dei segreti (es. la firma dei link ai file, WD-C3),
+	 * derivata con HKDF dallo stesso materiale di `wp-config.php`: usi diversi non condividono mai la chiave, e cambiare
+	 * le costanti la revoca. `null` senza materiale.
+	 *
+	 * @internal Non fa parte del contratto per gli addon.
+	 *
+	 * @param string $context Uso della chiave (`entry-file-link`).
+	 * @return string|null
+	 */
+	public static function derived_key( string $context ): ?string {
+		$material = self::current_key_material();
+
+		return null === $material || '' === $context ? null : hash_hkdf( 'sha256', $material, 32, 'logicoo-form:' . $context );
+	}
+
+	/**
 	 * Chiave di cifratura da 32 byte, `null` senza materiale in `wp-config.php`.
 	 *
 	 * @return string|null

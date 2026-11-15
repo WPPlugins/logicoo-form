@@ -10,13 +10,6 @@
 
 .logicoo-form-settings-tabs {
 	font-family: var(--lfa-font, inherit);
-	/*
-	 * 1000px: tutte le etichette delle schede stanno su una riga anche nelle
-	 * lingue con le parole più lunghe (in italiano occupano circa 911px). Il
-	 * pannello sotto resta a 800px (stile inline in `SettingsPage::render()`):
-	 * solo la riga delle schede è più larga.
-	 */
-	max-width: 1000px;
 }
 
 .logicoo-form-settings-tabs h1.wp-heading-inline,
@@ -25,7 +18,15 @@
 	color: var(--lfa-text, #1d2327);
 }
 
+/*
+ * La riga è larga quanto le sue etichette, che cambiano con la lingua (in
+ * francese superano i 1000px): nessun limite fisso, si va a capo solo se manca
+ * davvero spazio nella pagina. Il pannello sotto resta a 800px (stile inline in
+ * `SettingsPage::render()`).
+ */
 .logicoo-form-settings-tabs .nav-tab-wrapper {
+	width: fit-content;
+	max-width: 100%;
 	border-bottom: 1px solid var(--lfa-border, #dcdcde);
 	margin-bottom: 0;
 	padding-bottom: 0;
@@ -107,6 +108,15 @@
 	margin-top: 20px;
 	padding-top: 20px;
 	border-top: 1px solid var(--lfa-border, #dcdcde);
+}
+
+/*
+ * Lo sfondo è quello del pannello contenitore. Dichiarato perché lo script di
+ * amministrazione di un altro plugin può aggiungere al primo `<section>` della
+ * pagina una propria classe con uno sfondo grigio.
+ */
+.logicoo-form-settings-panels .logicoo-form-tab-panel {
+	background: transparent;
 }
 
 .logicoo-form-settings-panels .logicoo-form-tab-panel[hidden] {

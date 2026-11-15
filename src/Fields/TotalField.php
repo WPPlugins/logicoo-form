@@ -86,7 +86,7 @@ final class TotalField extends AbstractField {
 	 * Ignora sempre `$raw_value` (mai un valore proveniente da `$_POST`,
 	 * §11.2) — ricalcola tramite `TotalCalculator::compute()` leggendo
 	 * `$context['submitted']`/`$context['fields_by_id']`, popolati da
-	 * `Submission\SubmissionController::collect_entry_data()`. Fuori da un
+	 * `Submission\EntryDataCollector::collect()`. Fuori da un
 	 * contesto di submission reale (`$context` vuoto) il totale è
 	 * semplicemente `0`, nessun campo sorgente da sommare.
 	 *

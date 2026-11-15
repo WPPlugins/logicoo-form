@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\PostType\FormCategoryTaxonomy;
+use LogicooForm\Admin\Pages\EntriesListState;
 use LogicooForm\Admin\Pages\EntriesPage;
 use LogicooForm\Database\EntryDataFormatter;
 use LogicooForm\Database\EntryRepository;
@@ -54,14 +56,20 @@ final class CsvEntriesExporter {
 	 * Costruisce l'URL (già nonceato) del pulsante "Esporta CSV", che
 	 * rispetta il filtro per formulario eventualmente attivo.
 	 *
-	 * @param int $filter_form_id Filtro attivo (`0` = tutti i formulari).
+	 * @param int        $filter_form_id Filtro attivo (`0` = tutti i formulari).
+	 * @param int|string $category       Categoria scelta (id, `none`, `0` = tutte), FC-008.
 	 * @return string
 	 */
-	public static function export_url( int $filter_form_id ): string {
+	public static function export_url( int $filter_form_id, $category = 0 ): string {
 		$args = array( self::EXPORT_QUERY_ARG => '1' );
 
 		if ( $filter_form_id > 0 ) {
 			$args[ EntriesPage::FILTER_FIELD ] = $filter_form_id;
+		}
+
+		// FC-008 — la categoria scelta conta come il form; la ricerca mai (ES-011).
+		if ( FormCategoryTaxonomy::NONE === $category || ( is_int( $category ) && $category > 0 ) ) {
+			$args[ EntriesListState::CATEGORY_FIELD ] = $category;
 		}
 
 		$base = admin_url( 'edit.php?post_type=' . FormPostType::POST_TYPE . '&page=' . EntriesPage::MENU_SLUG );
@@ -85,7 +93,11 @@ final class CsvEntriesExporter {
 		Capabilities::require_or_die();
 		check_admin_referer( Nonces::ENTRIES_EXPORT_CSV );
 
-		$filter_form_id = absint( $_GET[ EntriesPage::FILTER_FIELD ] ?? 0 ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce già verificato dalla riga precedente.
+		// Solo form e categoria: la ricerca e il filtro per risultato non contano (ES-011, FC-008).
+		$state               = EntriesListState::from_request( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verificato sopra; ogni valore è pulito in from_request().
+		$state->search       = '';
+		$state->value_filter = null;
+		$form_ids            = $state->form_ids();
 
 		/** @var EntryRepository $entries_repository */
 		$entries_repository = Plugin::instance()->container()->get( 'entries.repository' );
@@ -93,8 +105,12 @@ final class CsvEntriesExporter {
 		$forms = Plugin::instance()->container()->get( 'form.repository' );
 
 		// AU-M5 — le risposte sono lette a lotti (mai tutte in memoria): due passate, la prima per le colonne, la seconda per le righe.
-		$entries = static function () use ( $entries_repository, $filter_form_id ) {
-			return $entries_repository->iterate( $filter_form_id );
+		$entries = static function () use ( $entries_repository, $form_ids ) {
+			if ( null === $form_ids ) {
+				return $entries_repository->iterate( 0 );
+			}
+
+			return 1 === count( $form_ids ) ? $entries_repository->iterate( $form_ids[0] ) : $entries_repository->iterate_forms( $form_ids );
 		};
 
 		self::stream( $entries, $forms );

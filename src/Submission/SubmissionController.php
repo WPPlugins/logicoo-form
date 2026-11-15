@@ -13,7 +13,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Database\EntryRepository;
 use LogicooForm\Database\SaveContinueRepository;
-use LogicooForm\Fields\AccessoryDataInterface;
 use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Fields\RepopulatableInterface;
@@ -173,7 +172,7 @@ final class SubmissionController {
 	 *
 	 * @var string[]
 	 */
-	private const REPOPULATED_TYPES = array( 'text', 'email', 'textarea', 'tel', 'url', 'datemanual', 'time', 'select', 'checkbox', 'radio', 'quantity', 'rating', 'text2col' );
+	public const REPOPULATED_TYPES = array( 'text', 'email', 'textarea', 'tel', 'url', 'datemanual', 'time', 'select', 'checkbox', 'radio', 'quantity', 'rating', 'text2col', 'hidden' );
 
 	/**
 	 * Dimensione massima di `entry_data` codificato in JSON (D-04): oltre, l'invio è rifiutato.
@@ -181,11 +180,6 @@ final class SubmissionController {
 	 * @var int
 	 */
 	public const MAX_ENTRY_DATA_BYTES = 524288;
-
-	/**
-	 * Lunghezza massima, in caratteri, dell'etichetta e del valore di un'informazione accessoria (AP-002).
-	 */
-	private const MAX_ACCESSORY_CHARS = 200;
 
 	/**
 	 * @var FormRepository
@@ -405,7 +399,7 @@ final class SubmissionController {
 		}
 
 		$reference  = ReferenceNumberGenerator::generate( (string) wp_date( 'Ymd' ) );
-		$entry_data = RepeaterExpander::fold( $this->collect_entry_data( $visible_fields, $fields_by_id, $submitted, $uploaded_files, $extra_inputs ), $fields_by_id );
+		$entry_data = RepeaterExpander::fold( EntryDataCollector::collect( $visible_fields, $fields_by_id, $submitted, $uploaded_files, $extra_inputs ), $fields_by_id );
 		$entry_data = RepeaterField::add_subtotals( $entry_data, $fields_by_id, $submitted );
 
 		// QC-004 — risultati degli addon, calcolati sui valori già validati e compresi nel limite D-04.
@@ -479,7 +473,7 @@ final class SubmissionController {
 			}
 
 			if ( null !== $stop ) {
-				// Allegati e firma sono già scritti su disco (la firma durante `collect_entry_data()`):
+				// Allegati e firma sono già scritti su disco (la firma durante `EntryDataCollector::collect()`):
 				// un invio fermato qui non ha alcuna risposta a cui appartenere.
 				EntryFiles::delete( $entry_data );
 
@@ -775,10 +769,6 @@ final class SubmissionController {
 	 */
 	private function submission_state( int $form_id, SubmissionRequest $request, bool $drop_empty = true ): array {
 		$form_fields = ServerValidationPipeline::flatten_fields( $this->forms->get_resolved_structure( $form_id ) );
-		$submitted   = ServerValidationPipeline::collect_submitted_values( $form_fields, $request );
-		$enabled     = FormFeatures::is_enabled( $form_id, RepeaterField::TYPE );
-		$ceiling     = RepeaterField::ceiling( $this->settings->get( 'logicoo_form_repeater_ceiling' ) );
-		$tampered    = false;
 
 		$has_files = static function ( array $field ) use ( $request ): bool {
 			$errors = (array) ( $request->files_for_field( $field )['error'] ?? array() );
@@ -792,36 +782,7 @@ final class SubmissionController {
 			return false;
 		};
 
-		foreach ( $form_fields as $field_id => $field ) {
-			if ( ! $enabled || RepeaterField::TYPE !== ( $field['type'] ?? '' ) ) {
-				continue;
-			}
-
-			list( $min, $max ) = RepeaterField::bounds( $field, $ceiling );
-			$rows              = is_array( $submitted[ $field_id ] ?? null ) ? $submitted[ $field_id ] : array();
-
-			if ( count( $rows ) > $max ) {
-				$tampered = true;
-			}
-
-			$submitted[ $field_id ] = $drop_empty ? RepeaterExpander::drop_empty_rows( $field, $rows, $min, $has_files ) : $rows;
-		}
-
-		$expanded = RepeaterExpander::expand(
-			$form_fields,
-			$submitted,
-			array(
-				'enabled' => $enabled,
-				'ceiling' => $ceiling,
-			)
-		);
-
-		return array(
-			'form_fields'  => $form_fields,
-			'fields_by_id' => $expanded['fields_by_id'],
-			'submitted'    => $expanded['submitted'],
-			'tampered'     => $tampered,
-		);
+		return SubmissionState::build( $form_id, $form_fields, ServerValidationPipeline::collect_submitted_values( $form_fields, $request ), $this->settings, $drop_empty, $has_files );
 	}
 
 	/**
@@ -927,97 +888,6 @@ final class SubmissionController {
 				ProtectedFileStorage::delete( (string) ( $file['path'] ?? '' ) );
 			}
 		}
-	}
-
-	/**
-	 * Raccoglie i dati da salvare per l'entry: solo i campi noti (whitelist da
-	 * `FormStructure`) **e visibili** per i valori inviati (M-05: un campo
-	 * nascosto dalla logica condizionale è assente dai dati, quindi anche da
-	 * email, PDF, CSV e riepiloghi; la sua firma non viene scritta su disco),
-	 * esclusi i tipi puramente visivi (`section`/`html`, nessun dato reale) e
-	 * i campi marcati `exclude_from_data` dall'admin.
-	 *
-	 * @param array<string, array<string, mixed>>              $visible_fields Campi visibili (`VisibleFields::resolve()`), indicizzati per id.
-	 * @param array<string, array<string, mixed>>              $fields_by_id   Tutti i campi noti (contesto di `TotalField`).
-	 * @param array<string, mixed>                             $submitted      Valori inviati, indicizzati per id.
-	 * @param array<string, array<int, array<string, string>>> $uploaded_files File caricati con successo per i campi `file`, indicizzati per id.
-	 * @param array<string, array<string, string>>             $extra_inputs   Dati in più per id (AP-001).
-	 * @return array<string, mixed> Valori per id, più `EntryDataKeys::ACCESSORY` se un tipo restituisce un'informazione accessoria (AP-002).
-	 */
-	private function collect_entry_data( array $visible_fields, array $fields_by_id, array $submitted, array $uploaded_files, array $extra_inputs = array() ): array {
-		$data      = array();
-		$accessory = array();
-
-		foreach ( $visible_fields as $field_id => $field ) {
-			$type = (string) ( $field['type'] ?? '' );
-
-			if ( in_array( $type, array( 'section', 'html' ), true ) ) {
-				continue;
-			}
-
-			if ( ! empty( $field['exclude_from_data'] ) ) {
-				continue;
-			}
-
-			if ( 'file' === $type ) {
-				$data[ $field_id ] = $uploaded_files[ $field_id ] ?? array();
-				continue;
-			}
-
-			$field_type = FieldTypeRegistry::get( $type );
-
-			if ( null === $field_type ) {
-				continue;
-			}
-
-			// `$context` serve ai tipi calcolati come `TotalField` (LF-003), che ricalcolano il totale
-			// server-side ignorando `$raw_value`; gli altri tipi lo ignorano
-			// (`FieldTypeInterface::sanitize_value()`).
-			$context = array(
-				'submitted'    => $submitted,
-				'fields_by_id' => $fields_by_id,
-			);
-
-			if ( isset( $extra_inputs[ $field_id ] ) ) {
-				$context['extra_inputs'] = $extra_inputs[ $field_id ];
-			}
-
-			$data[ $field_id ] = $field_type->sanitize_value( $submitted[ $field_id ] ?? '', $field, $context );
-
-			if ( $field_type instanceof AccessoryDataInterface ) {
-				$item = self::normalize_accessory( $field_type->accessory_data( $data[ $field_id ], $field, $context ) );
-
-				if ( null !== $item ) {
-					$accessory[ (string) $field_id ] = $item;
-				}
-			}
-		}
-
-		if ( array() !== $accessory ) {
-			$data[ EntryDataKeys::ACCESSORY ] = $accessory;
-		}
-
-		return $data;
-	}
-
-	/**
-	 * Informazione accessoria ripulita (AP-002): due stringhe di testo semplice, non vuote, al massimo 200 caratteri.
-	 *
-	 * @param mixed $item Valore restituito da `AccessoryDataInterface::accessory_data()`.
-	 * @return array{label: string, value: string}|null
-	 */
-	private static function normalize_accessory( $item ): ?array {
-		if ( ! is_array( $item ) || ! isset( $item['label'], $item['value'] ) || ! is_string( $item['label'] ) || ! is_string( $item['value'] ) ) {
-			return null;
-		}
-
-		$label = mb_substr( sanitize_text_field( $item['label'] ), 0, self::MAX_ACCESSORY_CHARS );
-		$value = mb_substr( sanitize_text_field( $item['value'] ), 0, self::MAX_ACCESSORY_CHARS );
-
-		return '' === $label || '' === $value ? null : array(
-			'label' => $label,
-			'value' => $value,
-		);
 	}
 
 	/**

@@ -28,6 +28,13 @@ use LogicooForm\Database\EntryMetaTable;
 final class EntryMeta {
 
 	/**
+	 * Vero dentro `update()`: l'indice di ricerca si aggiorna una volta sola, alla fine.
+	 *
+	 * @var bool
+	 */
+	private static $quiet = false;
+
+	/**
 	 * Dimensione massima di un valore, in byte.
 	 *
 	 * @var int
@@ -75,7 +82,7 @@ final class EntryMeta {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- scrittura sulla tabella custom del plugin: nessuna API WordPress equivalente.
-		return false !== $wpdb->insert(
+		$inserted = false !== $wpdb->insert(
 			EntryMetaTable::table_name(),
 			array(
 				'entry_id'   => $entry_id,
@@ -86,6 +93,12 @@ final class EntryMeta {
 			),
 			array( '%d', '%d', '%s', '%s', '%s' )
 		);
+
+		if ( $inserted && ! self::$quiet ) {
+			SearchIndexer::meta_changed( $entry_id, $addon, $key );
+		}
+
+		return $inserted;
 	}
 
 	/**
@@ -102,9 +115,17 @@ final class EntryMeta {
 			return false;
 		}
 
+		// Un solo aggiornamento dell'indice di ricerca per la coppia cancellazione e inserimento.
+		self::$quiet = true;
 		self::delete( $entry_id, $addon, $key );
+		$added       = self::add( $entry_id, $addon, $key, $value );
+		self::$quiet = false;
 
-		return self::add( $entry_id, $addon, $key, $value );
+		if ( $added ) {
+			SearchIndexer::meta_changed( $entry_id, $addon, $key );
+		}
+
+		return $added;
 	}
 
 	/**
@@ -183,8 +204,13 @@ final class EntryMeta {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- scrittura sulla tabella custom del plugin.
 		$deleted = $wpdb->delete( EntryMetaTable::table_name(), $where );
+		$deleted = is_int( $deleted ) ? $deleted : 0;
 
-		return is_int( $deleted ) ? $deleted : 0;
+		if ( $deleted > 0 && ! self::$quiet ) {
+			SearchIndexer::meta_changed( $entry_id, $addon, $key );
+		}
+
+		return $deleted;
 	}
 
 	/**
@@ -301,6 +327,22 @@ final class EntryMeta {
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- $sql è il risultato di prepare() qui sopra.
 		$wpdb->query( $sql );
+	}
+
+	/**
+	 * @param string $addon Slug dell'addon.
+	 * @param string $key   Chiave.
+	 * @return bool
+	 */
+	/**
+	 * Coppia `addon`/`key` valida per questa tabella (usata dalle dichiarazioni della ricerca, ES-014).
+	 *
+	 * @param string $addon Slug dell'addon.
+	 * @param string $key   Chiave.
+	 * @return bool
+	 */
+	public static function is_valid_pair( string $addon, string $key ): bool {
+		return self::valid_names( $addon, $key );
 	}
 
 	/**

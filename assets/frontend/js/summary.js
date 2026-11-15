@@ -235,7 +235,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		function readField( field ) {
 			// Il gruppo non ha un valore proprio: i suoi campi arrivano come campi virtuali, uno per riga.
-			if ( 'section' === field.type || 'html' === field.type || 'repeater' === field.type || field.exclude ) {
+			if ( 'section' === field.type || 'html' === field.type || 'hidden' === field.type || 'repeater' === field.type || field.exclude ) {
 				return;
 			}
 

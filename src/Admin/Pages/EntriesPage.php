@@ -12,11 +12,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Entries\SearchIndexer;
 use LogicooForm\Admin\AttachmentDownloadController;
 use LogicooForm\Database\EntryDataFormatter;
 use LogicooForm\Database\EntryRepository;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\ImportExport\CsvEntriesExporter;
+use LogicooForm\Entries\EntryListQuery;
+use LogicooForm\PostType\FormCategoryTaxonomy;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Settings\SettingsRepository;
@@ -106,6 +109,64 @@ final class EntriesPage {
 	private const NOTICE_COUNT_ARG = 'logicoo_form_notice_count';
 
 	/**
+	 * Stato della lista in stampa, per link e campi nascosti (ES-010, FC-006).
+	 *
+	 * @var EntriesListState|null
+	 */
+	private static $state = null;
+
+	/**
+	 * Azione AJAX dell'aggiornamento in tempo reale della lista (ES-005).
+	 *
+	 * @var string
+	 */
+	public const LIST_ACTION = 'logicoo_form_entries_list';
+
+	/**
+	 * Aggancia l'endpoint della lista (solo utenti collegati).
+	 *
+	 * @return void
+	 */
+	public static function register(): void {
+		add_action( 'wp_ajax_' . self::LIST_ACTION, array( self::class, 'handle_list' ) );
+	}
+
+	/**
+	 * Lista per lo stato richiesto, stampata da `render_results()` come nella pagina (docs/ARCHITECTURE.md §53.5):
+	 * nonce, poi capability, poi `{ html, total, announce, url }`. Il termine non va nei log né in un'opzione (ES-012).
+	 *
+	 * @return void
+	 */
+	public static function handle_list(): void {
+		if ( false === check_ajax_referer( Nonces::ENTRIES_LIST, 'nonce', false ) ) {
+			wp_send_json_error( null, 403 );
+		}
+
+		if ( ! Capabilities::current_user_can_manage() ) {
+			wp_send_json_error( null, 403 );
+		}
+
+		$state = EntriesListState::from_request( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce verificato sopra; ogni valore è pulito in EntriesListState::from_request().
+
+		ob_start();
+		$total = self::render_results( $state );
+		$html  = (string) ob_get_clean();
+
+		wp_send_json_success(
+			array(
+				'html'     => $html,
+				'total'    => $total,
+				'announce' => sprintf(
+					/* translators: %s: number of entries matching the filters and the search. */
+					_n( '%s entry found', '%s entries found', $total, 'logicoo-form' ),
+					number_format_i18n( $total )
+				),
+				'url'      => $state->url(),
+			)
+		);
+	}
+
+	/**
 	 * Elabora un'eventuale eliminazione (singola o bulk) e redirige — mai
 	 * chiamato direttamente, ma agganciato da `Admin\MenuManager` a
 	 * `load-{hook}` della sotto-pagina, prima che qualunque output sia
@@ -115,6 +176,9 @@ final class EntriesPage {
 	 */
 	public static function handle_actions(): void {
 		Capabilities::require_or_die();
+
+		// ES — dichiarazioni degli addon cambiate: indice da ricostruire (docs/ARCHITECTURE.md §53.4).
+		SearchIndexer::check_signature();
 
 		// No-op se il parametro dell'export non è presente; esce internamente (header CSV + exit) se lo è.
 		CsvEntriesExporter::maybe_handle();
@@ -154,7 +218,7 @@ final class EntriesPage {
 
 		$deleted = self::repository()->bulk_delete( $ids );
 
-		self::redirect_with_notice( 'bulk_deleted', $deleted, absint( $_POST[ self::FILTER_FIELD ] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce già verificato sopra, questo valore serve solo a preservare il filtro attivo nel redirect.
+		self::redirect_with_notice( 'bulk_deleted', $deleted, EntriesListState::from_request( $_POST ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce già verificato sopra, i filtri servono solo a ritrovare la stessa lista dopo il redirect.
 	}
 
 	/**
@@ -168,11 +232,13 @@ final class EntriesPage {
 		check_admin_referer( Nonces::ENTRIES_BULK_DELETE );
 
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verificato dalla riga precedente.
-		$action  = sanitize_key( wp_unslash( (string) ( $_POST[ EntriesAddons::BULK_ACTION_FIELD ] ?? '' ) ) );
-		$form_id = absint( $_POST[ self::FILTER_FIELD ] ?? 0 );
-		$ids     = array_values( array_filter( array_map( 'absint', (array) wp_unslash( $_POST[ self::BULK_IDS_FIELD ] ?? array() ) ) ) );
+		$action = sanitize_key( wp_unslash( (string) ( $_POST[ EntriesAddons::BULK_ACTION_FIELD ] ?? '' ) ) );
+		$ids    = array_values( array_filter( array_map( 'absint', (array) wp_unslash( $_POST[ self::BULK_IDS_FIELD ] ?? array() ) ) ) );
+		// EL — il form filtrato, oppure quello della risposta guardata da sola (docs/ARCHITECTURE.md §55.2).
+		$state = EntriesListState::from_request( $_POST );
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
+		$form_id = $state->form_id;
 		$actions = EntriesAddons::bulk_actions( $form_id );
 		$ids     = isset( $actions[ $action ] ) ? self::ids_of_form( $ids, $form_id ) : array();
 
@@ -189,7 +255,7 @@ final class EntriesPage {
 			do_action( 'logicoo_form_entries_bulk_action', $action, $ids, $form_id );
 		}
 
-		self::redirect_with_notice( 'bulk_action', count( $ids ), $form_id );
+		self::redirect_with_notice( 'bulk_action', count( $ids ), $state );
 	}
 
 	/**
@@ -235,28 +301,24 @@ final class EntriesPage {
 
 		self::repository()->delete( $entry_id );
 
-		self::redirect_with_notice( 'deleted', 1, absint( $_GET[ self::FILTER_FIELD ] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce già verificato sopra, questo valore serve solo a preservare il filtro attivo nel redirect.
+		self::redirect_with_notice( 'deleted', 1, EntriesListState::from_request( $_GET ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce già verificato sopra, i filtri servono solo a ritrovare la stessa lista dopo il redirect.
 	}
 
 	/**
-	 * @param string $notice         `'deleted'` o `'bulk_deleted'`.
-	 * @param int    $count          Numero di risposte effettivamente eliminate.
-	 * @param int    $filter_form_id Filtro per formulario attivo, da preservare nel redirect (`0` = nessun filtro).
+	 * @param string           $notice         `'deleted'` o `'bulk_deleted'`.
+	 * @param int              $count          Numero di risposte effettivamente eliminate.
+	 * @param EntriesListState $state Filtri e ricerca da ritrovare dopo il redirect (ES-010, FC-006).
 	 * @return void
 	 */
-	private static function redirect_with_notice( string $notice, int $count, int $filter_form_id ): void {
-		$args = array(
-			'post_type'            => FormPostType::POST_TYPE,
-			'page'                 => self::MENU_SLUG,
-			self::NOTICE_QUERY_ARG => $notice,
-			self::NOTICE_COUNT_ARG => $count,
+	private static function redirect_with_notice( string $notice, int $count, EntriesListState $state ): void {
+		wp_safe_redirect(
+			$state->url(
+				array(
+					self::NOTICE_QUERY_ARG => $notice,
+					self::NOTICE_COUNT_ARG => $count,
+				)
+			)
 		);
-
-		if ( $filter_form_id > 0 ) {
-			$args[ self::FILTER_FIELD ] = $filter_form_id;
-		}
-
-		wp_safe_redirect( add_query_arg( $args, admin_url( 'edit.php' ) ) );
 		exit;
 	}
 
@@ -270,36 +332,154 @@ final class EntriesPage {
 	public static function render(): void {
 		Capabilities::require_or_die();
 
-		$filter_form_id = isset( $_GET[ self::FILTER_FIELD ] ) ? absint( $_GET[ self::FILTER_FIELD ] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- filtro di sola lettura, nessuna scrittura.
-
-		// AU-M5 — elenco paginato (il totale è un COUNT, mai tutte le righe in memoria).
-		$per_page = self::per_page();
-		// QC-010 — filtro per valore di un addon: totale e pagina da `EntryMeta`, mai leggendo tutte le risposte.
-		$value_filter = EntriesAddons::selected_filter( $filter_form_id );
-		$total        = null !== $value_filter
-			? EntriesAddons::filtered_page( $filter_form_id, $value_filter, 1, 0 )['total']
-			: ( $filter_form_id > 0 ? self::repository()->count_by_form( $filter_form_id ) : self::repository()->count_all() );
-		$pages        = max( 1, (int) ceil( $total / $per_page ) );
-		$paged        = min( $pages, max( 1, isset( $_GET['paged'] ) ? absint( $_GET['paged'] ) : 1 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- filtro di sola lettura, nessuna scrittura.
-		$entries      = null !== $value_filter
-			? self::repository()->find_full_by_ids( EntriesAddons::filtered_page( $filter_form_id, $value_filter, $per_page, ( $paged - 1 ) * $per_page )['ids'] )
-			: self::repository()->find_page( $filter_form_id, $per_page, ( $paged - 1 ) * $per_page );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- filtri di sola lettura, nessuna scrittura.
+		$state = EntriesListState::from_request( $_GET );
 
 		echo '<div class="wrap logicoo-form-entries">';
 		echo '<h1>' . esc_html__( 'Entries', 'logicoo-form' ) . '</h1>';
 
 		self::render_notice();
-		self::render_filter_bar( $filter_form_id, array() !== $entries, $value_filter );
-
-		if ( array() === $entries ) {
-			echo '<p>' . esc_html__( 'No entries received yet.', 'logicoo-form' ) . '</p>';
-		} else {
-			self::render_table( $entries, $filter_form_id );
-			self::render_pagination( $total, $paged, $pages, $filter_form_id, $value_filter );
-		}
+		self::render_filter_bar( $state );
+		// ES-009 — fuori dai risultati, così sopravvive all'aggiornamento: riceve il numero di risposte trovate.
+		echo '<p class="screen-reader-text" data-role="entries-status" aria-live="polite" aria-atomic="true"></p>';
+		echo '<div data-role="entries-results">';
+		self::render_results( $state );
+		echo '</div>';
 
 		self::render_modal_shell();
 		echo '</div>';
+	}
+
+	/**
+	 * Risultati della lista per uno stato: avviso del recupero dell'indice, tabella o messaggio vuoto, paginazione
+	 * (docs/ARCHITECTURE.md §53.5). Lo stesso metodo serve la pagina e l'aggiornamento in tempo reale (`handle_list()`).
+	 *
+	 * @param EntriesListState $state Filtri, ricerca e pagina.
+	 * @return int Risposte trovate.
+	 */
+	public static function render_results( EntriesListState $state ): int {
+		self::$state = $state;
+
+		if ( $state->is_single_entry() && null !== $state->entry_row ) {
+			return self::render_single_entry( $state );
+		}
+
+		if ( $state->entry_missing ) {
+			// EL-004 — stesso testo per ogni id non trovato, senza dire perché.
+			printf( '<div class="notice notice-warning inline"><p>%s</p></div>', esc_html__( 'This entry no longer exists.', 'logicoo-form' ) );
+		}
+
+		if ( $state->has_search() && SearchIndexer::pending_count() > 0 ) {
+			// L'indice avanza anche con WP-Cron spento: un lotto breve prima di cercare.
+			SearchIndexer::backfill( SearchIndexer::BATCH_SIZE, 5 );
+			$pending = SearchIndexer::pending_count();
+
+			if ( $pending > 0 ) {
+				printf(
+					'<div class="notice notice-info inline"><p>%s</p></div>',
+					esc_html(
+						sprintf(
+							/* translators: %s: number of entries not yet searchable. */
+							_n( 'Search is still being prepared: %s entry is not searchable yet.', 'Search is still being prepared: %s entries are not searchable yet.', $pending, 'logicoo-form' ),
+							number_format_i18n( $pending )
+						)
+					)
+				);
+			}
+		}
+
+		$value_filter = null !== $state->value_filter
+			? array(
+				'addon' => $state->value_filter['addon'],
+				'key'   => $state->value_filter['key'],
+				'value' => $state->value_filter['value'],
+			)
+			: null;
+		$query        = new EntryListQuery( $state->form_ids(), $value_filter, $state->terms() );
+
+		// AU-M5 — elenco paginato (il totale è un COUNT, mai tutte le righe in memoria).
+		$per_page = self::per_page();
+		$total    = $query->count();
+		$pages    = max( 1, (int) ceil( $total / $per_page ) );
+		$paged    = min( $pages, $state->paged );
+		$entries  = $query->page( $per_page, ( $paged - 1 ) * $per_page );
+
+		self::render_export_bar( $state, array() !== $entries );
+
+		if ( array() === $entries ) {
+			if ( $state->has_search() ) {
+				$message = __( 'No entries match your search.', 'logicoo-form' );
+			} elseif ( $state->has_category() || null !== $state->value_filter ) {
+				$message = __( 'No entries match the selected filters.', 'logicoo-form' );
+			} else {
+				$message = __( 'No entries received yet.', 'logicoo-form' );
+			}
+
+			echo '<p class="logicoo-form-entries-empty">' . esc_html( $message ) . '</p>';
+
+			return $total;
+		}
+
+		self::render_table( $entries, $state->form_id );
+		self::render_pagination( $total, $paged, $pages, $state );
+
+		return $total;
+	}
+
+	/**
+	 * Traccia EL — la sola risposta dell'indirizzo (docs/ARCHITECTURE.md §55.3): avviso con "Show all entries" prima
+	 * della tabella (EL-009), CSV del suo form (D2), la riga già letta dallo stato, niente paginazione.
+	 *
+	 * @param EntriesListState $state Stato con `entry_row`.
+	 * @return int Sempre 1.
+	 */
+	private static function render_single_entry( EntriesListState $state ): int {
+		printf(
+			'<div class="notice notice-info inline"><p>%1$s <a href="%2$s">%3$s</a></p></div>',
+			esc_html(
+				sprintf(
+					/* translators: %d: entry ID. */
+					__( 'Showing entry #%d.', 'logicoo-form' ),
+					$state->entry_id
+				)
+			),
+			esc_url( ( new EntriesListState() )->url() ),
+			esc_html__( 'Show all entries', 'logicoo-form' )
+		);
+
+		self::render_export_bar( $state, true );
+		self::render_table( array( $state->entry_row ), $state->form_id );
+
+		return 1;
+	}
+
+	/**
+	 * CSV e "Delete selected" sopra la tabella, dentro i risultati: seguono la lista anche quando cambia senza
+	 * ricaricare la pagina (M4).
+	 *
+	 * @param EntriesListState $state       Stato della lista.
+	 * @param bool             $has_entries Ci sono risposte da selezionare.
+	 * @return void
+	 */
+	private static function render_export_bar( EntriesListState $state, bool $has_entries ): void {
+		$categories = FormCategoryTaxonomy::enabled();
+
+		/*
+		 * Il CSV rispetta form e categoria, mai la ricerca né il filtro per risultato (ES-011, FC-008). Il pulsante
+		 * "Elimina selezionati" in alto appartiene al form in blocco tramite l'attributo `form`.
+		 */
+		printf(
+			'<p class="logicoo-form-entries-export"><a href="%1$s" class="button">%2$s</a>%3$s</p>',
+			esc_url( CsvEntriesExporter::export_url( $state->form_id, $state->has_category() ? $state->category : 0 ) ),
+			esc_html( $categories ? __( 'Export CSV (form and category filters only)', 'logicoo-form' ) : __( 'Export CSV (form filter only)', 'logicoo-form' ) ),
+			$has_entries
+				? sprintf(
+					' <button type="submit" name="%1$s" value="1" form="logicoo-form-entries-bulk-form" class="button" data-role="bulk-delete">%2$s</button>',
+					esc_attr( self::BULK_SUBMIT_FIELD ),
+					esc_html__( 'Delete selected', 'logicoo-form' )
+				)
+				: ''
+		);
 	}
 
 	/**
@@ -319,34 +499,20 @@ final class EntriesPage {
 	/**
 	 * Navigazione tra le pagine dell'elenco (solo se ce n'è più di una).
 	 *
-	 * @param int                                   $total          Risposte totali (con il filtro attivo).
-	 * @param int                                   $paged          Pagina corrente.
-	 * @param int                                   $pages          Pagine totali.
-	 * @param int                                   $filter_form_id Formulario selezionato (`0` = tutti).
-	 * @param array{id: string, value: string}|null $value_filter Filtro per valore di un addon (QC-010), `null` se assente.
+	 * @param int              $total          Risposte totali (con il filtro attivo).
+	 * @param int              $paged          Pagina corrente.
+	 * @param int              $pages          Pagine totali.
+	 * @param EntriesListState $state          Filtri e ricerca, riportati nei link.
 	 * @return void
 	 */
-	private static function render_pagination( int $total, int $paged, int $pages, int $filter_form_id, ?array $value_filter = null ): void {
+	private static function render_pagination( int $total, int $paged, int $pages, EntriesListState $state ): void {
 		if ( $pages < 2 ) {
 			return;
 		}
 
-		$base_args = array(
-			'post_type' => FormPostType::POST_TYPE,
-			'page'      => self::MENU_SLUG,
-		);
-
-		if ( $filter_form_id > 0 ) {
-			$base_args[ self::FILTER_FIELD ] = $filter_form_id;
-		}
-
-		if ( null !== $value_filter ) {
-			$base_args[ EntriesAddons::VALUE_FILTER_FIELD ] = rawurlencode( $value_filter['id'] . ':' . $value_filter['value'] );
-		}
-
 		$links = paginate_links(
 			array(
-				'base'    => add_query_arg( array_merge( $base_args, array( 'paged' => '%#%' ) ), admin_url( 'edit.php' ) ),
+				'base'    => $state->url( array( 'paged' => '%#%' ) ),
 				'format'  => '',
 				'current' => $paged,
 				'total'   => $pages,
@@ -405,83 +571,102 @@ final class EntriesPage {
 	}
 
 	/**
-	 * @param int                                   $filter_form_id Formulario attualmente selezionato (`0` = tutti).
-	 * @param bool                                  $has_entries    Se `false`, il form di eliminazione bulk (`render_table()`) non viene
-	 *                                                              renderizzato affatto: il pulsante "Elimina selezionate" qui sotto, che vi
-	 *                                                              fa riferimento tramite l'attributo `form`, va quindi omesso.
-	 * @param array{id: string, value: string}|null $value_filter Filtro per valore scelto (QC-010).
+	 * Barra dei filtri: ricerca (ES-001), categoria (FC-006), form, risultato di un addon, "Filter" e "Reset"; sotto,
+	 * CSV e "Delete selected".
+	 *
+	 * @param EntriesListState $state Stato della lista.
 	 * @return void
 	 */
-	private static function render_filter_bar( int $filter_form_id, bool $has_entries, ?array $value_filter = null ): void {
+	private static function render_filter_bar( EntriesListState $state ): void {
 		/** @var FormRepository $form_repository */
 		$form_repository = Plugin::instance()->container()->get( 'form.repository' );
 		$forms           = $form_repository->get_filter_options();
+		$categories      = FormCategoryTaxonomy::enabled();
+		$form_category   = $categories ? FormCategoryTaxonomy::of_forms( array_keys( $forms ) ) : array();
 
-		echo '<form method="get" class="logicoo-form-entries-filter">';
+		/*
+		 * FC-006 — con una categoria scelta, i form delle altre sono nascosti e disattivati (più quello già scelto, per
+		 * non nasconderlo). Restano nel DOM perché `entries.js` li rimostra quando cambia la categoria.
+		 */
+		$allowed = $categories && $state->has_category() ? array_flip( FormCategoryTaxonomy::form_ids( $state->category ) ) : null;
+
+		echo '<form method="get" class="logicoo-form-entries-filter" data-role="entries-filter">';
 		printf( '<input type="hidden" name="post_type" value="%s">', esc_attr( FormPostType::POST_TYPE ) );
 		printf( '<input type="hidden" name="page" value="%s">', esc_attr( self::MENU_SLUG ) );
+
+		// ES-001 — ricerca, nel form GET dei filtri: funziona anche senza JavaScript (ES-006).
+		$declared    = array_filter( wp_list_pluck( SearchIndexer::declarations(), 'label' ) );
+		$describedby = array() !== $declared ? ' aria-describedby="logicoo-form-search-help"' : '';
+
+		printf(
+			'<label for="%1$s" class="screen-reader-text">%2$s</label><input type="search" id="%1$s" name="%1$s" value="%3$s" maxlength="%4$d"%5$s data-role="entries-search"> ',
+			esc_attr( EntriesListState::SEARCH_FIELD ),
+			esc_html__( 'Search entries', 'logicoo-form' ),
+			esc_attr( $state->search ),
+			(int) EntriesListState::MAX_SEARCH_LENGTH,
+			$describedby // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- attributo costante.
+		);
+
+		if ( $categories ) {
+			printf(
+				'<label for="%1$s" class="screen-reader-text">%2$s</label><select id="%1$s" name="%1$s" data-role="entries-category"><option value="">%3$s</option>',
+				esc_attr( EntriesListState::CATEGORY_FIELD ),
+				esc_html__( 'Filter by category', 'logicoo-form' ),
+				esc_html__( 'All categories', 'logicoo-form' )
+			);
+
+			foreach ( FormCategoryTaxonomy::options() as $term_id => $name ) {
+				printf( '<option value="%1$d"%2$s>%3$s</option>', (int) $term_id, selected( $state->category, $term_id, false ), esc_html( $name ) );
+			}
+
+			printf( '<option value="%1$s"%2$s>%3$s</option></select> ', esc_attr( FormCategoryTaxonomy::NONE ), selected( $state->category, FormCategoryTaxonomy::NONE, false ), esc_html__( 'No category', 'logicoo-form' ) );
+		}
 
 		printf(
 			'<label for="%1$s" class="screen-reader-text">%2$s</label>',
 			esc_attr( self::FILTER_FIELD ),
 			esc_html__( 'Filter by form', 'logicoo-form' )
 		);
-		printf( '<select id="%1$s" name="%1$s">', esc_attr( self::FILTER_FIELD ) );
+		printf( '<select id="%1$s" name="%1$s" data-role="entries-form">', esc_attr( self::FILTER_FIELD ) );
 		printf( '<option value="0">%s</option>', esc_html__( 'All forms', 'logicoo-form' ) );
 
 		foreach ( $forms as $form_id => $label ) {
 			printf(
-				'<option value="%1$d"%2$s>%3$s</option>',
+				'<option value="%1$d"%2$s%3$s%4$s>%5$s</option>',
 				$form_id, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- ID post (int), reso sicuro dalla coercizione numerica di "%1$d".
-				selected( $filter_form_id, $form_id, false ),
+				selected( $state->form_id, $form_id, false ),
+				$categories ? sprintf( ' data-lf-category="%s"', esc_attr( 0 === ( $form_category[ $form_id ] ?? 0 ) ? FormCategoryTaxonomy::NONE : (string) $form_category[ $form_id ] ) ) : '', // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- attributo escapato qui.
+				null !== $allowed && ! isset( $allowed[ $form_id ] ) && $form_id !== $state->form_id ? ' hidden disabled' : '', // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- attributi costanti.
 				esc_html( $label )
 			);
 		}
 
 		echo '</select> ';
-		self::render_value_filter( $filter_form_id, $value_filter );
+		self::render_value_filter( $state->form_id, $state->value_filter );
 		printf( '<button type="submit" class="button">%s</button>', esc_html__( 'Filter', 'logicoo-form' ) );
 
-		if ( $filter_form_id > 0 ) {
+		if ( $state->is_filtered() ) {
 			printf(
 				' <a href="%s" class="button">%s</a>',
-				esc_url(
-					add_query_arg(
-						array(
-							'post_type' => FormPostType::POST_TYPE,
-							'page'      => self::MENU_SLUG,
-						),
-						admin_url( 'edit.php' )
-					)
-				),
+				esc_url( ( new EntriesListState() )->url() ),
 				esc_html__( 'Reset', 'logicoo-form' )
 			);
 		}
 
-		echo '</form>';
-
-		/*
-		 * "Elimina selezionate" a destra di "Esporta CSV". Il pulsante
-		 * vive fuori dal `<form class="logicoo-form-entries-bulk-form">`
-		 * (che apre più sotto, in `render_table()`, solo se ci sono risposte):
-		 * l'attributo HTML5 `form="…"` lo associa comunque a quel form per
-		 * l'invio (nonce/checkbox selezionati inclusi), esattamente come se vi
-		 * fosse annidato — nessuna differenza funzionale, solo di posizione nel
-		 * markup. Omesso interamente se non ci sono risposte: il form a cui
-		 * farebbe riferimento non esisterebbe.
-		 */
-		printf(
-			'<p class="logicoo-form-entries-export"><a href="%s" class="button">%s</a>%s</p>',
-			esc_url( CsvEntriesExporter::export_url( $filter_form_id ) ),
-			esc_html__( 'Export CSV (respects the active filter)', 'logicoo-form' ),
-			$has_entries
-				? sprintf(
-					' <button type="submit" name="%1$s" value="1" form="logicoo-form-entries-bulk-form" class="button" data-role="bulk-delete">%2$s</button>',
-					esc_attr( self::BULK_SUBMIT_FIELD ),
-					esc_html__( 'Delete selected', 'logicoo-form' )
+		if ( array() !== $declared ) {
+			printf(
+				'<p class="description" id="logicoo-form-search-help">%s</p>',
+				esc_html(
+					sprintf(
+						/* translators: %s: comma-separated list of extra data searched (e.g. "Transaction ID"). */
+						__( 'The search also looks in: %s.', 'logicoo-form' ),
+						implode( ', ', $declared )
+					)
 				)
-				: ''
-		);
+			);
+		}
+
+		echo '</form>';
 	}
 
 	/**
@@ -531,8 +716,10 @@ final class EntriesPage {
 		$field_meta = array();
 
 		echo '<form method="post" id="logicoo-form-entries-bulk-form" class="logicoo-form-entries-bulk-form">';
-		wp_nonce_field( Nonces::ENTRIES_BULK_DELETE );
-		printf( '<input type="hidden" name="%1$s" value="%2$d">', esc_attr( self::FILTER_FIELD ), $filter_form_id ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $filter_form_id è tipizzato int, reso sicuro dalla coercizione numerica di "%2$d".
+		// Senza `_wp_http_referer`: nell'aggiornamento in tempo reale sarebbe `admin-ajax.php`; il redirect usa lo stato.
+		wp_nonce_field( Nonces::ENTRIES_BULK_DELETE, '_wpnonce', false );
+		// ES-010, FC-006 — tutti i filtri, così il redirect dopo l'eliminazione ritrova la stessa lista.
+		echo self::state()->hidden_fields(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- campi già escapati in EntriesListState::hidden_fields().
 
 		echo '<table class="widefat striped logicoo-form-entries-table">';
 		echo '<thead><tr>';
@@ -666,7 +853,12 @@ final class EntriesPage {
 			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
 		);
 
-		printf( '<tr class="logicoo-form-entries-row" data-entry="%s">', esc_attr( (string) $payload ) );
+		// EL-002 — vista dal link di una risposta: `entries.js` apre subito la sua modale (docs/ARCHITECTURE.md §55.4).
+		printf(
+			'<tr class="logicoo-form-entries-row" data-entry="%1$s"%2$s>',
+			esc_attr( (string) $payload ),
+			self::state()->entry_id === $entry_id ? ' data-lf-open="1"' : '' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- attributo costante.
+		);
 
 		// Etichetta per i lettori di schermo, come le tabelle del core ("Seleziona …").
 		printf(
@@ -812,15 +1004,18 @@ final class EntriesPage {
 	 * @return string
 	 */
 	private static function delete_url( int $entry_id, int $filter_form_id ): string {
-		$args = array( self::DELETE_QUERY_ARG => $entry_id );
+		unset( $filter_form_id );
 
-		if ( $filter_form_id > 0 ) {
-			$args[ self::FILTER_FIELD ] = $filter_form_id;
-		}
+		return html_entity_decode( wp_nonce_url( self::state()->url( array( self::DELETE_QUERY_ARG => $entry_id ) ), Nonces::entry_delete( $entry_id ) ), ENT_QUOTES );
+	}
 
-		$base = admin_url( 'edit.php?post_type=' . FormPostType::POST_TYPE . '&page=' . self::MENU_SLUG );
-
-		return html_entity_decode( wp_nonce_url( add_query_arg( $args, $base ), Nonces::entry_delete( $entry_id ) ), ENT_QUOTES );
+	/**
+	 * Stato della lista che si sta stampando (vuoto fuori da `render_results()`).
+	 *
+	 * @return EntriesListState
+	 */
+	private static function state(): EntriesListState {
+		return self::$state ?? new EntriesListState();
 	}
 
 	/**

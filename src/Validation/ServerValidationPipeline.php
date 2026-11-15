@@ -46,7 +46,7 @@ use LogicooForm\Submission\VisibleFields;
  * `SubmissionController` (unico punto della pipeline con accesso a `$_FILES`).
  *
  * `validate()` riceve lo stesso `$context` (`submitted`/`fields_by_id`) che
- * `SubmissionController::collect_entry_data()` passa a `sanitize_value()`
+ * `EntryDataCollector::collect()` passa a `sanitize_value()`
  * (§11.3): lo usano i tipi che dipendono da altri campi, come
  * `Fields\TotalField` (§15.4); gli altri lo ignorano.
  */

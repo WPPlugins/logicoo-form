@@ -155,6 +155,9 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			{ key: 'minlength', type: 'number', label: 'minLength' },
 			{ key: 'maxlength', type: 'number', label: 'maxLength' }
 		],
+		hidden: [
+			{ key: 'default_value', type: 'text', label: 'hiddenDefaultValue', hint: 'hiddenDefaultValueHint' }
+		],
 		textarea: [
 			{ key: 'placeholder', type: 'text', label: 'placeholder' },
 			{ key: 'minlength', type: 'number', label: 'minLength' },
@@ -440,17 +443,21 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	function commonRest( i18n, field ) {
 		var html = '';
 
-		// HD-006, HD-010: barra di formattazione, campo e aiuto (`description-toolbar.js`).
-		html += LFB.DescriptionToolbar.html( i18n, field );
+		// Un campo Nascosto non mostra la descrizione (WD-C2): niente barra né posizione.
+		if ( 'hidden' !== field.type ) {
+			// HD-006, HD-010: barra di formattazione, campo e aiuto (`description-toolbar.js`).
+			html += LFB.DescriptionToolbar.html( i18n, field );
 
-		html += '<div class="logicoo-form-settings-field"><label>' + esc( i18n.descriptionPosition ) + '</label>' +
-			'<select data-key="desc_position">' +
-				'<option value="after_label"' + ( 'after_field' !== field.desc_position ? ' selected' : '' ) + '>' + esc( i18n.descAfterLabel ) + '</option>' +
-				'<option value="after_field"' + ( 'after_field' === field.desc_position ? ' selected' : '' ) + '>' + esc( i18n.descAfterField ) + '</option>' +
-			'</select></div>';
+			html += '<div class="logicoo-form-settings-field"><label>' + esc( i18n.descriptionPosition ) + '</label>' +
+				'<select data-key="desc_position">' +
+					'<option value="after_label"' + ( 'after_field' !== field.desc_position ? ' selected' : '' ) + '>' + esc( i18n.descAfterLabel ) + '</option>' +
+					'<option value="after_field"' + ( 'after_field' === field.desc_position ? ' selected' : '' ) + '>' + esc( i18n.descAfterField ) + '</option>' +
+				'</select></div>';
+		}
 
-		// Un gruppo ripetibile non è "obbligatorio": lo dice il suo minimo di righe (RP-004).
-		if ( 'repeater' !== field.type ) {
+		// Un gruppo ripetibile non è "obbligatorio": lo dice il suo minimo di righe (RP-004); un campo Nascosto non lo è
+		// mai (WD-C2).
+		if ( 'repeater' !== field.type && 'hidden' !== field.type ) {
 			html += '<div class="logicoo-form-settings-field"><label><input type="checkbox" data-key="required"' +
 				( field.required ? ' checked' : '' ) + '> ' + esc( i18n.required ) + '</label></div>';
 		}

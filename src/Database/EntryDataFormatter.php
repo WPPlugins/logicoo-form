@@ -40,7 +40,7 @@ final class EntryDataFormatter {
 	/**
 	 * Mappa `id campo di primo livello => descrizione`, dalla struttura
 	 * **corrente** del formulario — indicizzata sugli stessi id sotto cui
-	 * `Submission\SubmissionController::collect_entry_data()` salva l'entry
+	 * `Submission\EntryDataCollector::collect()` salva l'entry
 	 * (il campo padre per `text2col` e per un gruppo, mai i sotto-campi
 	 * direttamente: quelli restano annidati sotto l'id del padre).
 	 *

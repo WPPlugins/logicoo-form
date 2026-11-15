@@ -46,7 +46,7 @@ final class RepeaterField extends AbstractField {
 	 *
 	 * @var string[]
 	 */
-	public const CORE_CHILD_TYPES = array( 'text', 'email', 'textarea', 'select', 'checkbox', 'radio', 'text2col', 'section', 'html', 'file', 'tel', 'time', 'datemanual', 'quantity', 'rating', 'signature', 'url' );
+	public const CORE_CHILD_TYPES = array( 'text', 'email', 'textarea', 'select', 'checkbox', 'radio', 'text2col', 'section', 'html', 'file', 'tel', 'time', 'datemanual', 'quantity', 'rating', 'signature', 'url', 'hidden' );
 
 	/**
 	 * Tetto rigido delle righe, qualunque impostazione (RP-005: scelta fra 20, 50 e 100).

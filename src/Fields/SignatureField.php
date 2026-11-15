@@ -129,7 +129,7 @@ final class SignatureField extends AbstractField {
 	 * Il file viene scritto su disco **solo qui**, non in `validate()` (che
 	 * si limita a decodificare per verificarne la validità) — coerente con
 	 * l'ordine reale della pipeline (`Submission\SubmissionController::process()`):
-	 * `sanitize_value()`/`collect_entry_data()` girano solo **dopo** che
+	 * `sanitize_value()`/`EntryDataCollector::collect()` girano solo **dopo** che
 	 * l'intera submission ha già superato la validazione, mai per un
 	 * inserimento che verrà comunque rifiutato: questo campo non produce mai
 	 * un file protetto orfano per una submission fallita (per gli allegati di

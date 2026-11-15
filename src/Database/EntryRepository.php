@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Entries\SearchIndexer;
 use LogicooForm\Entries\EntryMeta;
 use LogicooForm\Limits\EntryLookup;
 use LogicooForm\Logging\Logger;
@@ -77,7 +78,12 @@ final class EntryRepository implements EntryLookup {
 			return 0;
 		}
 
-		return (int) $wpdb->insert_id;
+		$entry_id = (int) $wpdb->insert_id;
+
+		// ES — indice di ricerca della risposta nuova (docs/ARCHITECTURE.md §53.4); un errore non blocca il salvataggio.
+		SearchIndexer::refresh( $entry_id );
+
+		return $entry_id;
 	}
 
 	/**
@@ -138,13 +144,19 @@ final class EntryRepository implements EntryLookup {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- scrittura sulla tabella custom del plugin: nessuna API WordPress equivalente, e una scrittura non si mette in cache.
-		return false !== $wpdb->update(
+		$updated = false !== $wpdb->update(
 			EntriesTable::table_name(),
 			array( 'entry_data' => wp_json_encode( $entry_data ) ),
 			array( 'id' => $id ),
 			array( '%s' ),
 			array( '%d' )
 		);
+
+		if ( $updated ) {
+			SearchIndexer::refresh( $id );
+		}
+
+		return $updated;
 	}
 
 	/**
@@ -211,6 +223,7 @@ final class EntryRepository implements EntryLookup {
 
 		if ( is_int( $affected ) && $affected > 0 ) {
 			EntryMeta::delete_for_entries( array( $entry_id ) );
+			SearchIndexer::delete_for_entries( array( $entry_id ) );
 
 			/** Vedi `bulk_delete()`. */
 			do_action( 'logicoo_form_entries_deleted', array( $entry_id ) );
@@ -267,6 +280,7 @@ final class EntryRepository implements EntryLookup {
 		if ( (int) $result > 0 ) {
 			// QC-014 — i dati degli addon spariscono con la risposta, prima che gli addon ricevano l'azione.
 			EntryMeta::delete_for_entries( $existing );
+			SearchIndexer::delete_for_entries( $existing );
 
 			/**
 			 * Dopo l'eliminazione di una o più risposte (manuale, in blocco, Autoclean o strumenti
@@ -365,6 +379,38 @@ final class EntryRepository implements EntryLookup {
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- $sql è il risultato di $wpdb->prepare() sulla riga precedente.
 		return $wpdb->get_results( $sql );
+	}
+
+	/**
+	 * Come `iterate()`, sulle risposte di più form (categoria dei form, FC-008). Lista vuota = nessuna risposta.
+	 *
+	 * @param int[] $form_ids   Id dei form.
+	 * @param int   $batch_size Righe lette per query.
+	 * @return \Generator<int, object>
+	 */
+	public function iterate_forms( array $form_ids, int $batch_size = 500 ): \Generator {
+		global $wpdb;
+
+		$form_ids = array_values( array_unique( array_filter( array_map( 'intval', $form_ids ) ) ) );
+
+		if ( array() === $form_ids ) {
+			return;
+		}
+
+		$table        = EntriesTable::table_name();
+		$placeholders = implode( ',', array_fill( 0, count( $form_ids ), '%d' ) );
+		$last_id      = PHP_INT_MAX;
+
+		do {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- solo il nome tabella (costante interna) è interpolato; {$placeholders} è una sequenza di %d, uno per id intero.
+			$rows    = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$table}` WHERE form_id IN ({$placeholders}) AND id < %d ORDER BY id DESC LIMIT %d", array_merge( $form_ids, array( $last_id, $batch_size ) ) ) );
+			$fetched = count( $rows );
+
+			foreach ( $rows as $row ) {
+				$last_id = (int) $row->id;
+				yield $row;
+			}
+		} while ( $fetched === $batch_size );
 	}
 
 	/**

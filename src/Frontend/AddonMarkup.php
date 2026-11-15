@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Form\EffectiveChoices;
+
 /**
  * QC-009 (`docs/ARCHITECTURE.md` §34.3): un addon può cambiare l'ordine dei campi di una pagina e delle opzioni di un
  * campo (domande e risposte mescolate), aggiungere attributi `data-*` al form e ai campi, e un blocco di HTML in testa e
@@ -64,7 +66,7 @@ final class AddonMarkup {
 			$fields = self::permutation( $fields, apply_filters( 'logicoo_form_page_fields', $fields, $form_id, (int) $index ) );
 
 			foreach ( $fields as $position => $field ) {
-				$fields[ $position ] = self::arrange_options( $form_id, $field );
+				$fields[ $position ] = self::arrange_options( $form_id, $field, '' );
 			}
 
 			$pages[ $index ]['fields'] = $fields;
@@ -74,14 +76,18 @@ final class AddonMarkup {
 	}
 
 	/**
-	 * @param int   $form_id Id del form.
-	 * @param mixed $field   Campo.
+	 * @param int    $form_id Id del form.
+	 * @param mixed  $field   Campo.
+	 * @param string $group   Id del gruppo che contiene il campo, vuoto al primo livello.
 	 * @return mixed
 	 */
-	private static function arrange_options( int $form_id, $field ) {
+	private static function arrange_options( int $form_id, $field, string $group ) {
 		if ( ! is_array( $field ) ) {
 			return $field;
 		}
+
+		// WD-C5 — prima del riordino e di `data-lf-fields`: riga modello e configurazione hanno le stesse opzioni.
+		$field = EffectiveChoices::for_render( $field, $form_id, $group );
 
 		if ( isset( $field['options'] ) && is_array( $field['options'] ) && count( $field['options'] ) > 1 ) {
 			$options = array_values( $field['options'] );
@@ -100,7 +106,7 @@ final class AddonMarkup {
 
 		if ( isset( $field['fields'] ) && is_array( $field['fields'] ) ) {
 			foreach ( $field['fields'] as $key => $child ) {
-				$field['fields'][ $key ] = self::arrange_options( $form_id, $child );
+				$field['fields'][ $key ] = self::arrange_options( $form_id, $child, (string) ( $field['id'] ?? '' ) );
 			}
 		}
 

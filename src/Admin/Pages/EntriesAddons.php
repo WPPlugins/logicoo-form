@@ -186,8 +186,18 @@ final class EntriesAddons {
 	 * @return array{id: string, addon: string, key: string, value: string}|null
 	 */
 	public static function selected_filter( int $form_id ): ?array {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- filtro di sola lettura, nessuna scrittura.
-		$raw = isset( $_GET[ self::VALUE_FILTER_FIELD ] ) && is_string( $_GET[ self::VALUE_FILTER_FIELD ] ) ? sanitize_text_field( wp_unslash( $_GET[ self::VALUE_FILTER_FIELD ] ) ) : '';
+		return self::selected_filter_from( $form_id, isset( $_GET[ self::VALUE_FILTER_FIELD ] ) ? wp_unslash( $_GET[ self::VALUE_FILTER_FIELD ] ) : null ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- filtro di sola lettura; pulito in selected_filter_from().
+	}
+
+	/**
+	 * Filtro per valore da un valore già tolto dagli slash (pagina, form in blocco, AJAX), se valido per il form.
+	 *
+	 * @param int   $form_id Id del form filtrato.
+	 * @param mixed $value   Valore `id:valore`.
+	 * @return array{id: string, addon: string, key: string, value: string}|null
+	 */
+	public static function selected_filter_from( int $form_id, $value ): ?array {
+		$raw = is_string( $value ) ? sanitize_text_field( $value ) : '';
 		$pos = strpos( $raw, ':' );
 
 		if ( false === $pos ) {

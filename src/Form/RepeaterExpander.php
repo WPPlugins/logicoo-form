@@ -655,7 +655,8 @@ final class RepeaterExpander {
 				continue;
 			}
 
-			if ( in_array( $type, array( 'section', 'html' ), true ) ) {
+			// Il visitatore non tocca un campo nascosto (WD-C2): il suo valore non rende piena una riga.
+			if ( in_array( $type, array( 'section', 'html', 'hidden' ), true ) ) {
 				continue;
 			}
 

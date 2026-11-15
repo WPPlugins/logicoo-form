@@ -1,5 +1,6 @@
 /**
- * Risposte ricevute — selezione multipla, conferme, modale di dettaglio.
+ * Risposte ricevute — selezione multipla, conferme, modale di dettaglio, ricerca in tempo reale (ES-005) e
+ * tendina dei form ristretta alla categoria (FC-006).
  *
  * `confirm()` nativo su ogni azione distruttiva (eliminazione singola e
  * bulk), come nel builder e nelle notifiche (`docs/UX-SPECIFICATION.md`
@@ -15,32 +16,69 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 ( function ( LFE, cfg ) {
 	'use strict';
 
-	function initSelectAll() {
-		var selectAllBoxes = document.querySelectorAll( '[data-role="select-all"]' );
+	/**
+	 * Gestori delegati sul documento (docs/ARCHITECTURE.md §53.5): tabella, pulsanti e caselle "Select all" vengono
+	 * sostituiti dall'aggiornamento in tempo reale, quindi nessun gestore resta legato a un elemento della lista.
+	 *
+	 * @param {Event} event Clic.
+	 */
+	function onDocumentClick( event ) {
+		var target = event.target;
 
-		selectAllBoxes.forEach( function ( source ) {
-			source.addEventListener( 'change', function () {
-				var checked = source.checked;
+		if ( ! target || 'function' !== typeof target.closest ) {
+			return;
+		}
 
-				document.querySelectorAll( '.logicoo-form-entries-table tbody input[type="checkbox"]' ).forEach( function ( cb ) {
-					cb.checked = checked;
-				} );
+		if ( target.closest( '[data-role="bulk-delete"]' ) ) {
+			if ( ! window.confirm( cfg.bulkDeleteConfirm ) ) { // eslint-disable-line no-alert
+				event.preventDefault();
+			}
 
-				selectAllBoxes.forEach( function ( other ) {
-					other.checked = checked;
-				} );
-			} );
-		} );
+			return;
+		}
+
+		if ( target.closest( '[data-role="delete-entry"]' ) ) {
+			confirmDelete( event );
+			return;
+		}
+
+		var row = target.closest( '.logicoo-form-entries-row' );
+
+		// Clic sulla riga (fuori da controlli) o sul pulsante "Details".
+		if ( ! row || ( target.closest( 'input, a, button' ) && ! target.closest( '[data-role="view-details"]' ) ) ) {
+			return;
+		}
+
+		var entry = parseEntry( row );
+
+		if ( entry ) {
+			openModal( entry );
+		}
 	}
 
-	function initBulkDeleteButtons() {
-		document.querySelectorAll( '[data-role="bulk-delete"]' ).forEach( function ( button ) {
-			button.addEventListener( 'click', function ( event ) {
-				if ( ! window.confirm( cfg.bulkDeleteConfirm ) ) { // eslint-disable-line no-alert
-					event.preventDefault();
-				}
+	/**
+	 * @param {Event} event Cambio di un controllo.
+	 */
+	function onDocumentChange( event ) {
+		var target = event.target;
+
+		if ( ! target || 'function' !== typeof target.closest ) {
+			return;
+		}
+
+		if ( target.closest( '[data-role="select-all"]' ) ) {
+			var checked = target.checked;
+
+			document.querySelectorAll( '.logicoo-form-entries-table tbody input[type="checkbox"], [data-role="select-all"]' ).forEach( function ( cb ) {
+				cb.checked = checked;
 			} );
-		} );
+
+			return;
+		}
+
+		if ( target.closest( '[data-role="entries-category"]' ) ) {
+			narrowForms( target.value );
+		}
 	}
 
 	function confirmDelete( event ) {
@@ -49,9 +87,160 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		}
 	}
 
-	function initDeleteLinks() {
-		document.querySelectorAll( '[data-role="delete-entry"]' ).forEach( function ( link ) {
-			link.addEventListener( 'click', confirmDelete );
+	/**
+	 * FC-006 (docs/ARCHITECTURE.md §54.3): la tendina dei form mostra solo quelli della categoria scelta; gli altri
+	 * sono nascosti e disattivati, così i lettori di schermo non li elencano. Un form scelto che esce dalla categoria
+	 * torna a "All forms".
+	 *
+	 * @param {string} category Valore della tendina delle categorie (`''` = tutte, id oppure `none`).
+	 */
+	function narrowForms( category ) {
+		var select = document.querySelector( '[data-role="entries-form"]' );
+
+		if ( ! select ) {
+			return;
+		}
+
+		Array.prototype.forEach.call( select.options, function ( option ) {
+			var own = option.getAttribute( 'data-lf-category' );
+
+			if ( null === own ) {
+				return;
+			}
+
+			var hide = '' !== category && own !== category;
+
+			option.hidden   = hide;
+			option.disabled = hide;
+
+			if ( hide && option.selected ) {
+				select.value = '0';
+			}
+		} );
+	}
+
+	/**
+	 * ES-005: attesa dopo l'ultimo tasto, prima di chiedere la lista.
+	 *
+	 * @type {number}
+	 */
+	var SEARCH_DELAY = 300;
+
+	/**
+	 * Stato dell'aggiornamento in tempo reale: vale solo l'ultima risposta (`sequence`), la precedente è annullata.
+	 */
+	var live = {
+		timer: null,
+		controller: null,
+		sequence: 0,
+		last: null,
+	};
+
+	/**
+	 * Parametri della richiesta: tutti i campi del form dei filtri, più azione e nonce; la pagina non c'è, quindi un
+	 * termine nuovo riparte dalla pagina 1.
+	 *
+	 * @param {HTMLFormElement} form Form dei filtri.
+	 * @return {URLSearchParams}
+	 */
+	function listParams( form ) {
+		var params = new window.URLSearchParams();
+
+		new window.FormData( form ).forEach( function ( value, name ) {
+			if ( 'string' === typeof value ) {
+				params.append( name, value );
+			}
+		} );
+
+		params.set( 'action', cfg.listAction );
+		params.set( 'nonce', cfg.listNonce );
+
+		return params;
+	}
+
+	/**
+	 * Applica la risposta dell'endpoint: risultati (markup stampato dal server con lo stesso metodo della pagina, già
+	 * escapato, mai dati costruiti qui), annuncio una volta per risposta (ES-009) e URL (`history.replaceState`).
+	 * Il fuoco resta dov'è: il campo di ricerca sta fuori dai risultati.
+	 *
+	 * @param {{html: string, total: number, announce: string, url: string}} data    Risposta.
+	 * @param {Element}                                                      results Contenitore dei risultati.
+	 * @param {Element|null}                                                 status  Regione `aria-live`.
+	 */
+	function applyList( data, results, status ) {
+		results.innerHTML = String( data.html || '' );
+
+		if ( status ) {
+			// Stesso testo di prima: uno spazio unificatore lo rende diverso, così viene annunciato di nuovo.
+			status.textContent = status.textContent === data.announce ? data.announce + '\u00a0' : data.announce;
+		}
+
+		if ( data.url && window.history && 'function' === typeof window.history.replaceState ) {
+			window.history.replaceState( null, '', data.url );
+		}
+	}
+
+	/**
+	 * Chiede la lista per i filtri del form, annullando la richiesta precedente.
+	 *
+	 * @param {HTMLFormElement} form    Form dei filtri.
+	 * @param {Element}         results Contenitore dei risultati.
+	 * @param {Element|null}    status  Regione `aria-live`.
+	 * @return {Promise}
+	 */
+	function refreshList( form, results, status ) {
+		var sequence = ++live.sequence;
+
+		if ( live.controller ) {
+			live.controller.abort();
+		}
+
+		live.controller = 'function' === typeof window.AbortController ? new window.AbortController() : null;
+
+		return window.fetch( cfg.ajaxUrl, {
+			method: 'POST',
+			credentials: 'same-origin',
+			body: listParams( form ),
+			signal: live.controller ? live.controller.signal : undefined,
+		} ).then( function ( response ) {
+			return response.json();
+		} ).then( function ( json ) {
+			if ( sequence === live.sequence && json && json.success && json.data ) {
+				applyList( json.data, results, status );
+			}
+		} ).catch( function () {
+			// Annullata o non riuscita: la lista resta quella di prima, e "Filter" funziona sempre.
+		} );
+	}
+
+	/**
+	 * ES-005: la lista segue il campo di ricerca senza ricaricare la pagina. Senza `fetch` o senza i dati del server
+	 * resta il form GET (ES-006).
+	 */
+	function initLiveSearch() {
+		var input   = document.querySelector( '[data-role="entries-search"]' );
+		var results = document.querySelector( '[data-role="entries-results"]' );
+		var status  = document.querySelector( '[data-role="entries-status"]' );
+
+		if ( ! input || ! input.form || ! results || ! cfg.ajaxUrl || ! cfg.listNonce || 'function' !== typeof window.fetch || 'function' !== typeof window.FormData ) {
+			return;
+		}
+
+		live.last = input.value.trim();
+
+		input.addEventListener( 'input', function () {
+			window.clearTimeout( live.timer );
+
+			live.timer = window.setTimeout( function () {
+				var value = input.value.trim();
+
+				if ( value === live.last ) {
+					return;
+				}
+
+				live.last = value;
+				refreshList( input.form, results, status );
+			}, SEARCH_DELAY );
 		} );
 	}
 
@@ -259,7 +448,11 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		opener = null;
 	}
 
-	function openModal( entry ) {
+	/**
+	 * @param {Object}       entry    Dati della risposta (`data-entry`).
+	 * @param {Element=}     returnTo Dove riportare il fuoco alla chiusura (EL-002); senza, l'elemento che ha il fuoco.
+	 */
+	function openModal( entry, returnTo ) {
 		var overlay = overlayEl();
 
 		if ( ! overlay ) {
@@ -363,7 +556,10 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		footer.appendChild( deleteLink );
 		footer.appendChild( closeButton );
 
-		opener         = overlay.hidden ? document.activeElement : opener;
+		if ( overlay.hidden ) {
+			opener = returnTo || document.activeElement;
+		}
+
 		overlay.hidden = false;
 		closeButton.focus();
 
@@ -378,33 +574,7 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		}
 	}
 
-	function initModalTriggers() {
-		document.querySelectorAll( '.logicoo-form-entries-row' ).forEach( function ( row ) {
-			row.addEventListener( 'click', function ( event ) {
-				if ( event.target.closest( 'input, a, button' ) ) {
-					return;
-				}
-
-				var entry = parseEntry( row );
-
-				if ( entry ) {
-					openModal( entry );
-				}
-			} );
-
-			var detailsButton = row.querySelector( '[data-role="view-details"]' );
-
-			if ( detailsButton ) {
-				detailsButton.addEventListener( 'click', function () {
-					var entry = parseEntry( row );
-
-					if ( entry ) {
-						openModal( entry );
-					}
-				} );
-			}
-		} );
-
+	function initModal() {
 		var overlay = overlayEl();
 
 		if ( ! overlay ) {
@@ -424,11 +594,26 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		}
 	}
 
+	/**
+	 * EL-002 — pagina aperta dal link di una risposta: il server segna la sua riga con `data-lf-open`. La modale si apre
+	 * subito e alla chiusura il fuoco va sul suo "Details", senza passarci prima (un fuoco in più farebbe leggere a NVDA
+	 * il pulsante e poi la finestra, EL-009).
+	 */
+	function openRequested() {
+		var row   = document.querySelector( '[data-lf-open="1"]' );
+		var entry = row ? parseEntry( row ) : null;
+
+		if ( entry ) {
+			openModal( entry, row.querySelector( '[data-role="view-details"]' ) );
+		}
+	}
+
 	function init() {
-		initSelectAll();
-		initBulkDeleteButtons();
-		initDeleteLinks();
-		initModalTriggers();
+		document.addEventListener( 'click', onDocumentClick );
+		document.addEventListener( 'change', onDocumentChange );
+		initModal();
+		initLiveSearch();
+		openRequested();
 	}
 
 	if ( 'loading' === document.readyState ) {
@@ -437,8 +622,12 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		init();
 	}
 
-	LFE.openModal  = openModal;
-	LFE.closeModal = closeModal;
-	LFE.focusables = focusables;
-	LFE.trapTarget = trapTarget;
+	LFE.openModal   = openModal;
+	LFE.closeModal  = closeModal;
+	LFE.openRequested = openRequested;
+	LFE.focusables  = focusables;
+	LFE.trapTarget  = trapTarget;
+	LFE.narrowForms = narrowForms;
+	LFE.applyList   = applyList;
+	LFE.refreshList = refreshList;
 } )( window.LogicooFormEntries, window.LogicooFormEntriesData || {} );

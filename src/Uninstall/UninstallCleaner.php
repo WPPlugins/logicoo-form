@@ -11,6 +11,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Database\EntrySearchTable;
+use LogicooForm\Entries\SearchIndexer;
+use LogicooForm\PostType\FormCategoryTaxonomy;
 use LogicooForm\Limits\OptionCumulativeTotalStore;
 use LogicooForm\Activation\SchemaVersion;
 use LogicooForm\Autoclean\AutocleanScheduler;
@@ -90,14 +93,17 @@ final class UninstallCleaner {
 		self::drop_views_table();
 		self::drop_saved_progress_table();
 		self::drop_entry_meta_table();
+		self::drop_entry_search_table();
 		self::drop_jobs_tables();
 		self::delete_all_forms();
+		self::delete_form_categories();
 		self::delete_options();
 		self::delete_rate_limit_transients();
 		// La disattivazione di rete rimuove gli eventi solo dal sito principale.
 		wp_clear_scheduled_hook( AutocleanScheduler::HOOK );
 		wp_clear_scheduled_hook( SaveContinueScheduler::HOOK );
 		wp_clear_scheduled_hook( JobRunner::HOOK );
+		wp_clear_scheduled_hook( SearchIndexer::HOOK );
 		ProtectedFileStorage::remove_directory();
 	}
 
@@ -222,6 +228,45 @@ final class UninstallCleaner {
 	}
 
 	/**
+	 * Elimina la tabella dell'indice di ricerca (ES, docs/ARCHITECTURE.md §53.4).
+	 *
+	 * @return void
+	 */
+	private static function drop_entry_search_table(): void {
+		global $wpdb;
+
+		$table = EntrySearchTable::table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- disinstallazione: elimina la tabella del plugin, nome interno.
+		$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+		SearchIndexer::reset_cache();
+	}
+
+	/**
+	 * Elimina le categorie dei form (FC-011). Le relazioni sono già sparite con i form; la tassonomia si registra qui
+	 * se il plugin non l'ha ancora fatto, perché `wp_delete_term()` la richiede.
+	 *
+	 * @return void
+	 */
+	private static function delete_form_categories(): void {
+		if ( ! taxonomy_exists( FormCategoryTaxonomy::TAXONOMY ) ) {
+			FormCategoryTaxonomy::register_taxonomy();
+		}
+
+		$term_ids = get_terms(
+			array(
+				'taxonomy'   => FormCategoryTaxonomy::TAXONOMY,
+				'hide_empty' => false,
+				'fields'     => 'ids',
+			)
+		);
+
+		foreach ( is_array( $term_ids ) ? $term_ids : array() as $term_id ) {
+			wp_delete_term( (int) $term_id, FormCategoryTaxonomy::TAXONOMY );
+		}
+	}
+
+	/**
 	 * Rimuove tutte le option globali create dal plugin.
 	 *
 	 * @return void
@@ -244,7 +289,7 @@ final class UninstallCleaner {
 	 */
 	private static function option_keys(): array {
 		return array_merge(
-			array( SchemaVersion::option_name(), SchemaVersion::checked_option_name(), ErrorLog::OPTION_NAME, Migration_1_5_0::OPTION_NAME, JobRunner::CHANNELS_OPTION, JobRunner::PENDING_OPTION, SecretStore::OPTION_NAME ),
+			array( SchemaVersion::option_name(), SchemaVersion::checked_option_name(), ErrorLog::OPTION_NAME, Migration_1_5_0::OPTION_NAME, JobRunner::CHANNELS_OPTION, JobRunner::PENDING_OPTION, SecretStore::OPTION_NAME, SearchIndexer::SIGNATURE_OPTION ),
 			array_keys( SettingsSchema::all() )
 		);
 	}

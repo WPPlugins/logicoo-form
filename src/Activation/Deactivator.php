@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Entries\SearchIndexer;
 use LogicooForm\Autoclean\AutocleanScheduler;
 use LogicooForm\Jobs\JobRunner;
 use LogicooForm\SaveContinue\SaveContinueScheduler;
@@ -42,5 +43,6 @@ final class Deactivator {
 		AutocleanScheduler::deactivate();
 		SaveContinueScheduler::deactivate();
 		wp_clear_scheduled_hook( JobRunner::HOOK );
+		wp_clear_scheduled_hook( SearchIndexer::HOOK );
 	}
 }

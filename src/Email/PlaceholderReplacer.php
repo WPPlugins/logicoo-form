@@ -62,7 +62,7 @@ final class PlaceholderReplacer {
 	 * campo — **appiattendo** i sotto-campi `text2col` sotto il proprio id
 	 * indipendente (`sub.id`) — ogni sotto-campo genera una propria chiave,
 	 * indipendente dal campo padre: a differenza
-	 * di `Submission\SubmissionController::collect_entry_data()` (che salva
+	 * di `Submission\EntryDataCollector::collect()` (che salva
 	 * il valore di un `text2col` come un unico array annidato sotto l'id del
 	 * campo padre), qui
 	 * ogni sotto-campo deve restare raggiungibile dal proprio placeholder
@@ -72,7 +72,7 @@ final class PlaceholderReplacer {
 	 * quali id sono legittimi).
 	 *
 	 * @param array<string, array<string, mixed>> $fields_by_id Campi di primo livello noti, indicizzati per id (`ServerValidationPipeline::flatten_fields()`).
-	 * @param array<string, mixed>                $entry_data   Dati salvati della submission (`SubmissionController::collect_entry_data()`).
+	 * @param array<string, mixed>                $entry_data   Dati salvati della submission (`EntryDataCollector::collect()`).
 	 * @param array<string, string>               $field_pages  Mappa id campo => titolo di pagina risolto (`resolve_page_titles()`), per RD-004. Vuoto se non fornita — `'page'` resta una stringa vuota per ogni voce, comportamento invariato per chi non la consuma.
 	 * **`present`** (M-05): `false` per un campo assente da `$entry_data` (nascosto dalla
 	 * logica condizionale al momento dell'invio). La voce resta, con valore vuoto, così il

@@ -99,14 +99,22 @@ final class FormRenderer {
 	private int $form_id = 0;
 
 	/**
+	 * Se questa stampa riapre una bozza salvata: i valori della bozza prevalgono sulla precompilazione (WD-C1).
+	 *
+	 * @var bool
+	 */
+	private bool $resuming = false;
+
+	/**
 	 * @param int                              $form_id ID del formulario.
 	 * @param array<int, array<string, mixed>> $pages   Pagine attive (`Form\FormRepository::get_active_pages()`).
 	 * @param ResumeResolution|null            $resume  Esito della risoluzione di un eventuale link di ripresa (SV-XXX, `null` = nessuna funzionalità Salva e Continua coinvolta in questo rendering).
 	 * @return string
 	 */
 	public function render( int $form_id, array $pages, ?ResumeResolution $resume = null ): string {
-		$instance      = $form_id . '-' . ( ++self::$render_count );
-		$this->form_id = $form_id;
+		$instance       = $form_id . '-' . ( ++self::$render_count );
+		$this->form_id  = $form_id;
+		$this->resuming = null !== $resume && $resume->is_valid();
 
 		/** @var FormSettingsRepository $form_settings */
 		$form_settings = Plugin::instance()->container()->get( 'form.settings_repository' );
@@ -945,9 +953,10 @@ final class FormRenderer {
 	 * @param array<string, mixed>      $field    Configurazione del campo.
 	 * @param string                    $instance Identificativo univoco di questa istanza di formulario nella pagina (vedi `$render_count`).
 	 * @param array<string, mixed>|null $outcome Esito di un invio senza JavaScript, `null` se assente.
+	 * @param array<string, mixed>      $initial Per un figlio di un gruppo: `group`, `row`, `value` già pulito (WD-C4), oppure `template` per la riga modello.
 	 * @return string
 	 */
-	private function render_field( array $field, string $instance, ?array $outcome = null ): string {
+	private function render_field( array $field, string $instance, ?array $outcome = null, array $initial = array() ): string {
 		$field_type = FieldTypeRegistry::get( (string) ( $field['type'] ?? '' ) );
 
 		if ( $field_type instanceof RepeaterField ) {
@@ -979,6 +988,21 @@ final class FormRenderer {
 			}
 
 			$field['_errors'] = array_map( 'strval', (array) ( $outcome['field_errors'][ $field_id ] ?? array() ) );
+		} elseif ( ! $this->resuming && empty( $initial['template'] ) ) {
+			// WD-C1 — la bozza riscrive i valori dal browser: qui non deve restare nulla che la bozza non copre.
+			$value = $initial['value'] ?? InitialValues::field(
+				$field,
+				$this->form_id,
+				array(
+					'field_id' => (string) ( $initial['child'] ?? $field_id ),
+					'group'    => (string) ( $initial['group'] ?? '' ),
+					'row'      => $initial['row'] ?? null,
+				)
+			);
+
+			if ( null !== $value ) {
+				$context['value'] = $value;
+			}
 		}
 
 		return sprintf(
@@ -1005,16 +1029,17 @@ final class FormRenderer {
 	 * @param array<string, mixed>      $child    Configurazione virtuale del figlio (`C__r{k}`).
 	 * @param string                    $instance Identificativo dell'istanza del form nella pagina.
 	 * @param array<string, mixed>|null $outcome  Esito di un invio senza JavaScript, `null` se assente.
+	 * @param array<string, mixed>      $initial  Dati della precompilazione (`render_field()`).
 	 * @return string
 	 */
-	private function render_child( array $child, string $instance, ?array $outcome = null ): string {
+	private function render_child( array $child, string $instance, ?array $outcome = null, array $initial = array() ): string {
 		// RP-019 — un tipo registrato che non si può usare in un gruppo mostra l'avviso di UT-003 al suo posto; l'invio
 		// si rifiuta in `SubmissionController` (`UnregisteredFields::in()`).
 		if ( null !== FieldTypeRegistry::get( (string) ( $child['type'] ?? '' ) ) && ! UnregisteredFields::usable( $child, true ) ) {
 			return UnavailableNotice::field( $child );
 		}
 
-		return $this->render_field( $child, $instance, $outcome );
+		return $this->render_field( $child, $instance, $outcome, $initial );
 	}
 
 	/**
@@ -1035,11 +1060,19 @@ final class FormRenderer {
 		$keys     = $min > 0 ? range( 0, $min - 1 ) : array();
 		$values   = array();
 
+		$initial_rows = null;
+
 		if ( null !== $outcome && ! $outcome['success'] ) {
 			$values = (array) $outcome['values'];
 
 			if ( isset( $values[ $group_id ] ) && is_array( $values[ $group_id ] ) ) {
 				$keys = RepeaterExpander::parse_row_keys( implode( ',', array_map( 'strval', $values[ $group_id ] ) ) );
+			}
+		} elseif ( ! $this->resuming ) {
+			$initial_rows = InitialValues::rows( $field, $children, $this->form_id );
+
+			if ( null !== $initial_rows ) {
+				$keys = array_keys( $initial_rows );
 			}
 		}
 
@@ -1052,10 +1085,21 @@ final class FormRenderer {
 			$row_values = array();
 
 			foreach ( $children as $child ) {
-				$virtual = RepeaterExpander::virtual_child( $child, $key );
-				$html   .= $this->render_child( $virtual, $instance, $outcome );
+				$child_id = (string) $child['id'];
+				$virtual  = RepeaterExpander::virtual_child( $child, $key );
+				$initial  = array(
+					'child' => $child_id,
+					'group' => $group_id,
+					'row'   => $key,
+				);
 
-				$row_values[ (string) $child['id'] ] = $values[ $virtual['id'] ] ?? '';
+				if ( isset( $initial_rows[ $key ][ $child_id ] ) ) {
+					$initial['value'] = $initial_rows[ $key ][ $child_id ];
+				}
+
+				$html .= $this->render_child( $virtual, $instance, $outcome, $initial );
+
+				$row_values[ $child_id ] = $values[ $virtual['id'] ] ?? ( $initial['value'] ?? '' );
 			}
 
 			$rows[] = array(
@@ -1068,7 +1112,7 @@ final class FormRenderer {
 		$template = '';
 
 		foreach ( $children as $child ) {
-			$template .= $this->render_child( RepeaterExpander::virtual_child( $child, RepeaterExpander::TEMPLATE_KEY ), $instance );
+			$template .= $this->render_child( RepeaterExpander::virtual_child( $child, RepeaterExpander::TEMPLATE_KEY ), $instance, null, array( 'template' => true ) );
 		}
 
 		$field['_dom_instance'] = $instance;
@@ -1151,6 +1195,11 @@ final class FormRenderer {
 	 * @return string
 	 */
 	private static function col_width_class( array $field ): string {
+		// WD-C2 — nessuno spazio nella griglia per un campo Nascosto.
+		if ( 'hidden' === ( $field['type'] ?? '' ) ) {
+			return 'logicoo-form-field-col--hidden';
+		}
+
 		$map = array(
 			'1/1' => 'logicoo-form-field-col--full',
 			'1/2' => 'logicoo-form-field-col--half',

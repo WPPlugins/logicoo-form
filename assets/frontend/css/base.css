@@ -314,6 +314,11 @@
 	max-width: calc(33.3333% - (var(--lf-field-spacing, 18px) * 2 / 3));
 }
 
+/* WD-C2 — campo Nascosto: nessuno spazio nella griglia. */
+.logicoo-form-field-col--hidden {
+	display: none;
+}
+
 @media (max-width: 640px) {
 	.logicoo-form-field-col--half,
 	.logicoo-form-field-col--third {
