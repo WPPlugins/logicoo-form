@@ -149,6 +149,12 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			return;
 		}
 
+		// BK-008: un intervallo lo controlla per intero il calendario (formato delle due date compreso).
+		if ( field.calendar && field.calendar.range && LFF.DateCalendar ) {
+			input.setCustomValidity( LFF.DateCalendar.validity( input, field ) );
+			return;
+		}
+
 		var format = field.date_format;
 
 		if ( ! formatRegex( format ).test( value ) ) {
@@ -206,7 +212,26 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			}
 		}
 
+		// BK-010: in modalità "Calendar" le regole del calendario sostituiscono il limite di data.
+		if ( field.calendar && LFF.DateCalendar ) {
+			input.setCustomValidity( LFF.DateCalendar.validity( input, field ) );
+			return;
+		}
+
 		input.setCustomValidity( '' );
+	}
+
+	/**
+	 * Intervallo (BK-008): le prime 8 cifre fanno la data di inizio, le altre 8 quella di fine, separate da " – ".
+	 *
+	 * @param {string} digits Sole cifre digitate (al massimo 16).
+	 * @param {Object} spec   Formato (`resolveFormat()`).
+	 * @return {string}
+	 */
+	function formatRangeDigits( digits, spec ) {
+		var start = formatDigits( digits.substring( 0, 8 ), spec );
+
+		return digits.length > 8 ? start + ' – ' + formatDigits( digits.substring( 8, 16 ), spec ) : start;
 	}
 
 	/**
@@ -221,12 +246,13 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		input.dataset.logicooFormEnhanced = '1';
 
-		var spec = resolveFormat( input.dataset.logicooFormDateFormat );
+		var spec  = resolveFormat( input.dataset.logicooFormDateFormat );
+		var range = 'range' === input.dataset.logicooFormDateInput;
 
 		input.addEventListener( 'input', function () {
-			var digits   = input.value.replace( /\D/g, '' ).substring( 0, 8 );
+			var digits   = input.value.replace( /\D/g, '' ).substring( 0, range ? 16 : 8 );
 			var atEnd    = input.selectionStart === input.value.length;
-			input.value  = formatDigits( digits, spec );
+			input.value  = range ? formatRangeDigits( digits, spec ) : formatDigits( digits, spec );
 
 			if ( atEnd ) {
 				input.setSelectionRange( input.value.length, input.value.length );
@@ -258,6 +284,11 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			var field   = byId[ fieldId ];
 
 			enhance( input, field );
+
+			// BK-002/BK-012: pulsante e calendario, anche nelle righe aggiunte ai gruppi.
+			if ( field && field.calendar && LFF.DateCalendar ) {
+				LFF.DateCalendar.attach( input, field );
+			}
 
 			if ( field ) {
 				updateValidity( input, field );

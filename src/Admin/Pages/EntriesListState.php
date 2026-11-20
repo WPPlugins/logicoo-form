@@ -13,6 +13,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Database\EntryRepository;
 use LogicooForm\Entries\EntryAdminLink;
+use LogicooForm\Entries\EntryStatus;
+use LogicooForm\Entries\StatusActions;
 use LogicooForm\Entries\SearchText;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormCategoryTaxonomy;
@@ -45,6 +47,13 @@ final class EntriesListState {
 	public const MAX_TERMS = 10;
 
 	/**
+	 * Campo GET del filtro per stato (BK-032).
+	 *
+	 * @var string
+	 */
+	public const STATUS_FIELD = 'logicoo_form_entries_status';
+
+	/**
 	 * Form scelto, `0` = tutti.
 	 *
 	 * @var int
@@ -71,6 +80,13 @@ final class EntriesListState {
 	 * @var array{id: string, addon: string, key: string, value: string}|null
 	 */
 	public $value_filter = null;
+
+	/**
+	 * Stato effettivo scelto (BK-032), vuoto = tutti; solo con un form scelto che tiene gli stati.
+	 *
+	 * @var string
+	 */
+	public $status = '';
 
 	/**
 	 * Pagina richiesta (da 1).
@@ -124,6 +140,12 @@ final class EntriesListState {
 		}
 
 		$state->value_filter = EntriesAddons::selected_filter_from( $state->form_id, $raw[ EntriesAddons::VALUE_FILTER_FIELD ] ?? null );
+
+		$status = isset( $raw[ self::STATUS_FIELD ] ) && is_string( $raw[ self::STATUS_FIELD ] ) ? sanitize_key( $raw[ self::STATUS_FIELD ] ) : '';
+
+		if ( in_array( $status, EntryStatus::ALL, true ) && StatusActions::tracking( $state->form_id ) ) {
+			$state->status = $status;
+		}
 
 		$entry_id = isset( $raw[ EntryAdminLink::QUERY_ARG ] ) && is_scalar( $raw[ EntryAdminLink::QUERY_ARG ] ) ? (int) $raw[ EntryAdminLink::QUERY_ARG ] : 0;
 
@@ -212,12 +234,12 @@ final class EntriesListState {
 	}
 
 	/**
-	 * C'è almeno un filtro (form, categoria, risultato, ricerca).
+	 * C'è almeno un filtro (form, categoria, risultato, stato, ricerca).
 	 *
 	 * @return bool
 	 */
 	public function is_filtered(): bool {
-		return $this->is_single_entry() || $this->form_id > 0 || $this->has_category() || null !== $this->value_filter || '' !== $this->search;
+		return $this->is_single_entry() || $this->form_id > 0 || $this->has_category() || null !== $this->value_filter || '' !== $this->status || '' !== $this->search;
 	}
 
 	/**
@@ -262,6 +284,10 @@ final class EntriesListState {
 
 		if ( null !== $this->value_filter ) {
 			$args[ EntriesAddons::VALUE_FILTER_FIELD ] = $this->value_filter['id'] . ':' . $this->value_filter['value'];
+		}
+
+		if ( '' !== $this->status ) {
+			$args[ self::STATUS_FIELD ] = $this->status;
 		}
 
 		if ( '' !== $this->search ) {

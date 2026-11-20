@@ -32,6 +32,7 @@ use LogicooForm\Settings\SettingsRepository;
 use LogicooForm\Storage\ProtectedFileStorage;
 use LogicooForm\Support\AnonymousSessionToken;
 use LogicooForm\Support\EntryDataKeys;
+use LogicooForm\Places\Booking;
 use LogicooForm\Support\EntryFiles;
 use LogicooForm\Support\Nonces;
 use LogicooForm\Validation\ServerValidationPipeline;
@@ -511,7 +512,27 @@ final class SubmissionController {
 
 			list( $identity_user_id, $identity_session_token ) = self::identity_to_persist( $limits, $request );
 
-			$entry_id = $disable_storage ? 0 : $this->entries->insert( $form_id, $entry_data, $ip, $identity_user_id, $identity_session_token, $user_agent );
+			$entry_id = 0;
+
+			if ( ! $disable_storage ) {
+				// BK-025 — i posti si prendono insieme all'inserimento (transazione), ancora dentro il blocco per form.
+				$booked = Booking::insert(
+					$form_id,
+					$state['form_fields'],
+					$entry_data,
+					function () use ( $form_id, $entry_data, $ip, $identity_user_id, $identity_session_token, $user_agent ): int {
+						return $this->entries->insert( $form_id, $entry_data, $ip, $identity_user_id, $identity_session_token, $user_agent );
+					}
+				);
+
+				if ( '' !== $booked['message'] ) {
+					EntryFiles::delete( $entry_data );
+
+					return $this->blocked_result( $booked['message'], $form_id, $request );
+				}
+
+				$entry_id = $booked['entry_id'];
+			}
 
 			if ( $disable_storage || $entry_id > 0 ) {
 				// Ancora dentro il lock: la richiesta successiva vede già questo invio.

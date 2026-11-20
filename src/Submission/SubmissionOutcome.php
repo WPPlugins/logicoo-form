@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Calendar\IcsLink;
 use LogicooForm\Email\PlaceholderReplacer;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
@@ -24,8 +25,10 @@ use LogicooForm\Validation\ServerValidationPipeline;
  * calcola una volta sola nel controller e arriva uguale all'AJAX, all'invio classico e ai nuovi tentativi con la stessa
  * chiave di idempotenza.
  *
- * Forma: `{ message: ?string, redirect: ?string, external: bool }`. `message` è HTML già passato da `wp_kses_post()`
- * (`null` = messaggio generico); `redirect` è un indirizzo dello stesso sito o, solo con `external`, un `https` esterno.
+ * Forma: `{ message: ?string, redirect: ?string, external: bool, calendar: ?string }`. `message` è HTML già passato da
+ * `wp_kses_post()` (`null` = messaggio generico); `redirect` è un indirizzo dello stesso sito o, solo con `external`, un
+ * `https` esterno; `calendar` (BK-043) è il link firmato "Add to calendar", aggiunto dopo il filtro degli addon e
+ * assente con `redirect` o senza una risposta salvata.
  */
 final class SubmissionOutcome {
 
@@ -54,7 +57,7 @@ final class SubmissionOutcome {
 	 * @param int                    $form_id       Id del form.
 	 * @param int                    $entry_id      Id della risposta (0 con `disable_storage`).
 	 * @param array<string, mixed>   $entry_data    Dati salvati.
-	 * @return array{message: ?string, redirect: ?string, external: bool}
+	 * @return array{message: ?string, redirect: ?string, external: bool, calendar: ?string}
 	 */
 	public static function resolve( FormSettingsRepository $form_settings, int $form_id, int $entry_id, array $entry_data ): array {
 		$defaults = self::defaults( $form_settings, $form_id );
@@ -82,22 +85,29 @@ final class SubmissionOutcome {
 			$outcome['message'] = strtr( $outcome['message'], PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'message', $field_ids ) );
 		}
 
+		// BK-043 — link "Add to calendar" solo nella pagina di conferma, mai con un indirizzo di destinazione.
+		$outcome['calendar'] = null === $outcome['redirect'] && $entry_id > 0 ? IcsLink::url( $form_id, $entry_id ) : null;
+
 		return $outcome;
 	}
 
 	/**
 	 * @param array<string, mixed> $outcome Esito da ripulire (anche letto da un transient).
-	 * @return array{message: ?string, redirect: ?string, external: bool}
+	 * @return array{message: ?string, redirect: ?string, external: bool, calendar: ?string}
 	 */
 	public static function sanitize( array $outcome ): array {
 		$message  = isset( $outcome['message'] ) && is_string( $outcome['message'] ) ? trim( wp_kses_post( $outcome['message'] ) ) : '';
 		$external = true === ( $outcome['external'] ?? false );
 		$redirect = isset( $outcome['redirect'] ) && is_string( $outcome['redirect'] ) ? self::redirect( $outcome['redirect'], $external ) : '';
 
+		// BK-043 — un nuovo tentativo ripete il link solo finché è valido (firma e scadenza).
+		$calendar = '' === $redirect && isset( $outcome['calendar'] ) && is_string( $outcome['calendar'] ) && IcsLink::verify_url( $outcome['calendar'] ) > 0 ? esc_url_raw( $outcome['calendar'] ) : '';
+
 		return array(
 			'message'  => '' !== $message ? $message : null,
 			'redirect' => '' !== $redirect ? $redirect : null,
 			'external' => '' !== $redirect && $external && ! self::is_same_host( $redirect ),
+			'calendar' => '' !== $calendar ? $calendar : null,
 		);
 	}
 

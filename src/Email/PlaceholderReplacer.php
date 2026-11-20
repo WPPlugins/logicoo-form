@@ -15,6 +15,9 @@ use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Form\FormStructure;
 use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Support\EntryDataKeys;
+use LogicooForm\Entries\DateRanges;
+use LogicooForm\Validation\Rules\DateCalendarRules;
+use LogicooForm\Validation\Rules\DateFormatSupport;
 
 /**
  * Sostituzione dei segnaposto nelle notifiche email: `{all_fields}` (dump
@@ -85,9 +88,10 @@ final class PlaceholderReplacer {
 	 * **`rows`** (RP-015): solo per un gruppo ripetibile, le sezioni per riga (`group_rows()`). Le voci `{G}:count` e
 	 * `{G}:{N}:{C}` servono solo ai segnaposto: hanno `placeholder_only` e i dump e il PDF le saltano.
 	 *
+	 * @param array<string, string>               $stored_ranges Date ISO degli intervalli salvate con la risposta (`Entries\DateRanges::for_entry()`); senza, si ricavano dal valore.
 	 * @return array<string, array{label: string, value: string, page: string, present: bool, accessory?: array{label: string, value: string}, rows?: array<int, array<string, mixed>>, placeholder_only?: bool}>
 	 */
-	public static function build_context( array $fields_by_id, array $entry_data, array $field_pages = array() ): array {
+	public static function build_context( array $fields_by_id, array $entry_data, array $field_pages = array(), array $stored_ranges = array() ): array {
 		$context   = array();
 		$accessory = EntryDataKeys::split( $entry_data )['accessory'];
 
@@ -166,6 +170,23 @@ final class PlaceholderReplacer {
 			if ( $present && isset( $accessory[ $field_id ] ) ) {
 				$context[ $field_id ]['accessory'] = $accessory[ $field_id ];
 			}
+
+			// BK-008: `{id:start}` e `{id:end}` di un intervallo di date, nel formato attuale del campo, dalle date ISO
+			// salvate con la risposta (indipendenti da un cambio di formato) o, in mancanza, ricavate dal valore.
+			if ( 'datemanual' === $type && DateCalendarRules::is_range( $field ) ) {
+				$dates  = $present ? DateRanges::resolve( $stored_ranges, (string) $field_id, (string) $entry_data[ $field_id ], $field ) : null;
+				$format = DateFormatSupport::normalize( (string) ( $field['date_format'] ?? '' ) );
+
+				foreach ( array( 'start', 'end' ) as $part ) {
+					$context[ $field_id . ':' . $part ] = array(
+						'label'            => '',
+						'value'            => null === $dates ? '' : DateCalendarRules::display( $dates[ $part ], $format ),
+						'page'             => (string) ( $field_pages[ $field_id ] ?? '' ),
+						'present'          => $present,
+						'placeholder_only' => true,
+					);
+				}
+			}
 		}
 
 		// QC-004 — risultati degli addon come segnaposto `{addon:slug:chiave}` (attivi anche con l'addon spento) e come
@@ -201,7 +222,7 @@ final class PlaceholderReplacer {
 	 * QC-007 (`docs/ARCHITECTURE.md` §34.3) — segnaposto degli addon per un testo, già pronti per quel contesto:
 	 * `{addon:slug:chiave}` dei risultati salvati (attivi anche con l'addon spento) più le voci del filtro
 	 * `logicoo_form_placeholders`. Nome `[a-z][a-z0-9_]*` con al più un suffisso `:[a-z0-9_-]+`; mai `ref`, `all_fields`,
-	 * `summary` né l'id di un campo del form (vince il campo). Valore in testo con `esc_html()` (nell'oggetto: testo su
+	 * `summary`, `entry_status` né l'id di un campo del form (vince il campo). Valore in testo con `esc_html()` (nell'oggetto: testo su
 	 * una riga); HTML con `wp_kses_post()` solo se l'addon lo chiede e il contesto lo ammette (`email_body`, `message`,
 	 * `pdf`). Va applicato insieme ai valori dei campi, in un solo `strtr()`: un valore digitato dal visitatore non
 	 * diventa mai un segnaposto di un addon.
@@ -212,10 +233,15 @@ final class PlaceholderReplacer {
 	 * @param array<string, mixed> $entry_data Dati salvati della risposta.
 	 * @param string               $where      `email_subject`, `email_body`, `message` o `pdf`.
 	 * @param string[]             $field_ids  Id dei campi del form.
+	 * @param int                  $entry_id   Id della risposta per `{entry_status}` (BK-035, dal core 1.8.0), 0 = nessuna.
 	 * @return array<string, string> `{nome}` => testo sostitutivo.
 	 */
-	public static function addon_replacements( int $form_id, array $entry_data, string $where, array $field_ids ): array {
+	public static function addon_replacements( int $form_id, array $entry_data, string $where, array $field_ids, int $entry_id = 0 ): array {
 		$map = array();
+
+		// BK-035 — stato effettivo della risposta nella lingua del sito al momento della scrittura (anche senza gli stati
+		// accesi: "Confirmed", o "Pending" se un addon la tiene in attesa); vuoto senza una risposta salvata.
+		$map['{entry_status}'] = $entry_id > 0 ? self::addon_text( \LogicooForm\Entries\EntryStatus::label( \LogicooForm\Entries\EntryStatus::get( $entry_id ) ), false, $where ) : '';
 
 		foreach ( EntryDataKeys::split( $entry_data )['results'] as $addon => $items ) {
 			foreach ( $items as $key => $item ) {
@@ -239,7 +265,7 @@ final class PlaceholderReplacer {
 			return $map;
 		}
 
-		$reserved = array_fill_keys( array_merge( array( 'ref', 'all_fields', 'summary' ), array_map( 'strval', $field_ids ) ), true );
+		$reserved = array_fill_keys( array_merge( array( 'ref', 'all_fields', 'summary', 'entry_status' ), array_map( 'strval', $field_ids ) ), true );
 		$html_ok  = in_array( $where, array( 'email_body', 'message', 'pdf' ), true );
 
 		foreach ( array_slice( $placeholders, 0, self::MAX_ADDON_PLACEHOLDERS, true ) as $name => $entry ) {

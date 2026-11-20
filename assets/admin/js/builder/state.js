@@ -737,6 +737,112 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		return JSON.parse( JSON.stringify( State.data ) );
 	};
 
+	/*
+	 * QU-C3 (core 1.8.0, docs/ARCHITECTURE.md §56.8): avvisi del builder per gli addon. Un avviso per `source`, solo
+	 * testo, in un contenitore in testa al builder con una regione `aria-live` che lo annuncia.
+	 */
+	var NOTICE_TYPES = [ 'info', 'warning' ];
+	var NOTICE_SOURCE = /^[a-z0-9-]{1,64}$/;
+
+	function noticeArea() {
+		var builder = document.getElementById( 'logicoo-form-builder' );
+
+		if ( ! builder ) {
+			return null;
+		}
+
+		var area = builder.querySelector( '.logicoo-form-builder-notices' );
+
+		if ( ! area ) {
+			area = document.createElement( 'div' );
+			area.className = 'logicoo-form-builder-notices';
+			area.innerHTML = '<div class="screen-reader-text" aria-live="polite" data-role="notice-live"></div>';
+			builder.insertBefore( area, builder.firstChild );
+		}
+
+		return area;
+	}
+
+	/**
+	 * @param {string} source  Slug dell'addon (`/^[a-z0-9-]{1,64}$/`): un avviso nuovo della stessa fonte sostituisce il precedente.
+	 * @param {Object} options `{ message, type: 'info'|'warning', action?: { label, callback }, dismiss?: { label?, callback? } }`:
+	 *                         `dismiss` dà al pulsante di chiusura un'etichetta propria e una funzione chiamata dopo la
+	 *                         chiusura fatta con quel pulsante (QU-M5, 2026-11-17).
+	 * @return {Function} Chiude l'avviso (nessun effetto se è già chiuso o sostituito).
+	 */
+	LFB.notify = function ( source, options ) {
+		var noop = function () {};
+		var area = noticeArea();
+
+		if ( 'string' !== typeof source || ! NOTICE_SOURCE.test( source ) || ! options || 'string' !== typeof options.message || '' === options.message.trim() || ! area ) {
+			window.console.warn( 'Logicoo Form: notify() richiede uno slug e un messaggio.' );
+			return noop;
+		}
+
+		var previous = area.querySelector( '[data-notice-source="' + source + '"]' );
+
+		if ( previous ) {
+			previous.parentNode.removeChild( previous );
+		}
+
+		var notice = document.createElement( 'div' );
+		var text = document.createElement( 'p' );
+		var buttons = document.createElement( 'p' );
+		var dismiss = document.createElement( 'button' );
+		var type = -1 !== NOTICE_TYPES.indexOf( options.type ) ? options.type : 'info';
+		var action = options.action && 'string' === typeof options.action.label && 'function' === typeof options.action.callback ? options.action : null;
+		var custom = options.dismiss && 'object' === typeof options.dismiss ? options.dismiss : {};
+		var dismissLabel = 'string' === typeof custom.label && '' !== custom.label.trim() ? custom.label : ( ( cfg.i18n && cfg.i18n.noticeDismiss ) || 'Dismiss' );
+		var close = function () {
+			if ( notice.parentNode ) {
+				notice.parentNode.removeChild( notice );
+			}
+		};
+
+		notice.className = 'notice notice-' + type + ' inline logicoo-form-builder-notice';
+		notice.setAttribute( 'data-notice-source', source );
+		text.textContent = options.message;
+		notice.appendChild( text );
+
+		if ( action ) {
+			var run = document.createElement( 'button' );
+
+			run.type = 'button';
+			run.className = 'button';
+			run.textContent = action.label;
+			run.addEventListener( 'click', function () {
+				close();
+				action.callback();
+			} );
+			buttons.appendChild( run );
+			buttons.appendChild( document.createTextNode( ' ' ) );
+		}
+
+		dismiss.type = 'button';
+		dismiss.className = 'button-link';
+		dismiss.textContent = dismissLabel;
+		dismiss.addEventListener( 'click', function () {
+			close();
+
+			if ( 'function' === typeof custom.callback ) {
+				custom.callback();
+			}
+		} );
+		buttons.appendChild( dismiss );
+		notice.appendChild( buttons );
+		area.appendChild( notice );
+
+		// Svuotare e riscrivere fa rileggere lo stesso testo anche quando un avviso uguale sostituisce il precedente.
+		var live = area.querySelector( '[data-role="notice-live"]' );
+
+		live.textContent = '';
+		window.setTimeout( function () {
+			live.textContent = options.message;
+		}, 50 );
+
+		return close;
+	};
+
 	LFB.cfg = cfg;
 	LFB.State = State;
 	LFB.Features = Features;

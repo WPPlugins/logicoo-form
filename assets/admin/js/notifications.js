@@ -40,8 +40,30 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			cond_logic: 'and',
 			conditions: [],
 			attach_pdf: false,
-			attach_files: 'auto'
+			attach_files: 'auto',
+			send_on: 'saved',
+			// BK-040 — evento di calendario `.ics` (spento di default).
+			ics_enabled: false,
+			ics_link: false,
+			ics_date_field: '',
+			ics_time_field: '',
+			ics_end_field: '',
+			ics_duration: 60,
+			ics_title: '',
+			ics_location: '',
+			ics_description: ''
 		};
+	}
+
+	var ICS_TEXT_KEYS = [ 'ics_date_field', 'ics_time_field', 'ics_end_field', 'ics_title', 'ics_location', 'ics_description' ];
+
+	/**
+	 * Durata in minuti fra 1 e 10080 (una settimana), 60 se non valida, come `NotificationRepository`.
+	 */
+	function icsDuration( value ) {
+		var minutes = parseInt( value, 10 );
+
+		return minutes >= 1 && minutes <= 10080 ? minutes : 60;
 	}
 
 	function normalize( parsed ) {
@@ -64,6 +86,13 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 				notification.conditions = Array.isArray( item.conditions ) ? item.conditions : [];
 				notification.attach_pdf = true === item.attach_pdf;
 				notification.attach_files = -1 !== [ 'auto', 'yes', 'no' ].indexOf( item.attach_files ) ? item.attach_files : 'auto';
+				notification.send_on = -1 !== [ 'saved', 'confirmed', 'cancelled' ].indexOf( item.send_on ) ? item.send_on : 'saved';
+				notification.ics_enabled = true === item.ics_enabled;
+				notification.ics_link = true === item.ics_link;
+				notification.ics_duration = icsDuration( item.ics_duration );
+				ICS_TEXT_KEYS.forEach( function ( key ) {
+					notification[ key ] = 'string' === typeof item[ key ] ? item[ key ] : '';
+				} );
 			}
 
 			return notification;
@@ -168,6 +197,96 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 		return ConditionsEditor.html( conditionsValue( notification ), conditionsOptions( notification ) );
 	}
 
+	/**
+	 * Voci di un menu di campi di un tipo (campi di primo livello del form salvato), con una prima voce vuota.
+	 */
+	function fieldOptionsHtml( type, selectedId, emptyLabel ) {
+		return '<option value="">' + escapeHtml( emptyLabel ) + '</option>' +
+			( cfg.fields || [] ).filter( function ( field ) {
+				return type === field.type;
+			} ).map( function ( field ) {
+				return '<option value="' + escapeAttr( field.id ) + '"' + ( field.id === selectedId ? ' selected' : '' ) + '>' + escapeHtml( field.label || field.id ) + '</option>';
+			} ).join( '' );
+	}
+
+	/**
+	 * BK-040 — casella "Attach a calendar event (.ics)" e, se spuntata, il gruppo delle impostazioni dell'evento.
+	 */
+	function renderIcs( notification ) {
+		var i18n = cfg.i18n;
+		var hasDate = ( cfg.fields || [] ).some( function ( field ) {
+			return 'datemanual' === field.type;
+		} );
+		var html = '<label class="logicoo-form-notification-checkbox">' +
+				'<input type="checkbox" data-role="ics_enabled"' + ( notification.ics_enabled ? ' checked' : '' ) + '> ' +
+				escapeHtml( i18n.icsEnabled ) +
+			'</label>' +
+			'<p class="logicoo-form-notification-hint">' + escapeHtml( i18n.icsEnabledHint ) + '</p>';
+
+		if ( ! notification.ics_enabled ) {
+			return html;
+		}
+
+		html += '<fieldset class="logicoo-form-notification-ics">' +
+			'<legend>' + escapeHtml( i18n.icsLegend ) + '</legend>';
+
+		if ( ! hasDate ) {
+			html += '<p class="logicoo-form-notification-warning">' + escapeHtml( i18n.icsNoDateField ) + '</p>';
+		}
+
+		html += '<label class="logicoo-form-notification-field">' +
+				'<span>' + escapeHtml( i18n.icsDateField ) + '</span>' +
+				'<select data-role="ics_date_field">' + fieldOptionsHtml( 'datemanual', notification.ics_date_field, i18n.icsChooseDate ) + '</select>' +
+				'<small>' + escapeHtml( i18n.icsDateFieldHint ) + '</small>' +
+			'</label>' +
+			'<label class="logicoo-form-notification-field">' +
+				'<span>' + escapeHtml( i18n.icsTimeField ) + '</span>' +
+				'<select data-role="ics_time_field">' + fieldOptionsHtml( 'time', notification.ics_time_field, i18n.icsAllDay ) + '</select>' +
+			'</label>';
+
+		if ( notification.ics_time_field ) {
+			html += '<label class="logicoo-form-notification-field">' +
+					'<span>' + escapeHtml( i18n.icsEndField ) + '</span>' +
+					'<select data-role="ics_end_field">' + fieldOptionsHtml( 'time', notification.ics_end_field, i18n.icsUseDuration ) + '</select>' +
+				'</label>';
+
+			if ( ! notification.ics_end_field ) {
+				html += '<label class="logicoo-form-notification-field">' +
+						'<span>' + escapeHtml( i18n.icsDuration ) + '</span>' +
+						'<input type="number" min="1" max="10080" step="1" data-role="ics_duration" value="' + escapeAttr( String( notification.ics_duration ) ) + '">' +
+					'</label>';
+			}
+		}
+
+		html += '<label class="logicoo-form-notification-field">' +
+				'<span>' + escapeHtml( i18n.icsTitle ) + '</span>' +
+				'<input type="text" data-role="ics_title" value="' + escapeAttr( notification.ics_title ) + '">' +
+				'<small>' + escapeHtml( i18n.icsTitleHint ) + '</small>' +
+			'</label>' +
+			'<label class="logicoo-form-notification-field">' +
+				'<span>' + escapeHtml( i18n.icsLocation ) + '</span>' +
+				'<input type="text" data-role="ics_location" value="' + escapeAttr( notification.ics_location ) + '">' +
+			'</label>' +
+			'<label class="logicoo-form-notification-field">' +
+				'<span>' + escapeHtml( i18n.icsDescription ) + '</span>' +
+				'<textarea data-role="ics_description" rows="3">' + escapeHtml( notification.ics_description ) + '</textarea>' +
+				'<small>' + escapeHtml( i18n.icsTextsHint ) + '</small>' +
+			'</label>';
+
+		if ( 'cancelled' === notification.send_on ) {
+			html += '<p class="logicoo-form-notification-hint">' + escapeHtml( i18n.icsCancelHint ) + '</p>';
+		} else {
+			// BK-043 — link "Add to calendar" nella pagina di conferma (non per la notifica di annullamento).
+			html += '<label class="logicoo-form-notification-checkbox">' +
+					'<input type="checkbox" data-role="ics_link"' + ( notification.ics_link ? ' checked' : '' ) + '> ' +
+					escapeHtml( i18n.icsLink ) +
+				'</label>' +
+				'<p class="logicoo-form-notification-hint">' + escapeHtml( i18n.icsLinkHint ) + '</p>';
+		}
+
+		return html + '</fieldset>';
+	}
+
 	function renderNotification( notification, index ) {
 		return (
 			'<div class="logicoo-form-notification-card" data-notification-id="' + escapeAttr( notification.id ) + '">' +
@@ -175,6 +294,16 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 					'<h3>' + escapeHtml( cfg.i18n.notificationTitle ) + ' ' + ( index + 1 ) + '</h3>' +
 					'<button type="button" class="button-link-delete" data-role="notification-remove" aria-label="' + escapeAttr( cfg.i18n.deleteNotification ) + '">' + escapeHtml( cfg.i18n.deleteNotification ) + '</button>' +
 				'</div>' +
+				// BK-034 — momento d'invio, prima dei destinatari.
+				'<label class="logicoo-form-notification-field">' +
+					'<span>' + escapeHtml( cfg.i18n.sendOn ) + '</span>' +
+					'<select data-role="send_on">' +
+						[ [ 'saved', 'sendOnSaved' ], [ 'confirmed', 'sendOnConfirmed' ], [ 'cancelled', 'sendOnCancelled' ] ].map( function ( item ) {
+							return '<option value="' + item[ 0 ] + '"' + ( item[ 0 ] === notification.send_on ? ' selected' : '' ) + '>' + escapeHtml( cfg.i18n[ item[ 1 ] ] ) + '</option>';
+						} ).join( '' ) +
+					'</select>' +
+					'<small>' + escapeHtml( cfg.i18n.sendOnHint ) + '</small>' +
+				'</label>' +
 				'<label class="logicoo-form-notification-field">' +
 					'<span>' + escapeHtml( cfg.i18n.to ) + '</span>' +
 					'<input type="text" data-role="to" value="' + escapeAttr( notification.to ) + '">' +
@@ -219,6 +348,7 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 					'</select>' +
 					'<small>' + escapeHtml( cfg.i18n.attachFilesHint ) + '</small>' +
 				'</label>' +
+				renderIcs( notification ) +
 				renderConditionsEditor( notification ) +
 			'</div>'
 		);
@@ -298,13 +428,23 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			return;
 		}
 
-		if ( 'to' === role || 'cc' === role || 'bcc' === role || 'reply_to' === role || 'subject' === role || 'body' === role || 'attach_files' === role ) {
+		if ( 'to' === role || 'cc' === role || 'bcc' === role || 'reply_to' === role || 'subject' === role || 'body' === role || 'attach_files' === role || 'send_on' === role ) {
 			State.update( notificationId, role, event.target.value );
 			return;
 		}
 
-		if ( 'attach_pdf' === role ) {
-			State.update( notificationId, 'attach_pdf', event.target.checked );
+		if ( 'attach_pdf' === role || 'ics_enabled' === role || 'ics_link' === role ) {
+			State.update( notificationId, role, event.target.checked );
+			return;
+		}
+
+		if ( -1 !== ICS_TEXT_KEYS.indexOf( role ) ) {
+			State.update( notificationId, role, event.target.value );
+			return;
+		}
+
+		if ( 'ics_duration' === role ) {
+			State.update( notificationId, role, icsDuration( event.target.value ) );
 			return;
 		}
 
@@ -357,4 +497,6 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 
 	LFN.State = State;
 	LFN.replyToOptionsHtml = replyToOptionsHtml;
+	LFN.normalize = normalize;
+	LFN.renderIcs = renderIcs;
 } )( window.LogicooFormNotifications, window.LogicooFormNotificationsData || { fields: [], i18n: {} } );

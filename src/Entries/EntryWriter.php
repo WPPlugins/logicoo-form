@@ -28,6 +28,7 @@ use LogicooForm\Submission\ReferenceNumberGenerator;
 use LogicooForm\Submission\SubmissionController;
 use LogicooForm\Submission\SubmissionRequest;
 use LogicooForm\Submission\SubmissionState;
+use LogicooForm\Places\Booking;
 use LogicooForm\Submission\VisibleFields;
 use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Validation\ServerValidationPipeline;
@@ -79,7 +80,8 @@ final class EntryWriter {
 	 * @return array{entry_id: int, reference: string}|\WP_Error Codici: `logicoo_form_invalid_source`,
 	 *         `logicoo_form_invalid_form`, `logicoo_form_unknown_fields` (dati: `fields`), `logicoo_form_too_many_rows`,
 	 *         `logicoo_form_unavailable`, `logicoo_form_invalid_values` (dati: `fields` = { id: [ messaggi ] }),
-	 *         `logicoo_form_too_large`, `logicoo_form_storage_disabled`, `logicoo_form_storage_failed`.
+	 *         `logicoo_form_too_large`, `logicoo_form_storage_disabled`, `logicoo_form_storage_failed`,
+	 *         `logicoo_form_places_full` (dal 1.8.0: posti finiti, messaggio che nomina opzione e data, BK-025).
 	 */
 	public static function create( int $form_id, array $values, array $args = array() ) {
 		$source = self::source( $args );
@@ -159,7 +161,21 @@ final class EntryWriter {
 			return self::error( 'storage_disabled' );
 		}
 
-		$entry_id = ( new EntryRepository() )->insert( $form_id, $entry_data, '' );
+		// BK-025 — i posti si prendono anche per una risposta creata da un addon, nello stesso modo dell'invio.
+		$booked = Booking::insert(
+			$form_id,
+			$state['form_fields'],
+			$entry_data,
+			static function () use ( $form_id, $entry_data ): int {
+				return ( new EntryRepository() )->insert( $form_id, $entry_data, '' );
+			}
+		);
+
+		if ( '' !== $booked['message'] ) {
+			return new \WP_Error( 'logicoo_form_places_full', $booked['message'] );
+		}
+
+		$entry_id = $booked['entry_id'];
 
 		if ( $entry_id <= 0 ) {
 			return self::error( 'storage_failed' );
@@ -200,8 +216,14 @@ final class EntryWriter {
 	 * @param int                  $entry_id Id della risposta.
 	 * @param array<string, mixed> $values   Valori per id di campo, come in `create()`; almeno uno.
 	 * @param array<string, mixed> $args     `source` (obbligatorio).
+	 * Dal core 1.8.0 (BK-026): un aggiornamento che cambia i posti presi dalla risposta (opzione, data, quantità di un
+	 * campo con "Limited places", o posti per giorno) li cambia in modo atomico, insieme ai dati: i vecchi si rilasciano
+	 * e i nuovi si prendono nella stessa transazione, e i posti che la risposta tiene già contano come suoi. Se un posto
+	 * nuovo non basta, nulla cambia e l'errore `logicoo_form_places_full` dice quale opzione e quale data, come in
+	 * `create()`. Una risposta annullata cambia i dati senza prendere posti.
+	 *
 	 * @return bool|\WP_Error `true` anche se nessun valore è cambiato. Codici di `create()`, più
-	 *                        `logicoo_form_entry_not_found` e `logicoo_form_no_values`.
+	 *                        `logicoo_form_entry_not_found`, `logicoo_form_no_values` e `logicoo_form_busy`.
 	 */
 	public static function update( int $entry_id, array $values, array $args = array() ) {
 		$source = self::source( $args );
@@ -290,7 +312,14 @@ final class EntryWriter {
 			}
 		}
 
-		if ( $entry_data !== $stored && ! $repository->update_entry_data( $entry_id, $entry_data ) ) {
+		if ( self::places_key( $form_fields, $stored ) !== self::places_key( $form_fields, $entry_data ) ) {
+			// BK-026, BK-M4e — i posti cambiano insieme ai dati, o niente cambia.
+			$moved = self::move_places( $entry_id, $form_id, $form_fields, $entry_data, $repository );
+
+			if ( true !== $moved ) {
+				return $moved;
+			}
+		} elseif ( $entry_data !== $stored && ! $repository->update_entry_data( $entry_id, $entry_data ) ) {
 			return self::error( 'storage_failed' );
 		}
 
@@ -521,6 +550,70 @@ final class EntryWriter {
 	}
 
 	/**
+	 * Impronta dei posti che dei dati di una risposta prendono (campo, opzione, giorno, quantità), per confronto.
+	 *
+	 * @param array<string, array<string, mixed>> $form_fields Campi di primo livello.
+	 * @param array<string, mixed>                $entry_data  Dati della risposta.
+	 * @return string Vuota se i dati non prendono posti.
+	 */
+	private static function places_key( array $form_fields, array $entry_data ): string {
+		$parts = array();
+
+		foreach ( \LogicooForm\Places\Demand::from_entry( $form_fields, $entry_data ) as $slot ) {
+			$parts[] = $slot['field_id'] . '|' . $slot['option_key'] . '|' . $slot['day'] . '|' . $slot['qty'];
+		}
+
+		return implode( ',', $parts );
+	}
+
+	/**
+	 * Cambia i posti di una risposta e scrive i suoi dati nuovi, tutto o niente (BK-M4e), dentro il blocco per form
+	 * usato anche da annullamento e ripristino (`StatusActions`).
+	 *
+	 * @param int                                 $entry_id    Id della risposta.
+	 * @param int                                 $form_id     Id del form.
+	 * @param array<string, array<string, mixed>> $form_fields Campi del form.
+	 * @param array<string, mixed>                $entry_data  Dati nuovi.
+	 * @param EntryRepository                     $repository  Risposte.
+	 * @return true|\WP_Error
+	 */
+	private static function move_places( int $entry_id, int $form_id, array $form_fields, array $entry_data, EntryRepository $repository ) {
+		$quantity_error = \LogicooForm\Places\Demand::quantity_error( $form_fields, $entry_data );
+
+		if ( '' !== $quantity_error ) {
+			return new \WP_Error( 'logicoo_form_places_full', $quantity_error );
+		}
+
+		$locked = $repository->acquire_form_lock( $form_id, 10 );
+
+		if ( false === $locked ) {
+			return self::error( 'busy' );
+		}
+
+		try {
+			$moved = \LogicooForm\Places\Ledger::change(
+				$form_id,
+				$entry_id,
+				\LogicooForm\Places\Demand::from_entry( $form_fields, $entry_data ),
+				EntryStatus::CANCELLED !== EntryStatus::get( $entry_id ),
+				static function () use ( $repository, $entry_id, $entry_data ): bool {
+					return $repository->update_entry_data( $entry_id, $entry_data );
+				}
+			);
+		} finally {
+			if ( true === $locked ) {
+				$repository->release_form_lock( $form_id );
+			}
+		}
+
+		if ( null !== $moved['full'] ) {
+			return new \WP_Error( 'logicoo_form_places_full', Booking::full_message( $moved['full'], $moved['remaining'] ) );
+		}
+
+		return $moved['done'] ? true : self::error( 'storage_failed' );
+	}
+
+	/**
 	 * @param string               $code Codice senza prefisso.
 	 * @param array<string, mixed> $data Dati dell'errore (mai valori inviati).
 	 * @return \WP_Error
@@ -538,6 +631,7 @@ final class EntryWriter {
 			'storage_failed'   => __( 'The entry could not be saved.', 'logicoo-form' ),
 			'entry_not_found'  => __( 'The entry does not exist.', 'logicoo-form' ),
 			'no_values'        => __( 'No values to update.', 'logicoo-form' ),
+			'busy'             => __( 'The form is busy saving other entries. Try again in a moment.', 'logicoo-form' ),
 		);
 
 		return new \WP_Error( 'logicoo_form_' . $code, $messages[ $code ] ?? $code, $data );

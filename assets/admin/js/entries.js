@@ -37,6 +37,15 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 			return;
 		}
 
+		// BK-032 — annullamento in blocco: i posti tornano liberi, quindi si chiede conferma come per l'eliminazione.
+		if ( target.closest( '[data-role="bulk-cancel"]' ) ) {
+			if ( ! window.confirm( cfg.bulkCancelConfirm ) ) { // eslint-disable-line no-alert
+				event.preventDefault();
+			}
+
+			return;
+		}
+
 		if ( target.closest( '[data-role="delete-entry"]' ) ) {
 			confirmDelete( event );
 			return;
@@ -427,6 +436,175 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		}
 	}
 
+	/**
+	 * Riga della lista di una risposta.
+	 *
+	 * @param {number} id Id della risposta.
+	 * @return {?Element}
+	 */
+	function rowOf( id ) {
+		var rows = document.querySelectorAll( '.logicoo-form-entries-row' );
+
+		for ( var i = 0; i < rows.length; i++ ) {
+			var entry = parseEntry( rows[ i ] );
+
+			if ( entry && entry.id === id ) {
+				return rows[ i ];
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * BK-032 — blocco dello stato in testa al dettaglio: stato, pulsanti, messaggio dell'ultima azione, storico.
+	 * Solo API DOM e `textContent`.
+	 *
+	 * @param {Object} entry Dati della risposta, con `status`.
+	 * @return {Element}
+	 */
+	function statusBlock( entry ) {
+		var block = document.createElement( 'div' );
+		var line  = document.createElement( 'p' );
+		var label = document.createElement( 'strong' );
+
+		block.className = 'logicoo-form-entries-status';
+		label.textContent = cfg.status + ': ';
+		line.appendChild( label );
+		line.appendChild( document.createTextNode( entry.status.label ) );
+		block.appendChild( line );
+
+		var group = document.createElement( 'div' );
+
+		group.setAttribute( 'role', 'group' );
+		group.setAttribute( 'aria-label', cfg.statusActions );
+		group.className = 'logicoo-form-entries-status-actions';
+
+		( entry.status.actions || [] ).forEach( function ( item ) {
+			var button = document.createElement( 'button' );
+
+			button.type = 'button';
+			button.className = 'button';
+			button.textContent = item.label;
+			button.setAttribute( 'data-status-action', item.action );
+			button.addEventListener( 'click', function () {
+				changeStatus( entry, item.action, block );
+			} );
+			group.appendChild( button );
+		} );
+
+		block.appendChild( group );
+
+		var message = document.createElement( 'p' );
+
+		message.className = 'logicoo-form-entries-status-message';
+		message.setAttribute( 'data-role', 'status-message' );
+		message.tabIndex = -1;
+		message.hidden = true;
+		block.appendChild( message );
+
+		if ( entry.status.history && entry.status.history.length ) {
+			var title = document.createElement( 'h3' );
+			var list  = document.createElement( 'ul' );
+
+			title.textContent = cfg.statusHistory;
+			entry.status.history.forEach( function ( text ) {
+				var item = document.createElement( 'li' );
+
+				item.textContent = text;
+				list.appendChild( item );
+			} );
+			block.appendChild( title );
+			block.appendChild( list );
+		}
+
+		return block;
+	}
+
+	/**
+	 * Mostra un messaggio nel blocco dello stato e gli dà il fuoco, così il lettore di schermo lo legge.
+	 *
+	 * @param {Element} block Blocco dello stato.
+	 * @param {string}  text  Messaggio.
+	 * @param {boolean} error Messaggio d'errore.
+	 */
+	function showStatusMessage( block, text, error ) {
+		var message = block.querySelector( '[data-role="status-message"]' );
+
+		if ( ! message ) {
+			return;
+		}
+
+		message.textContent = text;
+		message.hidden = false;
+		message.classList.toggle( 'is-error', !! error );
+		message.focus();
+	}
+
+	/**
+	 * Cambio di stato dal dettaglio (AJAX con nonce): aggiorna la riga e il dettaglio, poi annuncia l'esito.
+	 *
+	 * @param {Object}  entry  Dati della risposta.
+	 * @param {string}  action `confirm`, `cancel` o `restore`.
+	 * @param {Element} block  Blocco dello stato.
+	 */
+	function changeStatus( entry, action, block ) {
+		if ( 'cancel' === action && ! window.confirm( cfg.statusCancelConfirm ) ) { // eslint-disable-line no-alert
+			return;
+		}
+
+		var buttons = block.querySelectorAll( '[data-status-action]' );
+		var body    = new window.FormData();
+
+		Array.prototype.forEach.call( buttons, function ( button ) {
+			button.disabled = true;
+		} );
+
+		body.append( 'action', cfg.statusAction );
+		body.append( 'nonce', cfg.statusNonce );
+		body.append( 'entry', String( entry.id ) );
+		body.append( 'status_action', action );
+
+		window.fetch( cfg.ajaxUrl, {
+			method: 'POST',
+			credentials: 'same-origin',
+			body: body,
+		} ).then( function ( response ) {
+			return response.json();
+		} ).then( function ( json ) {
+			if ( ! json || ! json.success ) {
+				throw new Error( json && json.data && json.data.message ? json.data.message : cfg.statusError );
+			}
+
+			entry.status = json.data.status;
+
+			var row = rowOf( entry.id );
+
+			if ( row ) {
+				row.setAttribute( 'data-entry', JSON.stringify( entry ) );
+
+				var cell = row.querySelector( '[data-role="entry-status"]' );
+
+				if ( cell && entry.status ) {
+					cell.textContent = entry.status.label;
+				}
+			}
+
+			openModal( entry );
+
+			var fresh = overlayEl().querySelector( '.logicoo-form-entries-status' );
+
+			if ( fresh ) {
+				showStatusMessage( fresh, json.data.message, false );
+			}
+		} ).catch( function ( error ) {
+			Array.prototype.forEach.call( buttons, function ( button ) {
+				button.disabled = false;
+			} );
+			showStatusMessage( block, error && error.message ? error.message : cfg.statusError, true );
+		} );
+	}
+
 	function overlayEl() {
 		return document.querySelector( '[data-role="entries-modal"]' );
 	}
@@ -471,6 +649,10 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 
 		while ( footer.firstChild ) {
 			footer.removeChild( footer.firstChild );
+		}
+
+		if ( entry.status ) {
+			body.appendChild( statusBlock( entry ) );
 		}
 
 		var table = document.createElement( 'table' );
@@ -630,4 +812,5 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 	LFE.narrowForms = narrowForms;
 	LFE.applyList   = applyList;
 	LFE.refreshList = refreshList;
+	LFE.changeStatus = changeStatus;
 } )( window.LogicooFormEntries, window.LogicooFormEntriesData || {} );

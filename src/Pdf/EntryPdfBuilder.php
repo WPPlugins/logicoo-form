@@ -56,9 +56,10 @@ final class EntryPdfBuilder {
 	 * @param string               $footer_text Testo di piè di pagina personalizzato (PD-004), stringa vuota se non configurato.
 	 * @param int                  $logo_id     Id dell'allegato Libreria media da mostrare in cima al documento (PD-003/PD-004), `0` se non configurato.
 	 * @param int                  $form_id     Id del form, per i punti di estensione degli addon (QC-007/QC-008); `0` = nessuno.
+	 * @param int                  $entry_id    Id della risposta (BK-035, `{entry_status}`), 0 se non salvata.
 	 * @return string Documento HTML completo, pronto per `Pdf\PdfRenderer::render()`.
 	 */
-	public static function build_html( FormStructure $structure, array $entry_data, string $form_title, string $reference, string $header_text, string $footer_text, int $logo_id = 0, int $form_id = 0 ): string {
+	public static function build_html( FormStructure $structure, array $entry_data, string $form_title, string $reference, string $header_text, string $footer_text, int $logo_id = 0, int $form_id = 0, int $entry_id = 0 ): string {
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
 		$page_titles  = PlaceholderReplacer::resolve_page_titles( $structure );
 		// Stesso filtro di esclusione (`exclude_from_data`) già applicato alle notifiche email — PD-004
@@ -66,6 +67,15 @@ final class EntryPdfBuilder {
 		$context = PlaceholderReplacer::build_context( $fields_by_id, $entry_data, $page_titles );
 
 		$rows_html = '';
+
+		// BK-036 — stato della risposta al momento della generazione, prima dei campi, solo per i form con gli stati.
+		if ( $entry_id > 0 && $form_id > 0 && \LogicooForm\Entries\StatusActions::tracking( $form_id ) ) {
+			$rows_html .= sprintf(
+				'<tr><th>%1$s</th><td>%2$s</td></tr>',
+				esc_html__( 'Status', 'logicoo-form' ),
+				esc_html( \LogicooForm\Entries\EntryStatus::label( \LogicooForm\Entries\EntryStatus::get( $entry_id ) ) )
+			);
+		}
 
 		foreach ( $context as $field_id => $entry ) {
 			// M-05 — un campo nascosto al momento dell'invio non è nei dati: nessuna riga vuota.
@@ -114,7 +124,7 @@ final class EntryPdfBuilder {
 
 		if ( $form_id > 0 ) {
 			$rows_html   .= self::addon_sections_html( $form_id, $entry_data );
-			$placeholders = PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'pdf', array_keys( $fields_by_id ) );
+			$placeholders = PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'pdf', array_keys( $fields_by_id ), $entry_id );
 		}
 
 		return self::document_html( $form_title, $rows_html, $header_text, $footer_text, $reference, self::formatted_date(), self::logo_html( $logo_id ), $placeholders );

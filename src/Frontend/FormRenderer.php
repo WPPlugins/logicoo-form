@@ -30,6 +30,9 @@ use LogicooForm\Submission\ClassicSubmissionHandler;
 use LogicooForm\Submission\SafeRedirect;
 use LogicooForm\Submission\SubmissionRequest;
 use LogicooForm\Support\Nonces;
+use LogicooForm\Places\Availability;
+use LogicooForm\Places\PlaceSettings;
+use LogicooForm\Validation\Rules\DateCalendarRules;
 use LogicooForm\Validation\Rules\DateFormatSupport;
 
 /**
@@ -481,8 +484,9 @@ final class FormRenderer {
 			}
 		}
 
-		$source_field_ids = $source_ids ?? self::fields_referenced_as_total_source( $flat_fields );
-		$fields           = array();
+		$source_field_ids  = $source_ids ?? self::fields_referenced_as_total_source( $flat_fields );
+		$fields            = array();
+		$fields_by_flat_id = array_column( $flat_fields, null, 'id' );
 
 		foreach ( $flat_fields as $field ) {
 			$id   = (string) $field['id'];
@@ -602,6 +606,31 @@ final class FormRenderer {
 				$entry['date_limit_enabled'] = self::date_limit_enabled( $field );
 				$entry['date_limit_type']    = 'before' === ( $field['date_limit_type'] ?? 'after' ) ? 'before' : 'after';
 				$entry['date_limit_value']   = (string) ( $field['date_limit_value'] ?? '' );
+
+				// BK-002: regole del calendario per `date-calendar.js`; in questa modalità sostituiscono il limite di data.
+				if ( DateCalendarRules::is_calendar( $field ) ) {
+					$entry['date_input']         = 'calendar';
+					$entry['calendar']           = DateCalendarRules::config( $field );
+					$entry['date_limit_enabled'] = false;
+				}
+
+				// BK-009: il calendario chiede al server i giorni esauriti (mai stampati nella pagina).
+				if ( Availability::date_has_places( $fields_by_flat_id, $id ) ) {
+					$entry['availability'] = true;
+				}
+			}
+
+			// BK-024: un campo a scelta con posti chiede i posti rimasti (`places.js`); solo le impostazioni di
+			// visualizzazione e i campi collegati, mai capienze o posti presi.
+			$places = PlaceSettings::read( $field );
+
+			if ( $places['enabled'] ) {
+				$entry['places'] = array(
+					'date_field'     => $places['date_field'],
+					'quantity_field' => $places['quantity_field'],
+					'show'           => $places['show'],
+					'show_below'     => $places['show_below'],
+				);
 			}
 
 			if ( 'total' === $type ) {
@@ -766,10 +795,17 @@ final class FormRenderer {
 				? wp_kses_post( $custom_message )
 				: esc_html__( 'Thank you, your message has been sent successfully.', 'logicoo-form' );
 
+			// BK-043 — link firmato "Add to calendar", solo per chi ha appena inviato.
+			$calendar      = (string) ( $outcome['calendar'] ?? '' );
+			$calendar_html = '' !== $calendar
+				? sprintf( '<p class="logicoo-form-notice-calendar"><a href="%1$s" download>%2$s</a></p>', esc_url( $calendar ), esc_html__( 'Add to calendar', 'logicoo-form' ) )
+				: '';
+
 			return sprintf(
-				'<div class="logicoo-form-notice logicoo-form-notice--success" role="status">%1$s%2$s</div>',
+				'<div class="logicoo-form-notice logicoo-form-notice--success" role="status">%1$s%2$s%3$s</div>',
 				$message_html,
-				$reference_html
+				$reference_html,
+				$calendar_html
 			);
 		}
 

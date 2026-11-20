@@ -42,6 +42,22 @@ final class SearchText {
 	private const EXCLUDED_TYPES = array( 'file', 'signature' );
 
 	/**
+	 * Form che tengono gli stati, per richiesta (BK-036).
+	 *
+	 * @var array<int, bool>
+	 */
+	private static $tracking = array();
+
+	/**
+	 * Dimentica quali form tengono gli stati (impostazione cambiata, test).
+	 *
+	 * @return void
+	 */
+	public static function forget_tracking(): void {
+		self::$tracking = array();
+	}
+
+	/**
 	 * Normalizzazione comune a testo e termini: accenti tolti, minuscole, spazi compressi (decisione A1).
 	 *
 	 * La località è fissa (`en_US`), così "ä" diventa sempre "a" e il risultato non dipende dalla lingua del sito
@@ -99,6 +115,15 @@ final class SearchText {
 
 		foreach ( self::meta_values( (int) $entry->id, $declared ) as $value ) {
 			$lines[] = $value;
+		}
+
+		// BK-036 — stato tradotto nella lingua del sito al momento della scrittura.
+		if ( ! isset( self::$tracking[ $form_id ] ) ) {
+			self::$tracking[ $form_id ] = StatusActions::tracking( $form_id );
+		}
+
+		if ( self::$tracking[ $form_id ] ) {
+			$lines[] = EntryStatus::label( EntryStatus::get( (int) $entry->id ) );
 		}
 
 		$normalized = array();

@@ -11,8 +11,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Calendar\IcsAttachment;
+use LogicooForm\Calendar\IcsBuilder;
+use LogicooForm\Calendar\IcsEvent;
 use LogicooForm\Conditions\ConditionEvaluator;
 use LogicooForm\Conditions\EntryConditions;
+use LogicooForm\Entries\DateRanges;
+use LogicooForm\Entries\EntryMeta;
+use LogicooForm\Entries\EntryReader;
+use LogicooForm\Entries\EntryStatus;
+use LogicooForm\Pdf\PdfGenerator;
+use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\RepeaterExpander;
@@ -40,6 +49,13 @@ use LogicooForm\Validation\ServerValidationPipeline;
  * `logicoo_form_entry_pdf_path` (`Pdf\PdfGenerator`, priorità 5, sempre
  * eseguito prima di questa classe per costruzione — mai un accoppiamento
  * diretto a quella classe, vedi `docs/ARCHITECTURE.md` §17.6).
+ *
+ * **Momento d'invio** (BK-034, `send_on`, docs/ARCHITECTURE.md §56.6): `saved` (default) parte a
+ * `logicoo_form_after_submission` come sempre; `confirmed` parte al salvataggio dopo gli addon (priorità 20) se la
+ * risposta è già confermata, altrimenti quando lo diventa (`logicoo_form_entry_status_changed`), una sola volta;
+ * `cancelled` parte a ogni annullamento (gestore o scadenza). Una risposta salvata registra gli invii fatti nelle
+ * righe `EntryMeta` `_sent:…`. Le notifiche successive rileggono i dati salvati e rigenerano il PDF con lo stato di
+ * quel momento (`PdfGenerator::for_entry()`, file temporaneo cancellato dopo l'invio).
  */
 final class NotificationMailer {
 
@@ -55,6 +71,54 @@ final class NotificationMailer {
 	 */
 	public static function register(): void {
 		add_action( 'logicoo_form_after_submission', array( self::class, 'maybe_send' ), 10, 4 );
+		// BK-034 — dopo gli addon (Payments & Shop mette in attesa a priorità 5): conferma al salvataggio.
+		add_action( 'logicoo_form_after_submission', array( self::class, 'send_confirmed_on_save' ), 20, 4 );
+		add_action( 'logicoo_form_entry_status_changed', array( self::class, 'on_status_changed' ), 20, 4 );
+	}
+
+	/**
+	 * Notifiche "When the entry is confirmed" al salvataggio, se la risposta è già confermata (nessun addon la tiene in
+	 * attesa). Senza una risposta salvata (`disable_storage`) partono sempre: nessuno stato può cambiare dopo.
+	 *
+	 * @param int                  $entry_id   Id della risposta, `0` se non salvata.
+	 * @param int                  $form_id    Id del formulario.
+	 * @param array<string, mixed> $entry_data Dati salvati.
+	 * @param string               $reference  Numero di riferimento.
+	 * @return void
+	 */
+	public static function send_confirmed_on_save( int $entry_id, int $form_id, array $entry_data, string $reference ): void {
+		if ( $entry_id > 0 && EntryStatus::CONFIRMED !== EntryStatus::get( $entry_id ) ) {
+			return;
+		}
+
+		self::dispatch( $entry_id, $form_id, $entry_data, $reference, 'confirmed', false );
+	}
+
+	/**
+	 * Notifiche "confirmed" e "cancelled" a un cambio di stato, con i dati salvati della risposta.
+	 *
+	 * @param int    $entry_id Id della risposta.
+	 * @param int    $form_id  Id del form.
+	 * @param string $state    Stato nuovo.
+	 * @param string $old      Stato precedente.
+	 * @return void
+	 */
+	public static function on_status_changed( $entry_id, $form_id, $state, $old ): void {
+		unset( $old );
+
+		if ( ! in_array( $state, array( EntryStatus::CONFIRMED, EntryStatus::CANCELLED ), true ) ) {
+			return;
+		}
+
+		$entry = EntryReader::get( (int) $entry_id );
+
+		if ( null === $entry || (int) $form_id !== $entry['form_id'] ) {
+			return;
+		}
+
+		$reference = (string) ( $entry['entry_data'][ EntryDataKeys::REFERENCE ] ?? '' );
+
+		self::dispatch( $entry['id'], $entry['form_id'], $entry['entry_data'], $reference, $state, true );
 	}
 
 	/**
@@ -65,19 +129,43 @@ final class NotificationMailer {
 	 * @return void
 	 */
 	public static function maybe_send( int $entry_id, int $form_id, array $entry_data, string $reference ): void {
+		self::dispatch( $entry_id, $form_id, $entry_data, $reference, 'saved', false );
+	}
+
+	/**
+	 * Invia le notifiche del form con un momento d'invio.
+	 *
+	 * @param int                  $entry_id   Id della risposta, `0` se non salvata.
+	 * @param int                  $form_id    Id del formulario.
+	 * @param array<string, mixed> $entry_data Dati salvati.
+	 * @param string               $reference  Numero di riferimento.
+	 * @param string               $event      `saved`, `confirmed` o `cancelled`.
+	 * @param bool                 $later      Fuori dall'invio del visitatore (PDF rigenerato per la risposta).
+	 * @return void
+	 */
+	private static function dispatch( int $entry_id, int $form_id, array $entry_data, string $reference, string $event, bool $later ): void {
 		/** @var NotificationRepository $notification_repository */
 		$notification_repository = Plugin::instance()->container()->get( 'email.notification_repository' );
-		$notifications           = $notification_repository->get_notifications( $form_id );
+		$notifications           = array_values(
+			array_filter(
+				$notification_repository->get_notifications( $form_id ),
+				static function ( array $notification ) use ( $event ): bool {
+					return ( $notification['send_on'] ?? 'saved' ) === $event;
+				}
+			)
+		);
 
 		if ( array() === $notifications ) {
 			return;
 		}
 
+		$sequence = 'cancelled' === $event && $entry_id > 0 ? self::cancellations( $entry_id ) : 1;
+
 		/** @var FormRepository $forms */
 		$forms        = Plugin::instance()->container()->get( 'form.repository' );
 		$structure    = $forms->get_resolved_structure( $form_id );
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
-		$context      = PlaceholderReplacer::build_context( $fields_by_id, $entry_data, PlaceholderReplacer::resolve_page_titles( $structure ) );
+		$context      = PlaceholderReplacer::build_context( $fields_by_id, $entry_data, PlaceholderReplacer::resolve_page_titles( $structure ), DateRanges::for_entry( $entry_id ) );
 
 		// QC-025 — stessa preparazione delle condizioni su una risposta salvata usata dagli addon.
 		list( $condition_fields, $values ) = EntryConditions::prepare( $fields_by_id, $context, $entry_data );
@@ -86,6 +174,11 @@ final class NotificationMailer {
 
 		foreach ( $notifications as $notification ) {
 			if ( ! self::condition_met( $notification, $condition_fields, $values, $evaluator ) ) {
+				continue;
+			}
+
+			// BK-034 — "confirmed" una volta per risposta, "cancelled" una volta per annullamento.
+			if ( 'saved' !== $event && $entry_id > 0 && ! self::claim( $entry_id, (string) $notification['id'], $event, $sequence ) ) {
 				continue;
 			}
 
@@ -102,8 +195,45 @@ final class NotificationMailer {
 				continue;
 			}
 
-			self::send( $notification, $recipients, $context, $reference, $fields_by_id, $entry_data, $form_id, $entry_id );
+			self::send( $notification, $recipients, $context, $reference, $fields_by_id, $entry_data, $form_id, $entry_id, $later );
 		}
+	}
+
+	/**
+	 * Annullamenti della risposta finora (numero d'ordine dell'annullamento in corso).
+	 *
+	 * @param int $entry_id Id della risposta.
+	 * @return int
+	 */
+	private static function cancellations( int $entry_id ): int {
+		return count(
+			array_filter(
+				EntryStatus::history( $entry_id ),
+				static function ( array $item ): bool {
+					return EntryStatus::CANCELLED === $item['to'];
+				}
+			)
+		);
+	}
+
+	/**
+	 * Segna l'invio di una notifica per un evento della risposta; falso se era già segnato.
+	 *
+	 * @param int    $entry_id        Id della risposta.
+	 * @param string $notification_id Id della notifica.
+	 * @param string $event           `confirmed` o `cancelled`.
+	 * @param int    $sequence        Numero d'ordine dell'evento.
+	 * @return bool
+	 */
+	private static function claim( int $entry_id, string $notification_id, string $event, int $sequence ): bool {
+		// Chiave entro i 64 caratteri di `EntryMeta`, qualunque sia la lunghezza dell'id della notifica.
+		$key = '_sent:' . substr( md5( $notification_id ), 0, 12 ) . ':' . $event . ':' . max( 1, $sequence );
+
+		if ( null !== EntryMeta::get( $entry_id, 'logicoo-form', $key ) ) {
+			return false;
+		}
+
+		return EntryMeta::add( $entry_id, 'logicoo-form', $key, gmdate( 'Y-m-d H:i:s' ) );
 	}
 
 	/**
@@ -223,15 +353,16 @@ final class NotificationMailer {
 	 * @param array<string, mixed>                               $entry_data   Dati salvati della submission.
 	 * @param int                                                $form_id      Id del formulario (log tecnico, mai dati personali; punti di estensione degli addon).
 	 * @param int                                                $entry_id     Id della risposta, `0` se non salvata.
+	 * @param bool                                               $later        Notifica successiva all'invio (BK-034): PDF rigenerato per la risposta.
 	 * @return void
 	 */
-	private static function send( array $notification, array $recipients, array $context, string $reference, array $fields_by_id, array $entry_data, int $form_id, int $entry_id = 0 ): void {
+	private static function send( array $notification, array $recipients, array $context, string $reference, array $fields_by_id, array $entry_data, int $form_id, int $entry_id = 0, bool $later = false ): void {
 		$replacer = new PlaceholderReplacer();
 
 		// QC-007 — segnaposto degli addon (escapati per l'oggetto e per il corpo).
 		$field_ids = array_keys( $fields_by_id );
-		$subject   = $replacer->replace_subject( (string) $notification['subject'], $context, $reference, PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_subject', $field_ids ) );
-		$body      = nl2br( $replacer->replace( (string) $notification['body'], $context, $reference, true, PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_body', $field_ids ) ), false );
+		$subject   = $replacer->replace_subject( (string) $notification['subject'], $context, $reference, PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_subject', $field_ids, $entry_id ) );
+		$body      = nl2br( $replacer->replace( (string) $notification['body'], $context, $reference, true, PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_body', $field_ids, $entry_id ) ), false );
 
 		$reply_to = RecipientResolver::resolve_reply_to( (string) $notification['reply_to'], $context );
 
@@ -255,17 +386,38 @@ final class NotificationMailer {
 			? EntryAttachmentResolver::resolve( $fields_by_id, $entry_data )
 			: array();
 
+		$temporary_pdf = null;
+
 		if ( ! empty( $notification['attach_pdf'] ) ) {
-			$pdf_path = self::pdf_attachment_path( $form_id, $entry_data, $reference );
+			// BK-034 — notifica successiva: PDF della risposta con lo stato di adesso, cancellato dopo l'invio.
+			$pdf_path = $later && $entry_id > 0 ? PdfGenerator::for_entry( $entry_id ) : self::pdf_attachment_path( $form_id, $entry_data, $reference );
 
 			if ( null !== $pdf_path ) {
 				$attachments[] = $pdf_path;
+				$temporary_pdf = $later ? $pdf_path : null;
 			}
 		}
 
 		$attachments = array_merge( $attachments, self::addon_attachments( $notification, $form_id, $entry_id, $entry_data ) );
 
-		$sent = wp_mail( $recipients['to'], $subject, $body, $headers, $attachments );
+		// BK-040 — evento di calendario, file temporaneo tolto dopo l'invio.
+		$temporary_ics = self::ics_attachment( $notification, $context, $reference, $fields_by_id, $entry_data, $form_id, $entry_id, array_merge( $recipients['to'], $recipients['cc'] ) );
+
+		if ( null !== $temporary_ics ) {
+			$attachments[] = $temporary_ics;
+		}
+
+		try {
+			$sent = wp_mail( $recipients['to'], $subject, $body, $headers, $attachments );
+		} finally {
+			if ( null !== $temporary_pdf ) {
+				wp_delete_file( $temporary_pdf );
+			}
+
+			if ( null !== $temporary_ics ) {
+				IcsAttachment::discard( $temporary_ics );
+			}
+		}
 
 		if ( ! $sent ) {
 			Logger::error(
@@ -277,6 +429,53 @@ final class NotificationMailer {
 				)
 			);
 		}
+	}
+
+	/**
+	 * File `.ics` della notifica (BK-040…BK-044): un invito (`METHOD:REQUEST`, organizzatore il mittente, partecipanti i
+	 * destinatari visibili); `METHOD:CANCEL` per una notifica "When the entry is cancelled", così il calendario del
+	 * destinatario toglie l'evento aggiunto prima (stesso `UID`, `SEQUENCE` più alta).
+	 *
+	 * @param array<string, mixed>                $notification Notifica normalizzata.
+	 * @param array<string, mixed>                $context      Valori per i segnaposto.
+	 * @param string                              $reference    Riferimento.
+	 * @param array<string, array<string, mixed>> $fields_by_id Campi del form.
+	 * @param array<string, mixed>                $entry_data   Dati salvati.
+	 * @param int                                 $form_id      Id del form.
+	 * @param int                                 $entry_id     Id della risposta, `0` se non salvata.
+	 * @param string[]                            $attendees    Destinatari visibili (To e Cc, mai Bcc: il file è letto da tutti).
+	 * @return string|null Percorso del file temporaneo, `null` senza evento.
+	 */
+	private static function ics_attachment( array $notification, array $context, string $reference, array $fields_by_id, array $entry_data, int $form_id, int $entry_id, array $attendees ): ?string {
+		if ( empty( $notification['ics_enabled'] ) ) {
+			return null;
+		}
+
+		$event = IcsEvent::for_notification(
+			$notification,
+			array(
+				'form_id'      => $form_id,
+				'entry_id'     => $entry_id,
+				'entry_data'   => $entry_data,
+				'fields_by_id' => $fields_by_id,
+				'context'      => $context,
+				'reference'    => $reference,
+				'cancelled'    => 'cancelled' === ( $notification['send_on'] ?? 'saved' ),
+				'addon'        => PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_subject', array_keys( $fields_by_id ), $entry_id ),
+				// BK-042 — invito: il calendario lo collega al mittente reale dell'email, che ne è l'organizzatore.
+				'organizer'    => MailFromHeader::effective(),
+				'attendees'    => $attendees,
+			)
+		);
+		$ics   = null === $event ? '' : IcsBuilder::build( $event );
+
+		if ( '' === $ics ) {
+			Logger::warning( sprintf( 'Notification "%1$s" of form #%2$d was sent without its calendar event: the entry has no valid date.', (string) $notification['id'], $form_id ) );
+
+			return null;
+		}
+
+		return IcsAttachment::write( $ics, (string) $event['summary'] );
 	}
 
 	/**

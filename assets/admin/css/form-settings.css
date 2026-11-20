@@ -266,3 +266,9 @@
 	border: 1px solid var(--lfa-border, #e7e2d6);
 	border-radius: var(--lfa-radius-control, 6px);
 }
+
+/* QU-C2 (core 1.8.0): link alle impostazioni di un addon, sotto la descrizione della sua funzione. */
+.logicoo-form-feature-panel-link {
+	display: inline-block;
+	margin-top: var(--lfa-space-1, 4px);
+}

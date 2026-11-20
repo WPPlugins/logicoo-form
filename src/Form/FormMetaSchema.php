@@ -202,6 +202,21 @@ final class FormMetaSchema {
 			'title'                    => self::text_field( 'general', __( 'Internal form title', 'logicoo-form' ) ),
 			'subtitle'                 => self::textarea_field( 'general', __( 'Subtitle', 'logicoo-form' ) ),
 			'disable_storage'          => self::checkbox_field( 'general', __( 'Don\'t save entries (email notifications remain active)', 'logicoo-form' ) ),
+			// BK-031 — stati Pending/Confirmed/Cancelled in Risposte; acceso dal builder quando si accendono i posti.
+			'track_status'             => self::checkbox_field( 'general', __( 'Track the status of entries (pending, confirmed, cancelled)', 'logicoo-form' ) ),
+			// BK-027 — scadenza delle risposte in attesa, in minuti (0 = mai); vale solo con gli stati accesi.
+			'pending_expiry'           => array(
+				'group'    => 'general',
+				'label'    => __( 'Cancel entries still pending after (minutes, 0 = never; needs the status of entries)', 'logicoo-form' ),
+				'control'  => 'number',
+				'min'      => 0,
+				'max'      => \LogicooForm\Entries\PendingExpiry::MAX_MINUTES,
+				'step'     => 1,
+				'default'  => 0,
+				'sanitize' => static function ( $raw ): int {
+					return RangeSanitizer::clamp_int( $raw, 0, \LogicooForm\Entries\PendingExpiry::MAX_MINUTES, 0 );
+				},
+			),
 			// M-15/D-10 — una risposta "appartiene" a chi compare in questo campo: gli strumenti privacy la
 			// cancellano per intero solo per quella persona; per le altre anonimizzano i soli valori che corrispondono.
 			'privacy_email_field'      => array(

@@ -41,6 +41,7 @@ final class Deactivator {
 	 */
 	public static function deactivate(): void {
 		AutocleanScheduler::deactivate();
+		\LogicooForm\Places\Recount::deactivate();
 		SaveContinueScheduler::deactivate();
 		wp_clear_scheduled_hook( JobRunner::HOOK );
 		wp_clear_scheduled_hook( SearchIndexer::HOOK );

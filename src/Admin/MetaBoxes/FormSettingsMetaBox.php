@@ -127,6 +127,20 @@ final class FormSettingsMetaBox {
 				echo '<span class="description">' . esc_html( $feature['description'] ) . '</span>';
 			}
 
+			// QU-C2: link alle impostazioni dell'addon, mostrato da `form-settings.js` solo con la funzione accesa e
+			// l'elemento presente nella pagina; senza JavaScript è un'ancora qualsiasi.
+			if ( '' !== ( $feature['panel'] ?? '' ) ) {
+				printf(
+					' <a href="#%1$s" class="logicoo-form-feature-panel-link" data-lf-feature-panel="%2$s" aria-label="%3$s"%4$s>%5$s</a>',
+					esc_attr( $feature['panel'] ),
+					esc_attr( $id ),
+					/* translators: %s: name of the feature, for example "Quiz & Scoring". */
+					esc_attr( sprintf( __( 'Open settings of %s', 'logicoo-form' ), $feature['label'] ) ),
+					'1' === (string) $values['enabled'] ? '' : ' hidden',
+					esc_html__( 'Open settings', 'logicoo-form' )
+				);
+			}
+
 			echo '</p>';
 
 			if ( array() === $feature['settings'] ) {

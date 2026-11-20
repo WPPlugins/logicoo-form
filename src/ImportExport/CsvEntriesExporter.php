@@ -11,6 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Entries\DateRanges;
+use LogicooForm\Entries\EntryStatus;
+use LogicooForm\Entries\StatusActions;
+use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\PostType\FormCategoryTaxonomy;
 use LogicooForm\Admin\Pages\EntriesListState;
 use LogicooForm\Admin\Pages\EntriesPage;
@@ -44,6 +48,13 @@ use LogicooForm\Support\Nonces;
  * silenziosamente.
  */
 final class CsvEntriesExporter {
+
+	/**
+	 * Configurazione per form dell'esportazione in corso (`form_config()`).
+	 *
+	 * @var array<int, array{fields: array<string, array<string, mixed>>, tracking: bool, ranges: bool}>
+	 */
+	private static $config = array();
 
 	/**
 	 * Nome del parametro GET che innesca l'export.
@@ -235,10 +246,23 @@ final class CsvEntriesExporter {
 
 		$values = array();
 		$labels = array();
+		$config = self::form_config( $form_id, $forms );
+
+		// BK-036 — stato effettivo, prima colonna dopo la data, solo per i form che tengono gli stati.
+		if ( $config['tracking'] ) {
+			$values['_status'] = EntryStatus::label( EntryStatus::get( (int) $entry->id ) );
+			$labels['_status'] = __( 'Status', 'logicoo-form' );
+		}
+
+		$ranges = $config['ranges'] ? DateRanges::for_entry( (int) $entry->id ) : array();
 
 		foreach ( array_merge( EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta_cache[ $form_id ], $parts['accessory'] ), EntryDataFormatter::result_rows( $parts['results'] ) ) as $detail_row ) {
 			$values[ $detail_row['id'] ] = $detail_row['value'];
 			$labels[ $detail_row['id'] ] = '' !== $detail_row['label'] ? $detail_row['label'] : $detail_row['id'];
+
+			if ( $config['ranges'] ) {
+				self::add_range_columns( $values, $labels, $detail_row, $config['fields'], $ranges );
+			}
 		}
 
 		$form_title = FormRepository::plain_title( $form_id );
@@ -252,6 +276,78 @@ final class CsvEntriesExporter {
 			'values'    => $values,
 			'labels'    => $labels,
 		);
+	}
+
+	/**
+	 * Configurazione per form letta una volta per esportazione: campi, stati accesi, intervalli di date presenti.
+	 *
+	 * @param int            $form_id Id del form.
+	 * @param FormRepository $forms   Repository dei form.
+	 * @return array{fields: array<string, array<string, mixed>>, tracking: bool, ranges: bool}
+	 */
+	private static function form_config( int $form_id, FormRepository $forms ): array {
+		if ( ! isset( self::$config[ $form_id ] ) ) {
+			$fields = $forms->fields_by_id( $form_id );
+
+			self::$config[ $form_id ] = array(
+				'fields'   => $fields,
+				'tracking' => StatusActions::tracking( $form_id ),
+				'ranges'   => DateRanges::has_range_field( $fields ),
+			);
+		}
+
+		return self::$config[ $form_id ];
+	}
+
+	/**
+	 * BK-008 — dopo la colonna di un intervallo di date, le due date ISO (`aaaa-mm-gg`) salvate con la risposta, o lette
+	 * dal valore con il formato attuale per le risposte di prima: un foglio di calcolo le ordina e le confronta, qualunque
+	 * sia il formato del campo. Anche nelle righe dei gruppi ripetibili (colonne `{G}:{N}:{C}:start`).
+	 *
+	 * @param array<string, string>               $values     Valori della riga (per riferimento).
+	 * @param array<string, string>               $labels     Etichette delle colonne (per riferimento).
+	 * @param array<string, mixed>                $detail_row Riga del dettaglio appena aggiunta.
+	 * @param array<string, array<string, mixed>> $fields     Campi di primo livello del form.
+	 * @param array<string, string>               $ranges     Date salvate della risposta (`DateRanges::for_entry()`).
+	 * @return void
+	 */
+	private static function add_range_columns( array &$values, array &$labels, array $detail_row, array $fields, array $ranges ): void {
+		$id    = (string) $detail_row['id'];
+		$field = null;
+		$key   = $id;
+
+		if ( isset( $detail_row['group'], $detail_row['field'], $detail_row['row'] ) ) {
+			foreach ( RepeaterExpander::children( $fields[ (string) $detail_row['group'] ] ?? array() ) as $child ) {
+				if ( (string) ( $child['id'] ?? '' ) === (string) $detail_row['field'] ) {
+					$field = $child;
+				}
+			}
+
+			$key = $detail_row['field'] . '__' . ( (int) $detail_row['row'] + 1 );
+		} else {
+			$field = $fields[ $id ] ?? null;
+		}
+
+		$value = is_scalar( $detail_row['value'] ?? null ) ? (string) $detail_row['value'] : '';
+
+		if ( ! DateRanges::is_range_field( $field ) || '' === $value ) {
+			return;
+		}
+
+		$dates = DateRanges::resolve( $ranges, $key, $value, $field );
+
+		if ( null === $dates ) {
+			return;
+		}
+
+		$label = $labels[ $id ];
+
+		$values[ $id . ':start' ] = $dates['start'];
+		/* translators: %s: label of a date range field. */
+		$labels[ $id . ':start' ] = sprintf( __( '%s (start, ISO)', 'logicoo-form' ), $label );
+		$values[ $id . ':end' ]   = $dates['end'];
+		/* translators: %s: label of a date range field. */
+		$labels[ $id . ':end' ] = sprintf( __( '%s (end, ISO)', 'logicoo-form' ), $label );
 	}
 
 	/**

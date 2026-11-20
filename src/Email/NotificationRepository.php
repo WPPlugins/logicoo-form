@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Calendar\IcsEvent;
 use LogicooForm\Conditions\EntryConditions;
 use LogicooForm\Form\FormMetaSchema;
 
@@ -32,6 +33,13 @@ use LogicooForm\Form\FormMetaSchema;
 final class NotificationRepository {
 
 	/**
+	 * Momenti d'invio di una notifica (BK-034).
+	 *
+	 * @var string[]
+	 */
+	public const SEND_ON = array( 'saved', 'confirmed', 'cancelled' );
+
+	/**
 	 * Lunghezza massima di oggetto/destinatario/Reply-To, stessa scala
 	 * ragionevole di `sanitize_text_field()` (un tetto previene payload
 	 * abnormi salvati in post meta).
@@ -39,6 +47,13 @@ final class NotificationRepository {
 	 * @var int
 	 */
 	private const MAX_SHORT_FIELD_LENGTH = 255;
+
+	/**
+	 * Lunghezza massima della descrizione dell'evento `.ics` (come `Calendar\IcsBuilder`).
+	 *
+	 * @var int
+	 */
+	private const MAX_ICS_DESCRIPTION = 5000;
 
 	/**
 	 * Valori ammessi per `attach_files` (M-10, D-05).
@@ -118,7 +133,47 @@ final class NotificationRepository {
 			// M-10/D-05: allegati del visitatore. `auto` (default, anche per una notifica senza
 			// questa chiave) = allega solo se il destinatario è un indirizzo fisso.
 			'attach_files' => in_array( $item['attach_files'] ?? '', self::ATTACH_FILES_MODES, true ) ? $item['attach_files'] : 'auto',
+			// BK-034 — quando inviare: al salvataggio (default, anche per le notifiche salvate prima), alla conferma o
+			// all'annullamento della risposta (solo per i form con gli stati).
+			'send_on'      => in_array( $item['send_on'] ?? '', self::SEND_ON, true ) ? $item['send_on'] : 'saved',
+		) + self::normalize_ics( $item );
+	}
+
+	/**
+	 * Impostazioni del file `.ics` (BK-040, docs/ARCHITECTURE.md §56.7): spento se assenti (notifiche salvate prima).
+	 * I campi sono solo id: se non sono più un campo Data o Ora del form, all'invio l'evento non si crea o resta senza
+	 * ora (`Calendar\IcsEvent`).
+	 *
+	 * @param array<string, mixed> $item Notifica grezza.
+	 * @return array<string, mixed>
+	 */
+	private static function normalize_ics( array $item ): array {
+		$duration = isset( $item['ics_duration'] ) && is_numeric( $item['ics_duration'] ) ? (int) $item['ics_duration'] : IcsEvent::DEFAULT_DURATION;
+
+		return array(
+			'ics_enabled'     => ! empty( $item['ics_enabled'] ),
+			// BK-043 — link "Add to calendar" nella pagina di conferma.
+			'ics_link'        => ! empty( $item['ics_link'] ),
+			'ics_date_field'  => self::field_id( $item['ics_date_field'] ?? '' ),
+			'ics_time_field'  => self::field_id( $item['ics_time_field'] ?? '' ),
+			'ics_end_field'   => self::field_id( $item['ics_end_field'] ?? '' ),
+			'ics_duration'    => $duration >= 1 && $duration <= IcsEvent::MAX_DURATION ? $duration : IcsEvent::DEFAULT_DURATION,
+			'ics_title'       => is_scalar( $item['ics_title'] ?? null ) ? self::truncate( sanitize_text_field( (string) $item['ics_title'] ) ) : '',
+			'ics_location'    => is_scalar( $item['ics_location'] ?? null ) ? self::truncate( sanitize_text_field( (string) $item['ics_location'] ) ) : '',
+			'ics_description' => is_scalar( $item['ics_description'] ?? null ) ? mb_substr( sanitize_textarea_field( (string) $item['ics_description'] ), 0, self::MAX_ICS_DESCRIPTION ) : '',
 		);
+	}
+
+	/**
+	 * Id di un campo (stesso formato degli id del builder), vuoto se non valido.
+	 *
+	 * @param mixed $raw Valore grezzo.
+	 * @return string
+	 */
+	private static function field_id( $raw ): string {
+		$value = is_scalar( $raw ) ? (string) $raw : '';
+
+		return 1 === preg_match( '/^[a-zA-Z0-9_\-]{1,64}$/', $value ) ? $value : '';
 	}
 
 	/**

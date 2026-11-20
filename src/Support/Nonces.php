@@ -149,6 +149,13 @@ final class Nonces {
 	public const ENTRIES_LIST = 'logicoo_form_entries_list';
 
 	/**
+	 * Azione nonce dei cambi di stato dal dettaglio di una risposta (BK-032, AJAX).
+	 *
+	 * @var string
+	 */
+	public const ENTRY_STATUS = 'logicoo_form_entry_status';
+
+	/**
 	 * Azione nonce per l'export JSON di un singolo formulario —
 	 * parametrizzata per formulario, stesso principio di `form_save()`.
 	 *

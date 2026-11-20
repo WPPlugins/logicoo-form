@@ -169,14 +169,17 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			{ key: 'options', type: 'options-list', label: 'options' },
 			{ key: 'selection_mode', type: 'select', label: 'selectionMode', options: [ [ 'single', 'selectionSingle' ], [ 'multiple', 'selectionMultiple' ] ] },
 			{ key: 'placeholder', type: 'text', label: 'selectPlaceholder' },
-			{ key: 'searchable', type: 'checkbox', label: 'selectSearchable' }
+			{ key: 'searchable', type: 'checkbox', label: 'selectSearchable' },
+			{ key: 'places_enabled', type: 'places', label: 'placesEnabled' }
 		],
 		checkbox: [
 			{ key: 'options', type: 'options-list', label: 'options' },
-			{ key: 'selection_mode', type: 'select', label: 'selectionMode', options: [ [ 'multiple', 'selectionMultiple' ], [ 'single', 'selectionSingle' ] ] }
+			{ key: 'selection_mode', type: 'select', label: 'selectionMode', options: [ [ 'multiple', 'selectionMultiple' ], [ 'single', 'selectionSingle' ] ] },
+			{ key: 'places_enabled', type: 'places', label: 'placesEnabled' }
 		],
 		radio: [
-			{ key: 'options', type: 'options-list', label: 'options' }
+			{ key: 'options', type: 'options-list', label: 'options' },
+			{ key: 'places_enabled', type: 'places', label: 'placesEnabled' }
 		],
 		section: [
 			{ key: 'show_divider', type: 'checkbox', label: 'sectionShowDivider' }
@@ -209,9 +212,14 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			{ key: 'placeholder', type: 'text', label: 'placeholder' },
 			{ key: 'date_format', type: 'select', label: 'dateFormat', options: [ [ 'd/m/Y', 'dateFormatDMY' ], [ 'm/d/Y', 'dateFormatMDY' ], [ 'Y-m-d', 'dateFormatYMD' ] ] },
 			{ key: 'date_check_valid', type: 'checkbox', label: 'dateCheckValid' },
-			{ key: 'date_limit_enabled', type: 'checkbox', label: 'dateLimitEnabled' },
-			{ key: 'date_limit_type', type: 'select', label: 'dateLimitType', options: [ [ 'after', 'dateLimitAfter' ], [ 'before', 'dateLimitBefore' ] ] },
-			{ key: 'date_limit_value', type: 'date', label: 'dateLimitValue' }
+			// BK-001: "Typed" o "Calendar"; con "Calendar" le regole del calendario (`date-calendar-editor.js`)
+			// sostituiscono il limite di data, che resta salvato per un eventuale ritorno a "Typed".
+			{ key: 'date_input', type: 'date-input', label: 'dateInput' },
+			{ key: 'date_limit_enabled', type: 'checkbox', label: 'dateLimitEnabled', typedOnly: true },
+			{ key: 'date_limit_type', type: 'select', label: 'dateLimitType', options: [ [ 'after', 'dateLimitAfter' ], [ 'before', 'dateLimitBefore' ] ], typedOnly: true },
+			{ key: 'date_limit_value', type: 'date', label: 'dateLimitValue', typedOnly: true },
+			// BK-022: posti per giorno (vuoto = nessun limite), con o senza calendario.
+			{ key: 'day_places', type: 'day-places', label: 'dayPlaces' }
 		],
 		rating: [
 			{ key: 'rating_mode', type: 'select', label: 'ratingMode', options: [ [ 'stars', 'ratingModeStars' ], [ 'slider', 'ratingModeSlider' ] ] },
@@ -273,6 +281,82 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			{ key: 'source_fields', type: 'field-picker-list', label: 'sourceFieldsTitle' }
 		]
 	};
+
+	/**
+	 * Vero se il form non salva le risposte ("Don't save entries"): senza risposte salvate nessun posto si prende.
+	 *
+	 * @return {boolean}
+	 */
+	function storageDisabled() {
+		var input = document.querySelector( 'input[type="checkbox"][name$="disable_storage"]' );
+
+		return !! ( input && input.checked );
+	}
+
+	/**
+	 * BK-031 — accende "Track the status of entries" nelle impostazioni del form, se è spenta, e lo dice con un avviso
+	 * del builder (QU-C3). Non la spegne mai: il gestore può farlo a mano.
+	 *
+	 * @param {Object} i18n Stringhe.
+	 */
+	function turnOnStatusTracking( i18n ) {
+		var input = document.querySelector( 'input[type="checkbox"][name$="track_status"]' );
+
+		if ( ! input || input.checked ) {
+			return;
+		}
+
+		input.checked = true;
+		input.dispatchEvent( new window.Event( 'change', { bubbles: true } ) );
+
+		if ( 'function' === typeof LFB.notify ) {
+			LFB.notify( 'logicoo-form', { message: i18n.trackStatusOn, type: 'info' } );
+		}
+	}
+
+	/**
+	 * Impostazioni dei posti di un campo a scelta (BK-020…BK-024): interruttore, campo Data e campo Quantità collegati,
+	 * regola "Show places left". I posti di ogni opzione stanno nella colonna "Places" dell'editor delle opzioni.
+	 *
+	 * @param {Object} i18n  Stringhe.
+	 * @param {Object} field Campo.
+	 * @return {string}
+	 */
+	function placesSettingsHtml( i18n, field ) {
+		var p = 'logicoo-form-places-' + field.id;
+		var on = true === field.places_enabled;
+		var show = -1 !== [ 'always', 'below', 'never' ].indexOf( field.places_show ) ? field.places_show : 'below';
+		var below = 'number' === typeof field.places_show_below ? field.places_show_below : 5;
+		var html = '<div class="logicoo-form-settings-field"><label><input type="checkbox" data-key="places_enabled" aria-describedby="' + escAttr( p + '-hint' ) + '"' + ( on ? ' checked' : '' ) + '> ' + esc( i18n.placesEnabled ) + '</label>' +
+			'<p class="description" id="' + escAttr( p + '-hint' ) + '">' + esc( i18n.placesEnabledHint ) + '</p>' +
+			( on && storageDisabled() ? '<p class="logicoo-form-cross-validation-hint">' + esc( i18n.placesNoStorage ) + '</p>' : '' ) +
+			'</div>';
+
+		if ( ! on ) {
+			return html;
+		}
+
+		function selectRow( suffix, key, labelText, optionsHtml, hint ) {
+			var id = p + '-' + suffix;
+
+			return '<div class="logicoo-form-settings-field"><label for="' + escAttr( id ) + '">' + esc( labelText ) + '</label>' +
+				'<select id="' + escAttr( id ) + '" data-key="' + key + '"' + ( hint ? ' aria-describedby="' + escAttr( id + '-hint' ) + '"' : '' ) + '>' + optionsHtml + '</select>' +
+				( hint ? '<p class="description" id="' + escAttr( id + '-hint' ) + '">' + esc( hint ) + '</p>' : '' ) + '</div>';
+		}
+
+		html += selectRow( 'date', 'places_date_field', i18n.placesDateField, fieldSelectOptions( i18n, { fieldTypes: [ 'datemanual' ] }, field.places_date_field, field ), i18n.placesDateFieldHint );
+		html += selectRow( 'qty', 'places_quantity_field', i18n.placesQuantityField, fieldSelectOptions( i18n, { fieldTypes: [ 'quantity', 'text' ] }, field.places_quantity_field, field ), i18n.placesQuantityFieldHint );
+		html += selectRow( 'show', 'places_show', i18n.placesShow, [ [ 'always', 'placesShowAlways' ], [ 'below', 'placesShowBelow' ], [ 'never', 'placesShowNever' ] ].map( function ( o ) {
+			return '<option value="' + o[ 0 ] + '"' + ( o[ 0 ] === show ? ' selected' : '' ) + '>' + esc( i18n[ o[ 1 ] ] ) + '</option>';
+		} ).join( '' ), '' );
+
+		if ( 'below' === show ) {
+			html += '<div class="logicoo-form-settings-field"><label for="' + escAttr( p + '-below' ) + '">' + esc( i18n.placesShowBelowValue ) + '</label>' +
+				'<input type="number" min="1" step="1" id="' + escAttr( p + '-below' ) + '" data-key="places_show_below" value="' + escAttr( String( below ) ) + '"></div>';
+		}
+
+		return html;
+	}
 
 	function renderRow( i18n, spec, value, field ) {
 		// Righe registrate da un addon (`registerTypeRows`): etichette già tradotte, mai chiavi i18n del core.
@@ -339,6 +423,35 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			}
 
 			return modeHtml;
+		}
+
+		// BK-020…BK-024: posti limitati del campo a scelta (righe proprie, etichette collegate ai controlli).
+		if ( 'places' === spec.type ) {
+			return placesSettingsHtml( i18n, field );
+		}
+
+		// BK-022: posti per giorno del campo Data; vuoto resta vuoto (nessun limite), mai 0.
+		if ( 'day-places' === spec.type ) {
+			var dayId = 'logicoo-form-day-places-' + field.id;
+			var dayValue = 'number' === typeof value ? value : '';
+
+			return '<div class="logicoo-form-settings-field"><label for="' + escAttr( dayId ) + '">' + label + '</label>' +
+				'<input type="number" min="0" step="1" id="' + escAttr( dayId ) + '" data-key="' + key + '" value="' + escAttr( String( dayValue ) ) + '" placeholder="' + escAttr( i18n.placesUnlimited ) + '" aria-describedby="' + escAttr( dayId + '-hint' ) + '">' +
+				'<p class="description" id="' + escAttr( dayId + '-hint' ) + '">' + esc( i18n.dayPlacesHint ) + '</p>' +
+				( '' !== dayValue && storageDisabled() ? '<p class="logicoo-form-cross-validation-hint">' + esc( i18n.placesNoStorage ) + '</p>' : '' ) +
+				'</div>';
+		}
+
+		// BK-001: modalità del campo Data, più il contenitore delle regole popolato da `renderPanel()`.
+		if ( 'date-input' === spec.type ) {
+			var calendar = 'calendar' === value;
+			var inputId = 'logicoo-form-date-input-' + field.id;
+
+			return '<div class="logicoo-form-settings-field"><label for="' + escAttr( inputId ) + '">' + label + '</label><select id="' + escAttr( inputId ) + '" data-key="' + key + '">' +
+				'<option value="typed"' + ( calendar ? '' : ' selected' ) + '>' + esc( i18n.dateInputTyped ) + '</option>' +
+				'<option value="calendar"' + ( calendar ? ' selected' : '' ) + '>' + esc( i18n.dateInputCalendar ) + '</option>' +
+				'</select></div>' +
+				( calendar ? '<div id="logicoo-form-date-calendar-container"></div>' : '' );
 		}
 
 		if ( 'textarea' === spec.type ) {
@@ -546,7 +659,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			? textTwoColSubFields( i18n, field, groupId )
 			: ( TYPE_FIELDS[ field.type ] || [] ).filter( function ( spec ) {
 				// QC-003: righe legate a una funzione del form spenta non si mostrano.
-				return ! spec.feature || LFB.Features.isEnabled( spec.feature );
+				return ( ! spec.feature || LFB.Features.isEnabled( spec.feature ) ) && ! ( spec.typedOnly && 'calendar' === field.date_input );
 			} ).map( function ( spec ) {
 				return renderRow( i18n, spec, field[ spec.key ], field );
 			} ).join( '' );
@@ -571,6 +684,12 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 		if ( qtyTiersContainer ) {
 			LFB.Options.renderFieldTiers( qtyTiersContainer, field );
+		}
+
+		var dateCalendarContainer = container.querySelector( '#logicoo-form-date-calendar-container' );
+
+		if ( dateCalendarContainer ) {
+			LFB.DateCalendarEditor.render( dateCalendarContainer, field );
 		}
 
 		var sourceFieldsContainer = container.querySelector( '#logicoo-form-source-fields-container' );
@@ -598,6 +717,15 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 					value = '' === target.value ? 0 : Number( target.value );
 				}
 
+				// BK-022/BK-024: vuoto = nessun limite per giorno; soglia vuota = quella predefinita.
+				if ( 'day_places' === key && '' === target.value.trim() ) {
+					value = '';
+				}
+
+				if ( 'places_show_below' === key && '' === target.value.trim() ) {
+					value = 5;
+				}
+
 				if ( 'date_limit_value' === key ) {
 					if ( '' === target.value.trim() ) {
 						value = '';
@@ -612,7 +740,22 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 					}
 				}
 
+				// BK-007: il vecchio limite di data diventa prima data o orizzonte al passaggio a "Calendar".
+				if ( 'date_input' === key && 'calendar' === value ) {
+					var patch = LFB.DateCalendarEditor.legacyPatch( field );
+
+					Object.keys( patch ).forEach( function ( patchKey ) {
+						LFB.State.updateFieldProperty( field.id, patchKey, patch[ patchKey ] );
+					} );
+				}
+
 				LFB.State.updateFieldProperty( field.id, key, value );
+
+				// BK-031: accendere i posti accende anche gli stati delle risposte, con un avviso.
+				if ( 'places_enabled' === key && true === value ) {
+					turnOnStatusTracking( LFB.cfg.i18n );
+				}
+
 				return;
 			}
 

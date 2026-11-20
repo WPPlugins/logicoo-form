@@ -65,6 +65,54 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	var MAX_TEXT_LENGTH = 200;
 	var columnProviders = [];
 
+	/*
+	 * QU-C1 (core 1.8.0, docs/ARCHITECTURE.md §56.8): controlli del core che un addon dichiara inutili nei form con la
+	 * sua funzione accesa. Elenco chiuso, per ora solo la casella dei prezzi a scaglioni (`tiered`).
+	 */
+	var HIDEABLE_CONTROLS = [ 'tiered' ];
+	var hiddenControls = [];
+
+	/**
+	 * @param {string}        addon    Slug dell'addon.
+	 * @param {Array<string>} controls Controlli da nascondere, fra `HIDEABLE_CONTROLS`; gli altri sono ignorati.
+	 * @param {Object}        [config] `{ feature }`: vale solo con quella funzione accesa.
+	 * @return {boolean} `true` se almeno un controllo è stato registrato.
+	 */
+	function hideControls( addon, controls, config ) {
+		if ( 'string' !== typeof addon || ! ADDON_PATTERN.test( addon ) || ! Array.isArray( controls ) ) {
+			window.console.warn( 'Logicoo Form: hideControls() richiede uno slug /^[a-z0-9-]{1,64}$/ e un elenco di controlli.' );
+			return false;
+		}
+
+		var known = controls.filter( function ( control ) {
+			var ok = -1 !== HIDEABLE_CONTROLS.indexOf( control );
+
+			if ( ! ok ) {
+				window.console.warn( 'Logicoo Form: controllo non nascondibile ignorato:', control );
+			}
+
+			return ok;
+		} );
+
+		if ( ! known.length ) {
+			return false;
+		}
+
+		hiddenControls.push( { addon: addon, controls: known, feature: config && 'string' === typeof config.feature ? config.feature : '' } );
+
+		return true;
+	}
+
+	/**
+	 * @param {string} control Controllo.
+	 * @return {boolean} Un addon con la funzione accesa lo nasconde.
+	 */
+	function controlHidden( control ) {
+		return hiddenControls.some( function ( entry ) {
+			return -1 !== entry.controls.indexOf( control ) && ( '' === entry.feature || LFB.Features.isEnabled( entry.feature ) );
+		} );
+	}
+
 	/**
 	 * @param {string}   addon    Slug dell'addon (id della sua funzione, QC-001).
 	 * @param {Function} provider `( field ) => [ { key, type, label, options? } ]`; `type` fra number, checkbox, text,
@@ -218,6 +266,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 					row.tier_overflow = opt.tier_overflow || 'block';
 				}
 
+				// BK-020: i posti dell'opzione restano anche con "Limited places" spento (il campo li conserva).
+				if ( undefined !== opt.places && null !== opt.places ) {
+					row.places = opt.places;
+				}
+
 				// QC-002: i dati degli addon restano sull'opzione anche se nessun addon li mostra (addon spento).
 				if ( opt.addons && 'object' === typeof opt.addons && ! Array.isArray( opt.addons ) ) {
 					row.addons = opt.addons;
@@ -353,7 +406,25 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		return 1 === count ? i18n.tiersCountOne.replace( '%d', '1' ) : i18n.tiersCountOther.replace( '%d', String( count ) );
 	}
 
-	function optionRowHtml( i18n, opt, idx, isEditingTiers, error, columns ) {
+	/**
+	 * BK-020: colonna "Places" sotto l'opzione, solo con "Limited places" acceso. Vuoto = illimitati.
+	 *
+	 * @param {Object} i18n Stringhe.
+	 * @param {Object} opt  Opzione normalizzata.
+	 * @param {number} idx  Indice.
+	 * @return {string}
+	 */
+	function placesRowHtml( i18n, opt, idx ) {
+		var id = 'logicoo-form-option-places-' + idx;
+		var value = ( undefined === opt.places || null === opt.places ) ? '' : opt.places;
+
+		return '<div class="logicoo-form-option-places-row">' +
+			'<label for="' + escAttr( id ) + '">' + esc( i18n.placesColumn ) + '<span class="screen-reader-text"> ' + esc( ( i18n.placesOptionLabel || '%s' ).replace( '%s', opt.label ) ) + '</span></label>' +
+			'<input type="number" min="0" step="1" id="' + escAttr( id ) + '" data-role="option-places" data-index="' + idx + '" value="' + escAttr( value ) + '" placeholder="' + escAttr( i18n.placesUnlimited ) + '">' +
+			'</div>';
+	}
+
+	function optionRowHtml( i18n, opt, idx, isEditingTiers, error, columns, places ) {
 		var numValue = null === opt.value || undefined === opt.value ? '' : opt.value;
 		var isTiered = 'tiered' === opt.pricing_mode;
 
@@ -374,6 +445,12 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		 * commento gemello in `fields.js::renderRow()`).
 		 */
 		var tieredDisabled = ! isTiered && LFB.State.hasAnySumAllTotal();
+		// QU-C1: un addon dichiara inutile la casella; un'opzione già a scaglioni la conserva, con una riga che lo dice.
+		var tieredHidden = controlHidden( 'tiered' );
+
+		if ( tieredHidden && ! isTiered ) {
+			return '<div class="logicoo-form-option-item" data-option-index="' + idx + '">' + mainRow + ( places ? placesRowHtml( i18n, opt, idx ) : '' ) + addonColumnsHtml( opt, idx, columns || [] ) + '</div>';
+		}
 
 		var toggleRow = '<div class="logicoo-form-option-tiered-row">' +
 			'<label class="logicoo-form-property-row-checkbox"><input type="checkbox" data-role="option-tiered-toggle" data-index="' + idx + '"' + ( isTiered ? ' checked' : '' ) + ( tieredDisabled ? ' disabled' : '' ) + '> ' + esc( i18n.tieredPricingLabel ) + '</label>' +
@@ -382,9 +459,10 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 					'<button type="button" class="button-link" data-role="option-tiers-edit" data-index="' + idx + '">' + esc( isEditingTiers ? i18n.tiersHide : i18n.tiersConfigure ) + '</button>'
 				: '' ) +
 		'</div>' +
-		( tieredDisabled ? '<p class="logicoo-form-cross-validation-hint">' + esc( i18n.tieredPricingDisabledHint ) + '</p>' : '' );
+		( tieredDisabled ? '<p class="logicoo-form-cross-validation-hint">' + esc( i18n.tieredPricingDisabledHint ) + '</p>' : '' ) +
+		( tieredHidden ? '<p class="logicoo-form-cross-validation-hint">' + esc( i18n.tieredPricingNotNeeded ) + '</p>' : '' );
 
-		return '<div class="logicoo-form-option-item" data-option-index="' + idx + '">' + mainRow + addonColumnsHtml( opt, idx, columns || [] ) + toggleRow +
+		return '<div class="logicoo-form-option-item" data-option-index="' + idx + '">' + mainRow + ( places ? placesRowHtml( i18n, opt, idx ) : '' ) + addonColumnsHtml( opt, idx, columns || [] ) + toggleRow +
 			( isEditingTiers ? tiersEditorHtml( i18n, opt, idx, error ) : '' ) +
 		'</div>';
 	}
@@ -432,7 +510,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		var columns = addonColumns( field );
 
 		var rowsHtml = options.map( function ( opt, idx ) {
-			return optionRowHtml( i18n, opt, idx, idx === editState.index, idx === editState.index ? editState.error : null, columns );
+			return optionRowHtml( i18n, opt, idx, idx === editState.index, idx === editState.index ? editState.error : null, columns, true === field.places_enabled );
 		} ).join( '' );
 
 		container.innerHTML = rowsHtml + '<button type="button" class="button" data-role="option-add">' + esc( i18n.addOption ) + '</button>';
@@ -612,6 +690,31 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				return;
 			}
 
+			// BK-020: posti dell'opzione, intero ≥ 0; vuoto = illimitati (il server normalizza comunque).
+			if ( 'option-places' === role ) {
+				var placesRaw = target.value.trim();
+				var placesIdx = parseInt( target.getAttribute( 'data-index' ), 10 );
+				var withPlaces = cloneOptions();
+
+				if ( '' !== placesRaw && ! /^\d+$/.test( placesRaw ) ) {
+					target.setCustomValidity( i18n.placesInvalid );
+					target.reportValidity();
+					return;
+				}
+
+				target.setCustomValidity( '' );
+				withPlaces[ placesIdx ] = Object.assign( {}, withPlaces[ placesIdx ] );
+
+				if ( '' === placesRaw ) {
+					delete withPlaces[ placesIdx ].places;
+				} else {
+					withPlaces[ placesIdx ].places = parseInt( placesRaw, 10 );
+				}
+
+				writeOptions( withPlaces );
+				return;
+			}
+
 			if ( 'tier-min' === role || 'tier-max' === role ) {
 				var boundOptIdx = editState.index;
 				var boundTierIdx = parseInt( target.getAttribute( 'data-tier-index' ), 10 );
@@ -767,5 +870,5 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		};
 	}
 
-	LFB.Options = { render: render, normalize: normalize, tiersAreValid: tiersAreValid, renderFieldTiers: renderFieldTiers, registerColumns: registerColumns };
+	LFB.Options = { render: render, normalize: normalize, tiersAreValid: tiersAreValid, renderFieldTiers: renderFieldTiers, registerColumns: registerColumns, hideControls: hideControls };
 } )( window.LogicooFormBuilder );

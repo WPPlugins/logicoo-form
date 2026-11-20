@@ -203,11 +203,41 @@ window.LogicooFormFormSettings = window.LogicooFormFormSettings || {};
 		document.querySelectorAll( '[data-lf-feature-toggle]' ).forEach( function ( toggle ) {
 			var id = toggle.getAttribute( 'data-lf-feature-toggle' );
 			var settings = document.querySelector( '[data-lf-feature-settings="' + id + '"]' );
+			var panelLink = document.querySelector( '[data-lf-feature-panel="' + id + '"]' );
+
+			function panelTarget() {
+				return panelLink ? document.getElementById( panelLink.getAttribute( 'href' ).slice( 1 ) ) : null;
+			}
 
 			function apply() {
 				if ( settings ) {
 					settings.hidden = ! toggle.checked;
 				}
+
+				// QU-C2: "Open settings" solo con la funzione accesa e le impostazioni dell'addon presenti nella pagina.
+				if ( panelLink ) {
+					panelLink.hidden = ! toggle.checked || ! panelTarget();
+				}
+			}
+
+			if ( panelLink ) {
+				panelLink.addEventListener( 'click', function ( event ) {
+					var target = panelTarget();
+					var bar = document.getElementById( 'wpadminbar' );
+
+					if ( ! target ) {
+						return;
+					}
+
+					event.preventDefault();
+
+					if ( ! target.hasAttribute( 'tabindex' ) && ! /^(a|button|input|select|textarea)$/i.test( target.tagName ) ) {
+						target.setAttribute( 'tabindex', '-1' );
+					}
+
+					window.scrollTo( 0, Math.max( 0, target.getBoundingClientRect().top + window.pageYOffset - ( bar ? bar.offsetHeight : 0 ) - 16 ) );
+					target.focus( { preventScroll: true } );
+				} );
 			}
 
 			apply();

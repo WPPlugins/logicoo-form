@@ -87,7 +87,8 @@
 	color: #b32d2e;
 }
 
-.logicoo-form-notification-conditions {
+.logicoo-form-notification-conditions,
+.logicoo-form-notification-ics {
 	border: 1px solid var(--lf-border);
 	border-radius: var(--lf-radius);
 	background: var(--lf-bg-muted);
@@ -96,7 +97,8 @@
 }
 
 /* Etichetta del gruppo di condizioni nello stile "eyebrow" delle altre sezioni. */
-.logicoo-form-notification-conditions legend {
+.logicoo-form-notification-conditions legend,
+.logicoo-form-notification-ics legend {
 	font-size: 11px;
 	font-weight: 600;
 	letter-spacing: 0.04em;
@@ -154,4 +156,18 @@
 
 .logicoo-form-notifications-noscript {
 	color: var(--lf-danger);
+}
+
+/* BK-040 — gruppo dell'evento di calendario, staccato dalle condizioni che seguono. */
+.logicoo-form-notification-ics {
+	margin-bottom: 12px;
+}
+
+/* Avviso nel gruppo dell'evento (nessun campo Data): testo scuro su fondo chiaro con bordo, non solo colore. */
+.logicoo-form-notification-warning {
+	border-left: 4px solid #dba617;
+	background: #fcf9e8;
+	color: #1e1e1e;
+	padding: 6px 10px;
+	margin: 6px 0;
 }

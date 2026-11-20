@@ -3,7 +3,7 @@
  * Plugin Name:       Logicoo Form
  * Plugin URI:        https://logicoo.dev/wordpress-solutions/logicoo-form/
  * Description:       Advanced multi-step form system, developed by Logicoo.dev.
- * Version:           1.7.0
+ * Version:           1.8.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Logicoo.dev

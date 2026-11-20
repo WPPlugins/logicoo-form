@@ -77,7 +77,7 @@ final class AjaxSubmissionHandler {
 	 * oppure `message` HTML (già passato da `wp_kses_post()`) al posto del messaggio generico. Stesso esito del percorso
 	 * classico (`ClassicSubmissionHandler`).
 	 *
-	 * @param array{message: ?string, redirect: ?string, external: bool}|null $outcome Esito dell'invio.
+	 * @param array{message: ?string, redirect: ?string, external: bool, calendar?: ?string}|null $outcome Esito dell'invio.
 	 * @return array<string, string>
 	 */
 	private static function outcome_payload( ?array $outcome ): array {
@@ -85,6 +85,13 @@ final class AjaxSubmissionHandler {
 			return array( 'redirectUrl' => $outcome['redirect'] );
 		}
 
-		return null !== ( $outcome['message'] ?? null ) ? array( 'message' => $outcome['message'] ) : array();
+		$payload = null !== ( $outcome['message'] ?? null ) ? array( 'message' => $outcome['message'] ) : array();
+
+		// BK-043 — link firmato "Add to calendar".
+		if ( null !== ( $outcome['calendar'] ?? null ) ) {
+			$payload['calendarUrl'] = $outcome['calendar'];
+		}
+
+		return $payload;
 	}
 }

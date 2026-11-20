@@ -108,7 +108,7 @@ final class PdfGenerator {
 				return;
 			}
 
-			$bytes = self::render_pdf( $form_id, $entry_data, $reference, $form_settings );
+			$bytes = self::render_pdf( $form_id, $entry_data, $reference, $form_settings, $entry_id );
 
 			if ( null === $bytes ) {
 				return;
@@ -190,9 +190,10 @@ final class PdfGenerator {
 	 * @param array<string, mixed>   $entry_data    Dati salvati della submission.
 	 * @param string                 $reference     Numero di riferimento.
 	 * @param FormSettingsRepository $form_settings Accesso alle impostazioni per-formulario già risolto dal chiamante.
+	 * @param int                    $entry_id      Id della risposta (`{entry_status}`), 0 se non salvata.
 	 * @return string|null
 	 */
-	private static function render_pdf( int $form_id, array $entry_data, string $reference, FormSettingsRepository $form_settings ): ?string {
+	private static function render_pdf( int $form_id, array $entry_data, string $reference, FormSettingsRepository $form_settings, int $entry_id = 0 ): ?string {
 		/** @var FormRepository $forms */
 		$forms     = Plugin::instance()->container()->get( 'form.repository' );
 		$structure = $forms->get_resolved_structure( $form_id );
@@ -205,10 +206,45 @@ final class PdfGenerator {
 			(string) $form_settings->get( $form_id, 'pdf_header_text' ),
 			(string) $form_settings->get( $form_id, 'pdf_footer_text' ),
 			(int) $form_settings->get( $form_id, 'pdf_logo_id' ),
-			$form_id
+			$form_id,
+			$entry_id
 		);
 
 		return PdfRenderer::render( $html );
+	}
+
+	/**
+	 * BK-034 — PDF di una risposta già salvata per una notifica successiva (conferma, annullamento): rigenerato con i
+	 * dati salvati e lo stato di adesso, in un file temporaneo di sistema che il chiamante cancella dopo l'invio. Il PDF
+	 * salvato con la risposta non cambia.
+	 *
+	 * @param int $entry_id Id della risposta.
+	 * @return string|null Percorso del file temporaneo, `null` se la Generazione PDF è spenta o non riesce.
+	 */
+	public static function for_entry( int $entry_id ): ?string {
+		try {
+			$entry = \LogicooForm\Entries\EntryReader::get( $entry_id );
+
+			if ( null === $entry ) {
+				return null;
+			}
+
+			/** @var FormSettingsRepository $form_settings */
+			$form_settings = Plugin::instance()->container()->get( 'form.settings_repository' );
+
+			if ( '1' !== (string) $form_settings->get( $entry['form_id'], 'pdf_enabled' ) ) {
+				return null;
+			}
+
+			$reference = (string) ( $entry['entry_data'][ \LogicooForm\Support\EntryDataKeys::REFERENCE ] ?? '' );
+			$bytes     = self::render_pdf( $entry['form_id'], $entry['entry_data'], $reference, $form_settings, $entry_id );
+
+			return null === $bytes ? null : self::write_temporary( $bytes );
+		} catch ( \Throwable $e ) {
+			Logger::error( sprintf( 'PDF generation failed for entry #%1$d: %2$s', $entry_id, $e->getMessage() ) );
+
+			return null;
+		}
 	}
 
 	/**
@@ -246,6 +282,24 @@ final class PdfGenerator {
 	 * @return void
 	 */
 	private static function keep_temporarily( int $form_id, string $bytes ): void {
+		$tmp_path = self::write_temporary( $bytes );
+
+		if ( null === $tmp_path ) {
+			return;
+		}
+
+		self::$generated_absolute_path = $tmp_path;
+		self::$generated_for_form_id   = $form_id;
+		self::$generated_is_temporary  = true;
+	}
+
+	/**
+	 * Scrive i byte di un PDF in un file temporaneo di sistema con estensione `.pdf`.
+	 *
+	 * @param string $bytes Bytes del PDF.
+	 * @return string|null Percorso, `null` se il file non si crea o non si scrive (nessun file parziale lasciato).
+	 */
+	private static function write_temporary( string $bytes ): ?string {
 		// `wp_tempnam()` vive in `wp-admin/includes/file.php`, caricato da `admin-ajax.php` ma non
 		// da un invio classico dal frontend: senza questo il PDF mancherebbe in silenzio.
 		if ( ! function_exists( 'wp_tempnam' ) ) {
@@ -256,7 +310,7 @@ final class PdfGenerator {
 		$tmp_path = wp_tempnam( 'logicoo-form-pdf' );
 
 		if ( '' === $tmp_path ) {
-			return;
+			return null;
 		}
 
 		// Il nome del file è anche il nome dell'allegato: `.pdf`, non `.tmp` (un client di posta non lo aprirebbe).
@@ -267,14 +321,13 @@ final class PdfGenerator {
 			$tmp_path = $pdf_path;
 		}
 
-		self::$generated_absolute_path = $tmp_path;
-		self::$generated_for_form_id   = $form_id;
-		self::$generated_is_temporary  = true;
-
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- scrittura in un file temporaneo di sistema (wp_tempnam()), mai un percorso fornito dall'utente: WP_Filesystem non si applica.
 		if ( false === file_put_contents( $tmp_path, $bytes ) ) {
-			// Nessun allegato da un file vuoto o parziale; `discard_temporary()` lo elimina comunque.
-			self::$generated_for_form_id = 0;
+			wp_delete_file( $tmp_path );
+
+			return null;
 		}
+
+		return $tmp_path;
 	}
 }

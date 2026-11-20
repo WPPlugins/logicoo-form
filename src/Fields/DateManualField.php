@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Validation\Rules\DateCalendarRules;
 use LogicooForm\Validation\Rules\DateFormatSupport;
 use LogicooForm\Validation\Rules\DateLimitRule;
 use LogicooForm\Validation\Rules\RealDateRule;
@@ -28,6 +29,11 @@ use LogicooForm\Validation\ValidationResult;
  * campo resta completamente funzionale senza JS, la validazione
  * server-side — anch'essa format-aware, `Validation\Rules\DateFormatSupport`
  * — resta sempre autorevole).
+ *
+ * BK-001…BK-012 (`docs/ARCHITECTURE.md` §56): con `date_input` = `calendar` il campo resta di testo e ha in più il
+ * pulsante "Choose a date" (mostrato da `assets/frontend/js/date-calendar.js`), l'indicazione delle date permesse e
+ * le regole di `Validation\Rules\DateCalendarRules`, che in questa modalità sostituiscono il vecchio limite di data.
+ * Con `date_range` il valore è un intervallo: due date nel formato del campo separate da " – ".
  */
 final class DateManualField extends AbstractField {
 
@@ -58,6 +64,8 @@ final class DateManualField extends AbstractField {
 			'date_limit_enabled' => false,
 			'date_limit_type'    => 'after',
 			'date_limit_value'   => '',
+			// BK-001: "Typed" per i campi nuovi ed esistenti; le regole del calendario valgono solo con "Calendar".
+			'date_input'         => 'typed',
 		);
 	}
 
@@ -69,7 +77,26 @@ final class DateManualField extends AbstractField {
 
 		$value = is_string( $value ) ? trim( $value ) : '';
 
+		if ( DateCalendarRules::is_range( $field ) ) {
+			return $this->validate_text_value( $value, $field, array( new DateCalendarRules() ) );
+		}
+
+		if ( DateCalendarRules::is_calendar( $field ) ) {
+			return $this->validate_text_value( $value, $field, array( new RealDateRule(), new DateCalendarRules() ) );
+		}
+
 		return $this->validate_text_value( $value, $field, array( new RealDateRule(), new DateLimitRule() ) );
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * Un intervallo si salva sempre con il separatore " – ", anche se il visitatore ha scritto un trattino.
+	 */
+	public function sanitize_value( $raw_value, array $field, array $context = array() ) {
+		$value = parent::sanitize_value( $raw_value, $field, $context );
+
+		return is_string( $value ) && DateCalendarRules::is_range( $field ) ? DateCalendarRules::canonical_range( $value ) : $value;
 	}
 
 	/**
@@ -79,20 +106,42 @@ final class DateManualField extends AbstractField {
 		$value  = (string) ( $context['value'] ?? '' );
 		$format = DateFormatSupport::normalize( (string) ( $field['date_format'] ?? '' ) );
 
+		$calendar = DateCalendarRules::is_calendar( $field );
+		$range    = DateCalendarRules::is_range( $field );
+		$example  = DateFormatSupport::example( $format );
+		$pattern  = DateFormatSupport::html_pattern( $format );
+
 		$placeholder = '' !== (string) ( $field['placeholder'] ?? '' )
 			? (string) $field['placeholder']
-			: DateFormatSupport::example( $format );
+			: ( $range ? $example . DateCalendarRules::RANGE_SEPARATOR . $example : $example );
+
+		$input_id = $this->field_input_id( $field );
+		$hint     = $calendar ? DateCalendarRules::hint( $field ) : '';
+		$hint_id  = $input_id . '-hint';
 
 		$input = sprintf(
-			'<input class="logicoo-form-input" type="text" id="%1$s" name="%2$s" value="%3$s" placeholder="%4$s" maxlength="10" autocomplete="off" data-logicoo-form-date-format="%5$s" pattern="%6$s"%7$s>',
-			esc_attr( $this->field_input_id( $field ) ),
+			'<input class="logicoo-form-input" type="text" id="%1$s" name="%2$s" value="%3$s" placeholder="%4$s" maxlength="%8$d" autocomplete="off" data-logicoo-form-date-format="%5$s" pattern="%6$s"%9$s%7$s>',
+			esc_attr( $input_id ),
 			esc_attr( $this->field_name( $field ) ),
 			esc_attr( $value ),
 			esc_attr( $placeholder ),
 			esc_attr( $format ),
-			esc_attr( DateFormatSupport::html_pattern( $format ) ),
-			! empty( $field['required'] ) ? ' required' : ''
+			esc_attr( $range ? $pattern . '(?:\s*[–—]\s*|\s+-\s+)' . $pattern : $pattern ),
+			! empty( $field['required'] ) ? ' required' : '',
+			$range ? 25 : 10,
+			$calendar ? ' data-logicoo-form-date-input="' . ( $range ? 'range' : 'calendar' ) . '"' . ( '' !== $hint ? ' aria-describedby="' . esc_attr( $hint_id ) . '"' : '' ) : ''
 		);
+
+		if ( $calendar ) {
+			// BK-002/BK-003: il pulsante resta nascosto finché `date-calendar.js` non lo prepara; senza JavaScript resta
+			// il campo di testo con l'indicazione delle date permesse.
+			$input = '<div class="logicoo-form-date-calendar">' . $input .
+				'<button type="button" class="logicoo-form-date-calendar__button" data-logicoo-form-date-button hidden>' .
+				'<span class="logicoo-form-date-calendar__icon" aria-hidden="true"></span>' .
+				'<span class="logicoo-form-date-calendar__text">' . esc_html( $range ? __( 'Choose dates', 'logicoo-form' ) : __( 'Choose a date', 'logicoo-form' ) ) . '</span>' .
+				'</button></div>' .
+				( '' !== $hint ? '<p class="logicoo-form-date-hint" id="' . esc_attr( $hint_id ) . '">' . esc_html( $hint ) . '</p>' : '' );
+		}
 
 		return $this->render_wrapper( $field, $input );
 	}

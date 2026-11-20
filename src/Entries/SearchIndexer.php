@@ -37,7 +37,7 @@ final class SearchIndexer {
 	/**
 	 * Versione della costruzione del testo: cambiarla fa ricostruire l'indice.
 	 */
-	public const INDEX_VERSION = '1';
+	public const INDEX_VERSION = '2';
 
 	/**
 	 * Risposte per lotto del recupero.
@@ -68,6 +68,50 @@ final class SearchIndexer {
 	 */
 	public static function register(): void {
 		add_action( self::HOOK, array( self::class, 'run_backfill' ) );
+		// BK-036 — lo stato fa parte del testo delle risposte dei form che tengono gli stati.
+		add_action( 'logicoo_form_entry_status_changed', array( self::class, 'status_changed' ), 20, 2 );
+
+		foreach ( array( 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ) as $hook ) {
+			add_action( $hook, array( self::class, 'form_meta_changed' ), 10, 3 );
+		}
+	}
+
+	/**
+	 * Stato di una risposta cambiato: riga riscritta se il form tiene gli stati.
+	 *
+	 * @param int $entry_id Id della risposta.
+	 * @param int $form_id  Id del form.
+	 * @return void
+	 */
+	public static function status_changed( $entry_id, $form_id ): void {
+		if ( StatusActions::tracking( (int) $form_id ) ) {
+			self::refresh( (int) $entry_id );
+		}
+	}
+
+	/**
+	 * "Track the status of entries" acceso o spento: righe del form da riscrivere (con o senza lo stato).
+	 *
+	 * @param int|int[] $meta_id   Id del meta (non usato).
+	 * @param int       $object_id Id del post.
+	 * @param string    $meta_key  Chiave.
+	 * @return void
+	 */
+	public static function form_meta_changed( $meta_id, $object_id, $meta_key ): void {
+		unset( $meta_id );
+
+		if ( \LogicooForm\Form\FormMetaSchema::meta_key( 'track_status' ) !== $meta_key || ! self::table_ready() ) {
+			return;
+		}
+
+		global $wpdb;
+
+		$table = EntrySearchTable::table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- tabella del plugin, nome interno.
+		$wpdb->query( $wpdb->prepare( "UPDATE `{$table}` SET stale = 1 WHERE form_id = %d", (int) $object_id ) );
+		SearchText::forget_tracking();
+		self::schedule_backfill();
 	}
 
 	/**

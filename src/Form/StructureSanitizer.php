@@ -16,6 +16,8 @@ use LogicooForm\Fields\FieldDescription;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Fields\SectionField;
 use LogicooForm\Support\EntryDataKeys;
+use LogicooForm\Places\PlaceSettings;
+use LogicooForm\Validation\Rules\DateCalendarRules;
 
 /**
  * Applicata da `FormRepository::save_structure()`, unico punto di scrittura
@@ -171,6 +173,22 @@ final class StructureSanitizer {
 		if ( 'section' === $type && isset( $field['label'] ) && is_string( $field['label'] ) ) {
 			$clean['label'] = wp_kses( self::clean_text( $field['label'] ), SectionField::allowed_inline_html() );
 		}
+
+		// BK-005/BK-052: regole del calendario del campo Data con forma fissa, al massimo 200 date escluse.
+		if ( 'datemanual' === $type ) {
+			$calendar = DateCalendarRules::normalize( $clean );
+
+			if ( array_key_exists( 'date_exclusions', $clean ) ) {
+				$clean['date_exclusions'] = $calendar['exclusions'];
+			}
+
+			if ( array_key_exists( 'date_weekdays_off', $clean ) ) {
+				$clean['date_weekdays_off'] = $calendar['weekdays_off'];
+			}
+		}
+
+		// BK-020…BK-024/BK-052: impostazioni dei posti con forma fissa, solo se presenti.
+		$clean = PlaceSettings::normalize( $clean );
 
 		if ( isset( $field['description'] ) && is_string( $field['description'] ) ) {
 			$clean['description'] = FieldDescription::sanitize( self::clean_text( $field['description'] ) );

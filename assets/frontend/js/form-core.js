@@ -268,6 +268,11 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		if ( LFF.DateField ) {
 			LFF.DateField[ container === this.root ? 'init' : 'initIn' ]( container, this.fieldConfigs );
 		}
+
+		// BK-024: posti rimasti, solo per i campi di primo livello (i campi con posti non stanno nei gruppi).
+		if ( LFF.Places && container === this.root ) {
+			LFF.Places.init( this.root, this.baseFieldConfigs );
+		}
 	};
 
 	/**
@@ -1283,7 +1288,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	};
 
 	/**
-	 * @param {Object} result `{reference, redirectUrl?, message?}` restituito da `Submission\AjaxSubmissionHandler`.
+	 * @param {Object} result `{reference, redirectUrl?, message?, calendarUrl?}` restituito da `Submission\AjaxSubmissionHandler`.
 	 * @return {void}
 	 */
 	Controller.prototype.onSuccess = function ( result ) {
@@ -1316,6 +1321,18 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			reference.className = 'logicoo-form-notice-reference';
 			reference.textContent = ( i18n.referenceLabel || 'Reference number:' ) + ' ' + result.reference;
 			container.appendChild( reference );
+		}
+
+		// BK-043 — link firmato "Add to calendar" (stesso indirizzo dello stesso sito, mai inserito come HTML).
+		if ( result.calendarUrl && /^https?:\/\//.test( String( result.calendarUrl ) ) ) {
+			var calendar = document.createElement( 'p' );
+			var link = document.createElement( 'a' );
+			calendar.className = 'logicoo-form-notice-calendar';
+			link.href = String( result.calendarUrl );
+			link.setAttribute( 'download', '' );
+			link.textContent = i18n.calendarLabel || 'Add to calendar';
+			calendar.appendChild( link );
+			container.appendChild( calendar );
 		}
 
 		this.showAjaxNotice( container, 'success' );

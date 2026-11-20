@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Calendar\IcsLink;
+
 /**
  * Dopo un invio classico il visitatore torna alla pagina del form con un solo parametro,
  * `logicoo_form_outcome`, che porta un token casuale di 128 bit (docs/ARCHITECTURE.md §26.6):
@@ -75,6 +77,8 @@ final class ClassicOutcomeStore {
 				'values'       => $result->is_success() ? array() : $result->values(),
 				// QC-006 — messaggio dell'esito ('' = messaggio generico).
 				'message'      => (string) ( $result->outcome()['message'] ?? '' ),
+				// BK-043 — link "Add to calendar" ('' = nessuno).
+				'calendar'     => (string) ( $result->outcome()['calendar'] ?? '' ),
 			),
 			self::TTL
 		);
@@ -86,7 +90,7 @@ final class ClassicOutcomeStore {
 	 * L'esito destinato a questo formulario, se l'URL ne porta il token; cancellato alla lettura.
 	 *
 	 * @param int $form_id Id del formulario che si sta mostrando.
-	 * @return array{form_id: int, success: bool, reference: string, errors: string[], field_errors: array<string, string[]>, values: array<string, mixed>, message: ?string}|null
+	 * @return array{form_id: int, success: bool, reference: string, errors: string[], field_errors: array<string, string[]>, values: array<string, mixed>, message: ?string, calendar: ?string}|null
 	 */
 	public static function take( int $form_id ): ?array {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- il token stesso è il segreto; solo lettura.
@@ -115,6 +119,7 @@ final class ClassicOutcomeStore {
 			'values'       => (array) ( $outcome['values'] ?? array() ),
 			// `null` per un esito salvato prima della 1.4.0: vale ancora il testo del form.
 			'message'      => isset( $outcome['message'] ) ? (string) $outcome['message'] : null,
+			'calendar'     => isset( $outcome['calendar'] ) && is_string( $outcome['calendar'] ) && IcsLink::verify_url( $outcome['calendar'] ) > 0 ? $outcome['calendar'] : null,
 		);
 	}
 }

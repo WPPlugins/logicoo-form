@@ -2060,3 +2060,44 @@ label.logicoo-form-property-row-checkbox:last-of-type {
 .logicoo-form-category-error:empty {
 	display: none;
 }
+
+/* QU-C3 (core 1.8.0): avvisi del builder per gli addon, in testa al builder. */
+.logicoo-form-builder-notices .logicoo-form-builder-notice {
+	margin: 0 0 12px;
+}
+
+.logicoo-form-builder-notices .logicoo-form-builder-notice p {
+	margin: 0.5em 0;
+}
+
+/* BK-004/BK-005: regole del calendario del campo Data (`builder/date-calendar-editor.js`). */
+.logicoo-form-cal-weekdays label {
+	display: inline-block;
+	margin-right: 8px;
+}
+
+.logicoo-form-cal-exclusion {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	align-items: center;
+	padding: 6px 0;
+	border-bottom: 1px solid #dcdcde;
+}
+
+.logicoo-form-cal-exclusions .button[aria-disabled="true"] {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+/* BK-020: colonna "Places" sotto un'opzione (solo con "Limited places"). */
+.logicoo-form-option-places-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 4px 0 8px;
+}
+
+.logicoo-form-option-places-row input[type="number"] {
+	width: 8em;
+}

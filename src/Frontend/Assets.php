@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Places\Availability;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\SaveContinue\SaveProgressHandler;
 use LogicooForm\Settings\SettingsRepository;
@@ -157,7 +158,9 @@ final class Assets {
 		wp_enqueue_script( 'logicoo-form-frontend-validation', $base_url . 'js/validation.js', array( 'logicoo-form-frontend-conditions' ), AssetVersion::for_file( $base_dir . 'js/validation.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-file-upload', $base_url . 'js/file-upload.js', array(), AssetVersion::for_file( $base_dir . 'js/file-upload.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-quantity-stepper', $base_url . 'js/quantity-stepper.js', array(), AssetVersion::for_file( $base_dir . 'js/quantity-stepper.js' ), true );
-		wp_enqueue_script( 'logicoo-form-frontend-date-field', $base_url . 'js/date-field.js', array(), AssetVersion::for_file( $base_dir . 'js/date-field.js' ), true );
+		wp_enqueue_script( 'logicoo-form-frontend-date-calendar', $base_url . 'js/date-calendar.js', array(), AssetVersion::for_file( $base_dir . 'js/date-calendar.js' ), true );
+		wp_enqueue_script( 'logicoo-form-frontend-date-field', $base_url . 'js/date-field.js', array( 'logicoo-form-frontend-date-calendar' ), AssetVersion::for_file( $base_dir . 'js/date-field.js' ), true );
+		wp_enqueue_script( 'logicoo-form-frontend-places', $base_url . 'js/places.js', array( 'logicoo-form-frontend-date-calendar' ), AssetVersion::for_file( $base_dir . 'js/places.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-rating-field', $base_url . 'js/rating-field.js', array(), AssetVersion::for_file( $base_dir . 'js/rating-field.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-signature-field', $base_url . 'js/signature-field.js', array(), AssetVersion::for_file( $base_dir . 'js/signature-field.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-select-search', $base_url . 'js/select-search.js', array(), AssetVersion::for_file( $base_dir . 'js/select-search.js' ), true );
@@ -231,8 +234,24 @@ final class Assets {
 			'action'             => AjaxSubmissionHandler::ACTION,
 			'saveContinueAction' => SaveProgressHandler::ACTION,
 			'refreshNonceAction' => NonceRefreshHandler::ACTION,
+			'availabilityAction' => Availability::ACTION,
 			'i18n'               => self::i18n_strings(),
 			'numberFormat'       => self::number_format_data(),
+			'calendar'           => self::calendar_data(),
+		);
+	}
+
+	/**
+	 * BK-002: lingua dei nomi di giorni e mesi, primo giorno della settimana e fuso del sito per
+	 * `assets/frontend/js/date-calendar.js` (che calcola "oggi" nel fuso del sito, come il server).
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function calendar_data(): array {
+		return array(
+			'locale'      => str_replace( '_', '-', determine_locale() ),
+			'startOfWeek' => (int) get_option( 'start_of_week', 1 ),
+			'timezone'    => wp_timezone_string(),
 		);
 	}
 
@@ -287,6 +306,7 @@ final class Assets {
 			'progressLabel'             => __( 'Form progress', 'logicoo-form' ),
 			'successDefault'            => __( 'Thank you, your message has been sent successfully.', 'logicoo-form' ),
 			'referenceLabel'            => __( 'Reference number:', 'logicoo-form' ),
+			'calendarLabel'             => __( 'Add to calendar', 'logicoo-form' ),
 			'errorDefault'              => __( 'An error occurred. Please check your details and try again.', 'logicoo-form' ),
 			'networkError'              => __( 'Unable to reach the server. Please try again later.', 'logicoo-form' ),
 			'timeoutError'              => __( 'The server is taking too long to respond. Your answers are still in the form: you can submit again safely.', 'logicoo-form' ),
@@ -339,6 +359,35 @@ final class Assets {
 			'dateLimitBefore'           => __( 'The field "{field}" must contain a date earlier than {date}.', 'logicoo-form' ),
 			/* translators: {field}: label of the Date field, {date}: limit date in the dd/mm/yyyy format. */
 			'dateLimitAfter'            => __( 'The field "{field}" must contain a date later than {date}.', 'logicoo-form' ),
+
+			// ---- Calendario del campo Data (BK-002, BK-011; `assets/frontend/js/date-calendar.js`) ---------------
+			'calendarDialog'            => __( 'Choose a date', 'logicoo-form' ),
+			'calendarDialogRange'       => __( 'Choose the start and end dates', 'logicoo-form' ),
+			'calendarPrevMonth'         => __( 'Previous month', 'logicoo-form' ),
+			'calendarNextMonth'         => __( 'Next month', 'logicoo-form' ),
+			'calendarClose'             => __( 'Close', 'logicoo-form' ),
+			'calendarNotAvailable'      => __( 'not available', 'logicoo-form' ),
+			'calendarToday'             => __( 'today', 'logicoo-form' ),
+			// ---- Posti limitati (BK-009, BK-024; `assets/frontend/js/places.js`) -----------------------------------
+			'calendarFullyBooked'       => __( 'fully booked', 'logicoo-form' ),
+			'calendarFullDay'           => __( '{date} is fully booked: choose another date.', 'logicoo-form' ),
+			'placesLeftOne'             => __( '1 place left', 'logicoo-form' ),
+			/* translators: {n}: number of places still free (2 or more). */
+			'placesLeftMany'            => __( '{n} places left', 'logicoo-form' ),
+			'placesFull'                => __( 'Full', 'logicoo-form' ),
+			/* translators: {option}: option label. */
+			'placesChosenFull'          => __( '{option} is full: choose another option.', 'logicoo-form' ),
+			/* translators: {n}: number of places still free. */
+			'placesQuantityMax'         => __( 'Only {n} places are left: choose fewer places.', 'logicoo-form' ),
+			'placesQuantityMaxOne'      => __( 'Only 1 place is left: choose fewer places.', 'logicoo-form' ),
+			'calendarSelected'          => __( 'selected', 'logicoo-form' ),
+			/* translators: {date}: the chosen date. */
+			'calendarChosen'            => __( '{date} chosen.', 'logicoo-form' ),
+			/* translators: {date}: the chosen start date. */
+			'calendarStartChosen'       => __( 'Start date {date}. Now choose the end date.', 'logicoo-form' ),
+			/* translators: {start}: start date, {end}: end date. */
+			'calendarRangeChosen'       => __( '{start} to {end} chosen.', 'logicoo-form' ),
+			'calendarHelp'              => __( 'Arrow keys move between days, Page Up and Page Down change month, Enter chooses, Escape closes.', 'logicoo-form' ),
 
 			// ---- Salva e Continua (SV-002/SV-003) -------------------------------------------------
 			'saveContinueButton'        => __( 'Save and continue later', 'logicoo-form' ),

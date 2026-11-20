@@ -5,28 +5,31 @@ Tags: form builder, contact form, multi-step form, conditional logic, pdf
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Advanced multi-step form builder with conditional logic, calculated totals, PDF generation and a clean entries screen. By Logicoo.dev.
+Multi-step form builder with conditional logic, calculated totals, PDF, bookings with limited places and a clean entries screen. By Logicoo.dev.
 
 == Description ==
 
-Logicoo Form is a form builder for WordPress, developed by Logicoo.dev. Build contact, registration, quote and order forms with a visual builder, split them into several pages, show or hide fields with conditional logic, calculate totals automatically and keep every submission in a dedicated, easy-to-use entries screen.
+Logicoo Form is a form builder for WordPress, developed by Logicoo.dev. Build contact, registration, quote, order and booking forms with a visual builder, split them into several pages, show or hide fields with conditional logic, calculate totals automatically and keep every submission in a dedicated, easy-to-use entries screen.
 
 Every form works with plain HTML first: JavaScript only adds enhancements (step navigation, live summary, drag and drop uploads), so a form can still be filled in and submitted when JavaScript is disabled (except forms that use reCAPTCHA or a digital signature, see the FAQ). The plugin makes no remote calls by default and contains no tracking or telemetry. When it is uninstalled it removes its tables, forms, settings and stored files, unless you choose to keep them.
 
 = Features =
 
 * **Visual form builder** (meta box in the form editor): multiple pages that can be reordered and shown or hidden with conditions, drag and drop field ordering, column widths, AND/OR conditional logic between fields, field descriptions with links and bold or italic text, and a warning before leaving the page with unsaved changes.
-* **Field types**: text, email, textarea, select, checkbox, radio buttons, two-column text, phone number, website (URL), date, time, quantity, rating (stars or slider), total, total quantity, file upload, digital signature, hidden, section, free HTML and repeatable group.
+* **Field types**: text, email, textarea, select, checkbox, radio buttons, two-column text, phone number, website (URL), date (typed or with a calendar, a single day or a date range), time, quantity, rating (stars or slider), total, total quantity, file upload, digital signature, hidden, section, free HTML and repeatable group.
 * **Repeatable groups** (enabled per form): visitors add the same group of fields as many times as they need, for example one block per participant, product or contact, within a minimum and maximum you choose. Each item can be moved, duplicated, collapsed or removed, and each of these buttons except Remove can be hidden per group; the Add button can span the full width. Totals, conditions, notifications, PDF, CSV export, summary and "Save and continue later" handle every item, with an optional subtotal per item. Adding and removing items also works without JavaScript.
 * **Works without JavaScript**: a single server-side submission handler processes AJAX and classic POST submissions in exactly the same way; after an error the form comes back with the answers filled in and each error next to its field. JavaScript progressively adds step navigation, page-by-page validation, the attachment dropzone and the +/- quantity buttons. Forms with reCAPTCHA or a digital signature field require JavaScript.
-* **Email notifications**: several independent notifications per form, with fixed addresses and addresses taken from form fields in the recipient, Cc and Bcc, Reply-To, placeholders (`{field_id}`, `{ref}`, `{all_fields}`, `{summary}`) and AND/OR sending conditions. Uploaded files are attached by default only to notifications sent to fixed addresses; the generated PDF can be attached to any notification.
-* **Entries screen**: paginated list with a search box (it finds words in the answers, the reference and the entry number, and updates the list while you type), filters by form and by category, single and bulk deletion, details window, a direct link to each entry and CSV export. The details window downloads every attachment, signature and PDF of an entry in one ZIP file (requires the PHP zip extension, available on almost every hosting).
+* **Email notifications**: several independent notifications per form, with fixed addresses and addresses taken from form fields in the recipient, Cc and Bcc, Reply-To, placeholders (`{field_id}`, `{ref}`, `{all_fields}`, `{summary}`, `{entry_status}`) and AND/OR sending conditions. Each notification is sent when the entry is saved, when it is confirmed or when it is cancelled. Uploaded files are attached by default only to notifications sent to fixed addresses; the generated PDF can be attached to any notification.
+* **Calendar events (.ics)**: a notification can attach the event of the entry (date and time from the form, title, place and description you choose). Google Calendar, Outlook and Apple Calendar add it as an invitation, and the notification sent when the entry is cancelled removes it. After sending, an optional "Add to calendar" link lets the visitor download the event.
+* **Entries screen**: paginated list with a search box (it finds words in the answers, the reference and the entry number, and updates the list while you type), filters by form, by category and by status, single and bulk deletion, details window, a direct link to each entry and CSV export. The details window downloads every attachment, signature and PDF of an entry in one ZIP file (requires the PHP zip extension, available on almost every hosting).
 * **Numeric values and "Total" field**: assign a numeric value to each option of a select, checkbox or radio field, or a price to a Quantity field; a dedicated Total field sums the selected values (optionally multiplied by a linked Quantity field) with a live preview while the visitor fills in the form. The saved total is always recalculated on the server.
 * **Quantity-based pricing**: price tiers per option or per Quantity field (per unit, progressive or package price), applied automatically in the Total field.
+* **Bookings with limited places**: the Date field can show a calendar with only the days you allow (minimum notice, booking horizon, weekdays off, excluded dates), for a single day or a check-in and check-out range. The options of a select, radio or checkbox field can have a limited number of places, also per day when linked to a Date field, with an optional limit per day and a field for the number of people. Visitors see the places left, and two visitors can never take the last place together: the second one gets a clear message and keeps the answers already given. The entries screen shows the places taken and can rebuild the counters.
+* **Entry statuses** (enabled per form): every entry is Pending, Confirmed or Cancelled. Change the status of one or more entries from the entries screen, with a history of every change; cancelling an entry frees its places. Entries still pending, for example while a payment add-on waits for the payment, can be cancelled automatically after the delay you choose.
 * **Form categories** (off by default, enabled in the Settings): put each form in a category, create categories from the form editor, and filter the form list and the entries by category.
 * **Live summary and review step**: a real-time summary of the values entered, and a review of all answers before the final submission.
 * **PDF generation**: optionally generate a PDF when a form is completed, with logo, custom header and footer text and the form fields (including the signature). Admins can download it from the entries screen and attach it to notification emails.
@@ -41,6 +44,17 @@ Every form works with plain HTML first: JavaScript only adds enhancements (step 
 * **Privacy tools integration**: personal data export and erasure through the native WordPress privacy tools, plus an option not to store the sender's IP address and browser user agent.
 * **Clean uninstall**: removes the plugin tables, all forms (also in the trash), all settings and temporary data, and the protected folder with uploaded files, signatures and PDFs, on every site of a multisite network, with an explicit option to keep the data.
 * **Translation ready**: every visible string uses the `logicoo-form` text domain; the source strings are in English, and translations are delivered by translate.wordpress.org.
+
+= Free add-ons =
+
+These free add-ons by the same author are published in the WordPress.org plugin directory:
+
+* [Logicoo Form Payments & Shop](https://wordpress.org/plugins/logicoo-form-payments-shop/): payments with Stripe and PayPal, one-off or subscriptions, and an optional WooCommerce integration that creates orders from form submissions.
+* [Logicoo Form Address & Autocomplete](https://wordpress.org/plugins/logicoo-form-address-autocomplete/): an Address field with suggestions from Google Maps while the visitor types (with your own API key), and an optional "Use my location" button.
+* [Logicoo Form Quizzes & Scoring](https://wordpress.org/plugins/logicoo-form-quizzes-scoring/): knowledge quizzes, personality tests, lead scoring and self-assessments, with right answers or points, several scores and results.
+* [Logicoo Form Marketing & Automation](https://wordpress.org/plugins/logicoo-form-marketing-automation/): sends the contacts of your forms to Mailchimp, Brevo, Mailjet, ActiveCampaign, HubSpot or Kit after each submission (each service needs its own account).
+
+Logicoo Form works fully on its own: an add-on is only needed if you want its features.
 
 == External services ==
 
@@ -59,6 +73,10 @@ Logicoo Form stores the submissions sent through the forms published on your sit
 The plugin integrates with the native WordPress privacy tools: a personal data export request for an email address finds every entry that contains it or that was sent by that registered user. An erasure request deletes the entries that belong to that person (the address is in the form's identifying email field, by default the first Email field, or the entry was sent by that registered user) and, in entries of other people that mention the address, anonymizes only the address. WordPress keeps a whole personal data export in a single database value: for a person with thousands of entries (roughly 1,500 for every MB of the MySQL `max_allowed_packet` setting) WordPress may leave the later entries out of the export file without showing an error. Raising `max_allowed_packet` avoids it.
 
 Uploaded files, signature images and generated PDFs are stored in a dedicated subfolder (`logicoo-form-private/`) that is never given a public URL: they can only be downloaded from the entries screen by an authenticated administrator with the required capability, or through a download link that an active add-on creates for one file, which works without signing in and expires after the time the add-on sets (at most 30 days). Logicoo Form itself never creates such links. The plugin writes deny-all protection files for Apache (`.htaccess`) and IIS (`web.config`) in that folder and restores them before every write; Nginx ignores those files, and Apache ignores `.htaccess` when the server configuration does not allow it (`AllowOverride None`): in those cases the matching rule shown in the "Status and Support" tab (Nginx or Apache) must be added to the server configuration. The "Check protection" button in that tab tells whether the folder can be read from the web. These files are deleted together with their entry and when the plugin is uninstalled, unless the administrator has chosen to keep the data.
+
+If a form uses limited places, the plugin counts the places taken for each option and day and records which entry took them; the record is deleted with the entry, and the counters and records are removed when the plugin is uninstalled, unless the administrator has chosen to keep the data. If a form uses entry statuses, the status of each entry and a history of its changes (date, previous and new status and, for a change made in the entries screen, the ID of the user who made it) are stored with the entry and deleted with it.
+
+A calendar invitation attached to a notification names the site's sender address as organizer and the visible recipients of that notification (To and Cc, never Bcc) as attendees, and contains only the title, place and description chosen by the administrator. The file is written for a moment in the server's temporary folder and deleted right after sending. The optional "Add to calendar" link shown after sending works for one hour and only for that entry; the file it downloads names no organizer or attendees.
 
 To make entries searchable, the plugin keeps a plain text copy of the values of each entry in a dedicated table. The copy is updated when the entry changes or is anonymized, deleted together with the entry, and removed when the plugin is uninstalled, unless the administrator has chosen to keep the data.
 
@@ -95,13 +113,21 @@ Yes, for every form that has neither reCAPTCHA nor a "Digital signature" field e
 
 The built-in PDF generator (the `dompdf/dompdf` library, bundled with the plugin: no additional download, no network calls) needs the PHP DOM and mbstring extensions, present on almost every hosting; without them no PDF is generated, and the submission is never blocked. If the server also has the PHP **GD** extension (available on almost all modern shared hosting), the generated PDFs embed the form logo and the digital signature as real images. If GD is not available, the document is still generated in full, with a short placeholder text instead of the image: a PDF is never missing and a submission is never blocked for this reason.
 
+= Are there add-ons? =
+
+Yes. Free add-ons published in the WordPress.org directory add payments, address suggestions, quizzes and scoring, and sending contacts to email marketing and CRM services. Each one is listed, with its link, in the "Free add-ons" section of the description.
+
 = Can I accept payments or sell products with my forms? =
 
-Yes, with the free add-on [Logicoo Form Payments & Shop](https://wordpress.org/plugins/logicoo-form-payments-shop/), also published in the WordPress.org directory. It adds Stripe and PayPal payments (one-off and subscriptions) and an optional WooCommerce integration that creates orders from form submissions. Logicoo Form works fully on its own: the add-on is only needed if you want to collect payments.
+Yes, with the free add-on Logicoo Form Payments & Shop, listed in the "Free add-ons" section of the description: Stripe and PayPal payments, one-off or subscriptions, and optional WooCommerce orders created from form submissions.
 
 = Can visitors fill in the same fields several times, for example one block per participant? =
 
 Yes. Turn on "Repeatable fields" in the form's Features settings, add a "Repeatable group" field and put the fields to repeat inside it. You choose the minimum and maximum number of items (the highest maximum is set in the plugin settings: 20, 50 or 100). Items added but left untouched beyond the minimum are not saved. Notifications can list every item (`{all_fields}`) or a single value with `{group_id:N:field_id}` (the form builder shows it ready to copy in the properties of each field of the group); the Reply-To can be an Email field of the group, from the first item or from all items. The entries screen, PDF and CSV export show one section or set of columns per item.
+
+= Can I take bookings for events with limited places? =
+
+Yes. Choose the calendar for a Date field and set the days visitors can pick, give the options of a select, radio or checkbox field a number of places (per day if you link the Date field) and turn on entry statuses in the form settings. Visitors see the places left and get a clear message if the last place is taken while they fill in the form. In the entries screen you confirm or cancel bookings, and a cancelled booking frees its places. Notifications can attach the event to add to the calendar, and send a second email when a booking is cancelled. With the free add-on Logicoo Form Payments & Shop, a booking waiting for its payment keeps its place and is confirmed when the payment succeeds.
 
 = Where can I get support? =
 
@@ -117,8 +143,19 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 6. The Statistics screen: daily submissions, views and conversion rate for one form or all forms.
 7. A repeatable group on the front end: one item per participant, each with its own subtotal and move, duplicate, collapse and remove actions, plus the form total.
 8. A repeatable group in the form builder: add fields to the group and set its options in the field properties.
+9. A booking form: the calendar shows only the days that can be chosen, and each session shows the places left for the chosen date.
+10. Entries of a booking form: the places taken per day and option, with a Recount button, and the status of each entry.
 
 == Changelog ==
+
+= 1.8.0 =
+* New: calendar for the Date field. Choose which days visitors can pick (minimum notice, booking horizon, weekdays off, excluded dates, also every year) and whether they pick one day or a check-in and check-out range, with a minimum and maximum number of nights or days. The rules are checked again when the form is sent, also without JavaScript.
+* New: limited places for the options of select, radio and checkbox fields, also per day of a linked Date field, with an optional limit per day and a field for the number of people. The form shows the places left; when two visitors want the last place at the same moment, only one gets it and the other sees a clear message with the answers kept. The entries screen shows the places taken and a Recount button rebuilds the counters.
+* New: entry statuses (Pending, Confirmed, Cancelled), enabled per form. Change them from the entries screen, one entry or many at a time, filter the list by status and read the history of every change. Cancelling frees the places, restoring takes them again if they are still free, and pending entries can be cancelled automatically after a delay.
+* New: notifications can be sent when the entry is saved, confirmed or cancelled, and use the `{entry_status}` placeholder. The status is also in the CSV export, the PDF and the privacy tools.
+* New: calendar event (.ics) attached to a notification, added as an invitation by Google Calendar, Outlook and Apple Calendar and removed by the notification sent when the entry is cancelled. After sending, an optional "Add to calendar" link lets the visitor download the event for one hour.
+* New: extension points for add-ons: notices in the form builder, hiding the price tiers in the forms of an add-on, a link from the form settings to the add-on panel, and changes to the calendar event before it is written.
+* New: two database tables for the places, created automatically when the plugin is updated. Existing forms do not change until you turn on a calendar, places or statuses.
 
 = 1.7.0 =
 * New: search in Entries. Type words from the answers, the reference or the entry number: the list updates while you type, and with JavaScript disabled the Filter button gives the same result. All words must match, without regard to upper case, lower case or accents. The search works together with the form and category filters; the CSV export keeps following the form and category filters only.
@@ -196,6 +233,9 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.8.0 =
+Bookings with limited places, a calendar for the Date field, entry statuses and calendar events in notifications. Two database tables are added automatically; existing forms do not change.
 
 = 1.7.0 =
 Search in Entries, optional form categories, a Hidden field and new extension points for add-ons. Existing forms and entries are not changed. Adds one database table, created automatically on update.

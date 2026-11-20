@@ -83,7 +83,7 @@ final class FormFeatures {
 	/**
 	 * Funzioni registrate, indicizzate per id: `{ label, description, settings: { chiave: definizione } }`.
 	 *
-	 * @return array<string, array{label: string, description: string, settings: array<string, array<string, mixed>>, required: bool, unavailable: string, config: array{sanitize: callable, version: int}|null}>
+	 * @return array<string, array{label: string, description: string, settings: array<string, array<string, mixed>>, required: bool, panel: string, unavailable: string, config: array{sanitize: callable, version: int}|null}>
 	 */
 	public static function all(): array {
 		$core = array(
@@ -92,6 +92,7 @@ final class FormFeatures {
 				'description' => __( 'Adds the "Repeatable group" field: visitors can add the same group of fields several times (participants, products, contacts…).', 'logicoo-form' ),
 				'settings'    => array(),
 				'required'    => false,
+				'panel'       => '',
 				'unavailable' => '',
 				'config'      => null,
 			),
@@ -364,7 +365,7 @@ final class FormFeatures {
 	 * Definizione dichiarata da un addon, normalizzata; `null` se non utilizzabile.
 	 *
 	 * @param mixed $definition Definizione grezza.
-	 * @return array{label: string, description: string, settings: array<string, array<string, mixed>>, required: bool, unavailable: string, config: array{sanitize: callable, version: int}|null}|null
+	 * @return array{label: string, description: string, settings: array<string, array<string, mixed>>, required: bool, panel: string, unavailable: string, config: array{sanitize: callable, version: int}|null}|null
 	 */
 	private static function normalize_definition( $definition ): ?array {
 		if ( ! is_array( $definition ) || ! is_string( $definition['label'] ?? null ) || '' === $definition['label'] ) {
@@ -390,6 +391,8 @@ final class FormFeatures {
 			'description' => is_string( $definition['description'] ?? null ) ? $definition['description'] : '',
 			'settings'    => $settings,
 			'required'    => true === ( $definition['required'] ?? false ),
+			// QU-C2 (core 1.8.0, docs/ARCHITECTURE.md §56.8): id dell'elemento della pagina con le impostazioni dell'addon.
+			'panel'       => is_string( $definition['panel'] ?? null ) && 1 === preg_match( '/^[A-Za-z][A-Za-z0-9_-]{0,63}$/', $definition['panel'] ) ? $definition['panel'] : '',
 			'unavailable' => is_string( $definition['unavailable'] ?? null ) ? mb_substr( sanitize_text_field( $definition['unavailable'] ), 0, 200 ) : '',
 			'config'      => isset( $definition['config']['sanitize'] ) && is_callable( $definition['config']['sanitize'] )
 				? array(

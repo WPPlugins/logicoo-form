@@ -45,11 +45,20 @@ final class EntryListQuery {
 	private $terms;
 
 	/**
+	 * Stato effettivo richiesto (BK-032), vuoto = tutti.
+	 *
+	 * @var string
+	 */
+	private $status;
+
+	/**
 	 * @param int[]|null                                            $form_ids     Form ammessi.
 	 * @param array{addon: string, key: string, value: string}|null $value_filter Filtro QC-010.
 	 * @param string[]                                              $terms        Termini normalizzati.
+	 * @param string                                                $status       Stato effettivo (`EntryStatus::ALL`), vuoto = tutti.
 	 */
-	public function __construct( ?array $form_ids, ?array $value_filter, array $terms ) {
+	public function __construct( ?array $form_ids, ?array $value_filter, array $terms, string $status = '' ) {
+		$this->status       = in_array( $status, EntryStatus::ALL, true ) ? $status : '';
 		$this->form_ids     = null === $form_ids ? null : array_values( array_unique( array_filter( array_map( 'intval', $form_ids ) ) ) );
 		$this->value_filter = $value_filter;
 		$this->terms        = array_values( $terms );
@@ -71,6 +80,9 @@ final class EntryListQuery {
 		$search  = EntrySearchTable::table_name();
 		$meta    = EntryMetaTable::table_name();
 		$args    = $this->args();
+		// BK-032 — condizione sullo stato scritta per intero (Plugin Check non segue un SQL costruito da un metodo): la
+		// stessa di `EntryStatus::sql_condition()` per ogni stato, nell'ordine di `EntryStatus::ALL`; i valori in args().
+		$status = "( %s = '' OR ( %s = 'pending' AND NOT EXISTS (SELECT 1 FROM `{$meta}` sm WHERE sm.entry_id = e.id AND sm.addon = %s AND sm.meta_key = %s) AND EXISTS (SELECT 1 FROM `{$meta}` sp WHERE sp.entry_id = e.id AND sp.addon = %s AND sp.meta_key LIKE %s AND sp.meta_value = %s) ) OR ( %s = 'confirmed' AND NOT EXISTS (SELECT 1 FROM `{$meta}` sc WHERE sc.entry_id = e.id AND sc.addon = %s AND sc.meta_key = %s AND sc.meta_value = %s) AND ( EXISTS (SELECT 1 FROM `{$meta}` sf WHERE sf.entry_id = e.id AND sf.addon = %s AND sf.meta_key = %s AND sf.meta_value = %s) OR NOT EXISTS (SELECT 1 FROM `{$meta}` sp WHERE sp.entry_id = e.id AND sp.addon = %s AND sp.meta_key LIKE %s AND sp.meta_value = %s) ) ) OR ( %s = 'cancelled' AND EXISTS (SELECT 1 FROM `{$meta}` sc WHERE sc.entry_id = e.id AND sc.addon = %s AND sc.meta_key = %s AND sc.meta_value = %s) ) )";
 
 		// Struttura fissa (Plugin Check, `UnescapedDBParameter`): un filtro spento vale "vero" dentro l'SQL; nella query
 		// entrano solo nomi di tabella e sequenze di segnaposto create qui, ogni valore passa da prepare().
@@ -78,13 +90,13 @@ final class EntryListQuery {
 
 		if ( array() === $this->terms ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- tabelle del plugin; solo nomi interni e segnaposto.
-			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$entries}` e WHERE ( %d = 1 OR e.form_id IN ({$forms}) ) AND ( %d = 0 OR EXISTS (SELECT 1 FROM `{$meta}` m WHERE m.entry_id = e.id AND m.addon = %s AND m.meta_key = %s AND m.meta_value = %s) )", $args ) );
+			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$entries}` e WHERE ( %d = 1 OR e.form_id IN ({$forms}) ) AND ( %d = 0 OR EXISTS (SELECT 1 FROM `{$meta}` m WHERE m.entry_id = e.id AND m.addon = %s AND m.meta_key = %s AND m.meta_value = %s) ) AND {$status}", $args ) );
 		}
 
 		$terms = implode( ' AND ', array_fill( 0, count( $this->terms ), '( s.search_text LIKE %s OR e.id = %d )' ) );
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- vedi sopra.
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$entries}` e LEFT JOIN `{$search}` s ON s.entry_id = e.id WHERE ( %d = 1 OR e.form_id IN ({$forms}) ) AND ( %d = 0 OR EXISTS (SELECT 1 FROM `{$meta}` m WHERE m.entry_id = e.id AND m.addon = %s AND m.meta_key = %s AND m.meta_value = %s) ) AND {$terms}", $args ) );
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$entries}` e LEFT JOIN `{$search}` s ON s.entry_id = e.id WHERE ( %d = 1 OR e.form_id IN ({$forms}) ) AND ( %d = 0 OR EXISTS (SELECT 1 FROM `{$meta}` m WHERE m.entry_id = e.id AND m.addon = %s AND m.meta_key = %s AND m.meta_value = %s) ) AND {$status} AND {$terms}", $args ) );
 	}
 
 	/**
@@ -107,17 +119,20 @@ final class EntryListQuery {
 		$args    = $this->args();
 		$args[]  = $limit;
 		$args[]  = max( 0, $offset );
-		$forms   = implode( ',', array_fill( 0, max( 1, count( (array) $this->form_ids ) ), '%d' ) );
+		// BK-032 — condizione sullo stato scritta per intero (Plugin Check non segue un SQL costruito da un metodo): la
+		// stessa di `EntryStatus::sql_condition()` per ogni stato, nell'ordine di `EntryStatus::ALL`; i valori in args().
+		$status = "( %s = '' OR ( %s = 'pending' AND NOT EXISTS (SELECT 1 FROM `{$meta}` sm WHERE sm.entry_id = e.id AND sm.addon = %s AND sm.meta_key = %s) AND EXISTS (SELECT 1 FROM `{$meta}` sp WHERE sp.entry_id = e.id AND sp.addon = %s AND sp.meta_key LIKE %s AND sp.meta_value = %s) ) OR ( %s = 'confirmed' AND NOT EXISTS (SELECT 1 FROM `{$meta}` sc WHERE sc.entry_id = e.id AND sc.addon = %s AND sc.meta_key = %s AND sc.meta_value = %s) AND ( EXISTS (SELECT 1 FROM `{$meta}` sf WHERE sf.entry_id = e.id AND sf.addon = %s AND sf.meta_key = %s AND sf.meta_value = %s) OR NOT EXISTS (SELECT 1 FROM `{$meta}` sp WHERE sp.entry_id = e.id AND sp.addon = %s AND sp.meta_key LIKE %s AND sp.meta_value = %s) ) ) OR ( %s = 'cancelled' AND EXISTS (SELECT 1 FROM `{$meta}` sc WHERE sc.entry_id = e.id AND sc.addon = %s AND sc.meta_key = %s AND sc.meta_value = %s) ) )";
+		$forms  = implode( ',', array_fill( 0, max( 1, count( (array) $this->form_ids ) ), '%d' ) );
 
 		if ( array() === $this->terms ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- vedi count().
-			return (array) $wpdb->get_results( $wpdb->prepare( "SELECT e.* FROM `{$entries}` e WHERE ( %d = 1 OR e.form_id IN ({$forms}) ) AND ( %d = 0 OR EXISTS (SELECT 1 FROM `{$meta}` m WHERE m.entry_id = e.id AND m.addon = %s AND m.meta_key = %s AND m.meta_value = %s) ) ORDER BY e.id DESC LIMIT %d OFFSET %d", $args ) );
+			return (array) $wpdb->get_results( $wpdb->prepare( "SELECT e.* FROM `{$entries}` e WHERE ( %d = 1 OR e.form_id IN ({$forms}) ) AND ( %d = 0 OR EXISTS (SELECT 1 FROM `{$meta}` m WHERE m.entry_id = e.id AND m.addon = %s AND m.meta_key = %s AND m.meta_value = %s) ) AND {$status} ORDER BY e.id DESC LIMIT %d OFFSET %d", $args ) );
 		}
 
 		$terms = implode( ' AND ', array_fill( 0, count( $this->terms ), '( s.search_text LIKE %s OR e.id = %d )' ) );
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- vedi count().
-		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT e.* FROM `{$entries}` e LEFT JOIN `{$search}` s ON s.entry_id = e.id WHERE ( %d = 1 OR e.form_id IN ({$forms}) ) AND ( %d = 0 OR EXISTS (SELECT 1 FROM `{$meta}` m WHERE m.entry_id = e.id AND m.addon = %s AND m.meta_key = %s AND m.meta_value = %s) ) AND {$terms} ORDER BY e.id DESC LIMIT %d OFFSET %d", $args ) );
+		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT e.* FROM `{$entries}` e LEFT JOIN `{$search}` s ON s.entry_id = e.id WHERE ( %d = 1 OR e.form_id IN ({$forms}) ) AND ( %d = 0 OR EXISTS (SELECT 1 FROM `{$meta}` m WHERE m.entry_id = e.id AND m.addon = %s AND m.meta_key = %s AND m.meta_value = %s) ) AND {$status} AND {$terms} ORDER BY e.id DESC LIMIT %d OFFSET %d", $args ) );
 	}
 
 	/**
@@ -135,6 +150,14 @@ final class EntryListQuery {
 		$args[] = null === $this->value_filter ? '' : $this->value_filter['addon'];
 		$args[] = null === $this->value_filter ? '' : $this->value_filter['key'];
 		$args[] = null === $this->value_filter ? '' : $this->value_filter['value'];
+
+		// BK-032 — condizione sullo stato, sempre presente (spenta con lo stato vuoto), come gli altri filtri.
+		$args[] = $this->status;
+
+		foreach ( EntryStatus::ALL as $state ) {
+			$args[] = $this->status;
+			$args   = array_merge( $args, EntryStatus::sql_condition( $state )['args'] );
+		}
 
 		foreach ( $this->terms as $term ) {
 			$args[] = '%' . $wpdb->esc_like( $term ) . '%';

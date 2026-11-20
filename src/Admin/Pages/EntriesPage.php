@@ -19,7 +19,10 @@ use LogicooForm\Database\EntryRepository;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\ImportExport\CsvEntriesExporter;
 use LogicooForm\Entries\EntryListQuery;
+use LogicooForm\Entries\EntryStatus;
 use LogicooForm\PostType\FormCategoryTaxonomy;
+use LogicooForm\Places\PlacesSummary;
+use LogicooForm\Places\Recount;
 use LogicooForm\Plugin;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Settings\SettingsRepository;
@@ -109,6 +112,13 @@ final class EntriesPage {
 	private const NOTICE_COUNT_ARG = 'logicoo_form_notice_count';
 
 	/**
+	 * Nome del parametro GET delle risposte che un'azione in blocco sugli stati non ha cambiato (BK-032).
+	 *
+	 * @var string
+	 */
+	private const NOTICE_FAILED_ARG = 'logicoo_form_notice_failed';
+
+	/**
 	 * Stato della lista in stampa, per link e campi nascosti (ES-010, FC-006).
 	 *
 	 * @var EntriesListState|null
@@ -129,6 +139,7 @@ final class EntriesPage {
 	 */
 	public static function register(): void {
 		add_action( 'wp_ajax_' . self::LIST_ACTION, array( self::class, 'handle_list' ) );
+		EntriesStatus::register();
 	}
 
 	/**
@@ -186,6 +197,18 @@ final class EntriesPage {
 		// No-op se il parametro del download non è presente; esce internamente (header binario + exit) se lo è.
 		AttachmentDownloadController::maybe_handle();
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- solo marcatore di presenza, il nonce è verificato dentro process_places_recount() prima di qualunque scrittura.
+		if ( isset( $_POST[ PlacesSummary::RECOUNT_FIELD ] ) ) {
+			self::process_places_recount();
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- solo marcatore di presenza, il nonce è verificato dentro process_status_bulk() prima di qualunque scrittura.
+		if ( isset( $_POST[ EntriesStatus::BULK_FIELD ] ) ) {
+			self::process_status_bulk();
+			return;
+		}
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- solo marcatore di presenza, il nonce è verificato dentro process_addon_bulk_action() prima di qualunque azione.
 		if ( isset( $_POST[ EntriesAddons::BULK_ACTION_FIELD ] ) ) {
 			self::process_addon_bulk_action();
@@ -201,6 +224,30 @@ final class EntriesPage {
 		if ( isset( $_GET[ self::DELETE_QUERY_ARG ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- solo marcatore di presenza, il nonce è verificato dentro process_single_delete() prima di qualunque scrittura.
 			self::process_single_delete();
 		}
+	}
+
+	/**
+	 * BK-028 — "Recount" del riepilogo dei posti: nonce del form, capability già verificata da `handle_actions()`.
+	 *
+	 * @return void
+	 */
+	private static function process_places_recount(): void {
+		$form_id = absint( wp_unslash( $_POST[ PlacesSummary::RECOUNT_FIELD ] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- il nonce, legato a questo id, è verificato sulla riga successiva.
+
+		check_admin_referer( PlacesSummary::nonce_action( $form_id ) );
+
+		$done = Recount::form( $form_id );
+
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					self::FILTER_FIELD     => $form_id,
+					self::NOTICE_QUERY_ARG => $done ? 'places_recounted' : 'places_recount_failed',
+				),
+				admin_url( 'edit.php?post_type=' . FormPostType::POST_TYPE . '&page=logicoo-form-entries' )
+			)
+		);
+		exit;
 	}
 
 	/**
@@ -259,6 +306,28 @@ final class EntriesPage {
 	}
 
 	/**
+	 * BK-032 — "Mark as confirmed" e "Cancel" in blocco: stesso nonce del form in blocco, capability già verificata da
+	 * `handle_actions()`, solo le risposte selezionate del form filtrato (o della risposta guardata da sola) e solo se il
+	 * form tiene gli stati.
+	 *
+	 * @return void
+	 */
+	private static function process_status_bulk(): void {
+		check_admin_referer( Nonces::ENTRIES_BULK_DELETE );
+
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verificato dalla riga precedente.
+		$action = sanitize_key( wp_unslash( (string) ( $_POST[ EntriesStatus::BULK_FIELD ] ?? '' ) ) );
+		$ids    = array_values( array_filter( array_map( 'absint', (array) wp_unslash( $_POST[ self::BULK_IDS_FIELD ] ?? array() ) ) ) );
+		$state  = EntriesListState::from_request( $_POST );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		$ids    = in_array( $action, array( 'confirm', 'cancel' ), true ) && EntriesStatus::tracking( $state->form_id ) ? self::ids_of_form( $ids, $state->form_id ) : array();
+		$result = EntriesStatus::apply_bulk( $action, $ids );
+
+		self::redirect_with_notice( 'status_changed', $result['changed'], $state, array( self::NOTICE_FAILED_ARG => $result['failed'] ) );
+	}
+
+	/**
 	 * @param int[] $ids     Id selezionati.
 	 * @param int   $form_id Id del form.
 	 * @return int[] Gli id che esistono e appartengono a `$form_id`, nell'ordine ricevuto.
@@ -305,17 +374,21 @@ final class EntriesPage {
 	}
 
 	/**
-	 * @param string           $notice         `'deleted'` o `'bulk_deleted'`.
-	 * @param int              $count          Numero di risposte effettivamente eliminate.
-	 * @param EntriesListState $state Filtri e ricerca da ritrovare dopo il redirect (ES-010, FC-006).
+	 * @param string             $notice         `'deleted'` o `'bulk_deleted'`.
+	 * @param int                $count          Numero di risposte effettivamente eliminate.
+	 * @param EntriesListState   $state Filtri e ricerca da ritrovare dopo il redirect (ES-010, FC-006).
+	 * @param array<string, int> $extra Argomenti in più dell'avviso.
 	 * @return void
 	 */
-	private static function redirect_with_notice( string $notice, int $count, EntriesListState $state ): void {
+	private static function redirect_with_notice( string $notice, int $count, EntriesListState $state, array $extra = array() ): void {
 		wp_safe_redirect(
 			$state->url(
-				array(
-					self::NOTICE_QUERY_ARG => $notice,
-					self::NOTICE_COUNT_ARG => $count,
+				array_merge(
+					array(
+						self::NOTICE_QUERY_ARG => $notice,
+						self::NOTICE_COUNT_ARG => $count,
+					),
+					$extra
 				)
 			)
 		);
@@ -388,6 +461,9 @@ final class EntriesPage {
 			}
 		}
 
+		// BK-028 — riepilogo dei posti del form filtrato (nessuna stampa per i form senza posti).
+		PlacesSummary::render( $state->form_id );
+
 		$value_filter = null !== $state->value_filter
 			? array(
 				'addon' => $state->value_filter['addon'],
@@ -395,7 +471,7 @@ final class EntriesPage {
 				'value' => $state->value_filter['value'],
 			)
 			: null;
-		$query        = new EntryListQuery( $state->form_ids(), $value_filter, $state->terms() );
+		$query        = new EntryListQuery( $state->form_ids(), $value_filter, $state->terms(), $state->status );
 
 		// AU-M5 — elenco paginato (il totale è un COUNT, mai tutte le righe in memoria).
 		$per_page = self::per_page();
@@ -409,7 +485,7 @@ final class EntriesPage {
 		if ( array() === $entries ) {
 			if ( $state->has_search() ) {
 				$message = __( 'No entries match your search.', 'logicoo-form' );
-			} elseif ( $state->has_category() || null !== $state->value_filter ) {
+			} elseif ( $state->has_category() || null !== $state->value_filter || '' !== $state->status ) {
 				$message = __( 'No entries match the selected filters.', 'logicoo-form' );
 			} else {
 				$message = __( 'No entries received yet.', 'logicoo-form' );
@@ -557,6 +633,33 @@ final class EntriesPage {
 				_n( '%d entry deleted.', '%d entries deleted.', $count, 'logicoo-form' ),
 				$count
 			);
+		} elseif ( 'places_recounted' === $notice ) {
+			$message = __( 'Places recounted from the saved entries.', 'logicoo-form' );
+		} elseif ( 'places_recount_failed' === $notice ) {
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html__( 'The places could not be recounted. Try again in a moment.', 'logicoo-form' ) );
+
+			return;
+		} elseif ( 'status_changed' === $notice ) {
+			$failed = isset( $_GET[ self::NOTICE_FAILED_ARG ] ) ? absint( $_GET[ self::NOTICE_FAILED_ARG ] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- vedi sopra.
+
+			if ( $failed > 0 ) {
+				printf(
+					'<div class="notice notice-warning is-dismissible"><p>%s</p></div>',
+					esc_html(
+						sprintf(
+							/* translators: %d: number of entries whose status did not change. */
+							_n( 'The status of %d entry could not be changed, for example because its places are no longer free. Open the entry to see why.', 'The status of %d entries could not be changed, for example because their places are no longer free. Open each entry to see why.', $failed, 'logicoo-form' ),
+							$failed
+						)
+					)
+				);
+			}
+
+			$message = sprintf(
+				/* translators: %d: number of entries whose status changed. */
+				_n( 'Status changed for %d entry.', 'Status changed for %d entries.', $count, 'logicoo-form' ),
+				$count
+			);
 		} elseif ( 'bulk_action' === $notice ) {
 			$message = sprintf(
 				/* translators: %d: number of selected entries. */
@@ -643,6 +746,7 @@ final class EntriesPage {
 
 		echo '</select> ';
 		self::render_value_filter( $state->form_id, $state->value_filter );
+		EntriesStatus::render_filter( $state );
 		printf( '<button type="submit" class="button">%s</button>', esc_html__( 'Filter', 'logicoo-form' ) );
 
 		if ( $state->is_filtered() ) {
@@ -733,6 +837,13 @@ final class EntriesPage {
 		echo '<th>' . esc_html__( 'Date', 'logicoo-form' ) . '</th>';
 		echo '<th>' . esc_html__( 'IP', 'logicoo-form' ) . '</th>';
 
+		// BK-032 — stato, solo con il filtro per form attivo su un form che tiene gli stati (come le colonne degli addon).
+		$status_column = $filter_form_id > 0 && EntriesStatus::tracking( $filter_form_id );
+
+		if ( $status_column ) {
+			echo '<th>' . esc_html__( 'Status', 'logicoo-form' ) . '</th>';
+		}
+
 		// QC-010 — colonne di un addon, solo con il filtro per form attivo.
 		$columns = EntriesAddons::columns( $filter_form_id );
 
@@ -750,7 +861,7 @@ final class EntriesPage {
 				$field_meta[ $form_id ] = EntryDataFormatter::build_field_meta_map( $form_id, $forms );
 			}
 
-			self::render_row( $entry, $field_meta[ $form_id ], $filter_form_id, $columns );
+			self::render_row( $entry, $field_meta[ $form_id ], $filter_form_id, $columns, $status_column );
 		}
 
 		echo '</tbody></table>';
@@ -793,6 +904,9 @@ final class EntriesPage {
 			esc_html__( 'Delete selected', 'logicoo-form' )
 		);
 
+		// BK-032 — stati in blocco, nello stesso form (stesso nonce).
+		EntriesStatus::render_bulk_buttons( $filter_form_id );
+
 		// QC-010 — azioni in blocco degli addon, nello stesso form (stesso nonce).
 		foreach ( EntriesAddons::bulk_actions( $filter_form_id ) as $action => $label ) {
 			printf(
@@ -811,9 +925,10 @@ final class EntriesPage {
 	 * @param array<string, array<string, mixed>> $field_meta      Mappa prodotta da `Database\EntryDataFormatter::build_field_meta_map()` per il formulario di questa risposta.
 	 * @param int                                 $filter_form_id Filtro attivo, riportato nel link di eliminazione singola.
 	 * @param array<string, string>               $columns        Colonne degli addon (QC-010).
+	 * @param bool                                $status_column  Cella dello stato (BK-032).
 	 * @return void
 	 */
-	private static function render_row( object $entry, array $field_meta, int $filter_form_id, array $columns = array() ): void {
+	private static function render_row( object $entry, array $field_meta, int $filter_form_id, array $columns = array(), bool $status_column = false ): void {
 		$entry_id  = (int) $entry->id;
 		$data      = json_decode( (string) $entry->entry_data, true );
 		$parts     = EntryDataKeys::split( is_array( $data ) ? $data : array() );
@@ -849,6 +964,8 @@ final class EntriesPage {
 				'deleteUrl' => $delete_url,
 				'pdfUrl'    => $pdf_url,
 				'zipUrl'    => $zip_url,
+				// BK-032 — stato, storico e pulsanti, solo per i form che tengono gli stati.
+				'status'    => EntriesStatus::payload( $entry_id, (int) $entry->form_id ),
 			),
 			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
 		);
@@ -878,6 +995,10 @@ final class EntriesPage {
 		printf( '<td>%s</td>', esc_html( $form_title ) );
 		printf( '<td>%s</td>', esc_html( self::format_date( (string) $entry->created_at ) ) );
 		printf( '<td>%s</td>', esc_html( '' !== (string) $entry->user_ip ? (string) $entry->user_ip : '—' ) );
+
+		if ( $status_column ) {
+			printf( '<td data-role="entry-status">%s</td>', esc_html( EntryStatus::label( EntryStatus::get( $entry_id ) ) ) );
+		}
 
 		foreach ( array_keys( $columns ) as $key ) {
 			printf( '<td>%s</td>', esc_html( EntriesAddons::cell( $key, $entry, is_array( $data ) ? $data : array(), $filter_form_id ) ) );

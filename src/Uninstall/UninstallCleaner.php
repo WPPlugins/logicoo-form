@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Database\EntrySearchTable;
+use LogicooForm\Database\PlacesTables;
 use LogicooForm\Entries\SearchIndexer;
 use LogicooForm\PostType\FormCategoryTaxonomy;
 use LogicooForm\Limits\OptionCumulativeTotalStore;
@@ -94,6 +95,7 @@ final class UninstallCleaner {
 		self::drop_saved_progress_table();
 		self::drop_entry_meta_table();
 		self::drop_entry_search_table();
+		PlacesTables::drop();
 		self::drop_jobs_tables();
 		self::delete_all_forms();
 		self::delete_form_categories();
@@ -104,6 +106,7 @@ final class UninstallCleaner {
 		wp_clear_scheduled_hook( SaveContinueScheduler::HOOK );
 		wp_clear_scheduled_hook( JobRunner::HOOK );
 		wp_clear_scheduled_hook( SearchIndexer::HOOK );
+		wp_clear_scheduled_hook( \LogicooForm\Places\Recount::HOOK );
 		ProtectedFileStorage::remove_directory();
 	}
 

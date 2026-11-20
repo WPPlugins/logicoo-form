@@ -23,6 +23,7 @@ use LogicooForm\Admin\Notices;
 use LogicooForm\Admin\FormTemplates;
 use LogicooForm\Admin\UnregisteredFieldsNotice;
 use LogicooForm\Admin\Pages\EntriesPage;
+use LogicooForm\Entries\DateRanges;
 use LogicooForm\Entries\EntryFileLink;
 use LogicooForm\Admin\MetaBoxes\FormCategoryMetaBox;
 use LogicooForm\PostType\FormCategoryTaxonomy;
@@ -43,6 +44,9 @@ use LogicooForm\Frontend\SummaryShortcode;
 use LogicooForm\ImportExport\FormExporter;
 use LogicooForm\Limits\LimitEvaluator;
 use LogicooForm\Pdf\PdfGenerator;
+use LogicooForm\Places\Availability;
+use LogicooForm\Places\Booking;
+use LogicooForm\Places\Recount;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Privacy\PrivacyIntegration;
 use LogicooForm\SaveContinue\ResumeMailer;
@@ -289,10 +293,22 @@ final class Plugin {
 		ClassicSubmissionHandler::register();
 		SaveProgressHandler::register();
 
+		// Priorità 1: le date ISO degli intervalli (BK-008) sono salvate prima di PDF e notifiche.
+		DateRanges::register();
+		// BK-026: posti rilasciati a ogni eliminazione di risposte.
+		Booking::register();
+		// BK-009/BK-024: disponibilità dei posti per la pagina.
+		Availability::register();
+		// BK-028: riallineamento giornaliero dei contatori dei posti.
+		Recount::register();
+		// BK-027: scadenza delle risposte in attesa (coda dei lavori del core).
+		\LogicooForm\Entries\PendingExpiry::register();
+
 		// Priorità 5, esplicitamente prima di `NotificationMailer` (priorità 10 di default): una
 		// notifica che allega il PDF (PD-007) deve trovarlo già generato — vedi il docblock di classe.
 		PdfGenerator::register();
 		NotificationMailer::register();
+		\LogicooForm\Calendar\IcsLink::register();
 
 		PrivacyIntegration::register();
 		FormDeletionCleaner::register();

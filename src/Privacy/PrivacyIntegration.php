@@ -197,6 +197,23 @@ final class PrivacyIntegration {
 				);
 			}
 
+			// BK-036 — stato della prenotazione e storico dei cambi, solo per i form che tengono gli stati. Lo storico
+			// senza i nomi del personale del sito (BK-M4e): data, passaggio e causa sono dati della prenotazione della
+			// persona, chi l'ha fatto no. Una riga per cambio: l'HTML dell'esportazione non conserva gli a capo.
+			if ( \LogicooForm\Entries\StatusActions::tracking( $form_id ) ) {
+				$export_fields[] = array(
+					'name'  => __( 'Status', 'logicoo-form' ),
+					'value' => \LogicooForm\Entries\EntryStatus::label( \LogicooForm\Entries\EntryStatus::get( (int) $entry->id ) ),
+				);
+
+				foreach ( \LogicooForm\Admin\Pages\EntriesStatus::history_lines( (int) $entry->id, false ) as $line ) {
+					$export_fields[] = array(
+						'name'  => __( 'Status change', 'logicoo-form' ),
+						'value' => $line,
+					);
+				}
+			}
+
 			foreach ( array_merge( EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta[ $form_id ], $parts['accessory'] ), EntryDataFormatter::result_rows( $parts['results'] ) ) as $row ) {
 				$export_fields[] = array(
 					'name'  => '' !== $row['label'] ? $row['label'] : $row['id'],

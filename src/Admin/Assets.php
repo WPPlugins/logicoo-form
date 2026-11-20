@@ -199,10 +199,19 @@ final class Assets {
 			true
 		);
 
+		// BK-001…BK-008 (docs/ARCHITECTURE.md §56.2): regole del calendario del campo Data, usate da `fields.js`.
+		wp_enqueue_script(
+			'logicoo-form-builder-date-calendar',
+			$base_url . 'js/builder/date-calendar-editor.js',
+			array( 'logicoo-form-builder-state' ),
+			AssetVersion::for_file( $base_dir . 'js/builder/date-calendar-editor.js' ),
+			true
+		);
+
 		wp_enqueue_script(
 			'logicoo-form-builder-fields',
 			$base_url . 'js/builder/fields.js',
-			array( 'logicoo-form-builder-state', 'logicoo-form-builder-conditions', 'logicoo-form-builder-source-fields', 'logicoo-form-builder-options', 'logicoo-form-builder-description-toolbar' ),
+			array( 'logicoo-form-builder-state', 'logicoo-form-builder-conditions', 'logicoo-form-builder-source-fields', 'logicoo-form-builder-options', 'logicoo-form-builder-description-toolbar', 'logicoo-form-builder-date-calendar' ),
 			AssetVersion::for_file( $base_dir . 'js/builder/fields.js' ),
 			true
 		);
@@ -592,6 +601,16 @@ final class Assets {
 			'ajaxUrl'             => admin_url( 'admin-ajax.php' ),
 			'listAction'          => EntriesPage::LIST_ACTION,
 			'listNonce'           => wp_create_nonce( Nonces::ENTRIES_LIST ),
+			// BK-032 — stato delle prenotazioni nel dettaglio.
+			'statusAction'        => \LogicooForm\Admin\Pages\EntriesStatus::AJAX_ACTION,
+			'statusNonce'         => wp_create_nonce( Nonces::ENTRY_STATUS ),
+			'status'              => __( 'Status', 'logicoo-form' ),
+			'statusHistory'       => __( 'Status history', 'logicoo-form' ),
+			'statusActions'       => __( 'Booking status', 'logicoo-form' ),
+			'statusCancelConfirm' => __( 'Cancel this booking? Its places become free for other people.', 'logicoo-form' ),
+			'bulkCancelConfirm'   => __( 'Cancel the selected bookings? Their places become free for other people.', 'logicoo-form' ),
+			'statusWorking'       => __( 'Saving the status…', 'logicoo-form' ),
+			'statusError'         => __( 'The status could not be saved. Reload the page and try again.', 'logicoo-form' ),
 		);
 	}
 
@@ -765,12 +784,39 @@ final class Assets {
 			'replyTo'                   => __( 'Reply-To', 'logicoo-form' ),
 			'replyToNone'               => __( '— none —', 'logicoo-form' ),
 			'subject'                   => __( 'Subject', 'logicoo-form' ),
-			'subjectHint'               => __( 'Supports {ref} and {field_id}', 'logicoo-form' ),
+			'subjectHint'               => __( 'Supports {ref}, {entry_status} and {field_id}', 'logicoo-form' ),
 			'body'                      => __( 'Message body', 'logicoo-form' ),
-			'bodyHint'                  => __( 'Supports {all_fields}, {summary}, {ref} and {field_id}', 'logicoo-form' ),
+			'bodyHint'                  => __( 'Supports {all_fields}, {summary}, {ref}, {entry_status} and {field_id}', 'logicoo-form' ),
+			// BK-034 — momento d'invio.
+			'sendOn'                    => __( 'When to send', 'logicoo-form' ),
+			'sendOnSaved'               => __( 'When the entry is saved', 'logicoo-form' ),
+			'sendOnConfirmed'           => __( 'When the entry is confirmed', 'logicoo-form' ),
+			'sendOnCancelled'           => __( 'When the entry is cancelled', 'logicoo-form' ),
+			'sendOnHint'                => __( 'An entry is confirmed when it is saved, unless an add-on keeps it pending (for example until payment) or you change its status in Entries. "Cancelled" needs "Track the status of entries" in the form settings. {entry_status} shows the status at the time of sending.', 'logicoo-form' ),
 			// PD-007: allegato PDF opt-in per singola notifica.
 			'attachPdf'                 => __( 'Attach the generated PDF to this notification', 'logicoo-form' ),
 			'attachPdfHint'             => __( 'Only effective if PDF Generation is enabled for this form (Form Settings → PDF Generation) and generation succeeds — otherwise the notification is still sent, without an attachment.', 'logicoo-form' ),
+			// BK-040 — evento di calendario `.ics`.
+			'icsEnabled'                => __( 'Attach a calendar event (.ics)', 'logicoo-form' ),
+			'icsEnabledHint'            => __( 'The event is sent as a calendar invitation from the email address of your notifications: Google Calendar, Outlook and Apple Calendar add it, and a later notification sent when the entry is cancelled removes it. If a recipient answers the invitation, the answer goes to that address.', 'logicoo-form' ),
+			'icsLegend'                 => __( 'Calendar event', 'logicoo-form' ),
+			'icsNoDateField'            => __( 'This form has no Date field. Add one in the builder and update the form to choose it here; until then the notification is sent without the event.', 'logicoo-form' ),
+			'icsDateField'              => __( 'Date field', 'logicoo-form' ),
+			'icsChooseDate'             => __( '— choose a Date field —', 'logicoo-form' ),
+			'icsDateFieldHint'          => __( 'With a date range, the event lasts all day from the first to the last day. Lists the fields of the saved form.', 'logicoo-form' ),
+			'icsTimeField'              => __( 'Start time field', 'logicoo-form' ),
+			'icsLink'                   => __( 'Also offer it on the confirmation page', 'logicoo-form' ),
+			'icsLinkHint'               => __( 'After sending the form, the visitor sees an "Add to calendar" link that downloads this event for one hour. The downloaded file contains no email addresses. If several notifications offer it, the first one that applies to the entry is used.', 'logicoo-form' ),
+			'icsAllDay'                 => __( '— none (all-day event) —', 'logicoo-form' ),
+			'icsEndField'               => __( 'End time field', 'logicoo-form' ),
+			'icsUseDuration'            => __( '— none (use a duration) —', 'logicoo-form' ),
+			'icsDuration'               => __( 'Duration (minutes)', 'logicoo-form' ),
+			'icsTitle'                  => __( 'Event title', 'logicoo-form' ),
+			'icsTitleHint'              => __( 'Empty: the form title.', 'logicoo-form' ),
+			'icsLocation'               => __( 'Location', 'logicoo-form' ),
+			'icsDescription'            => __( 'Description', 'logicoo-form' ),
+			'icsTextsHint'              => __( 'Title, location and description support {ref}, {entry_status} and {field_id}. The event contains only these texts and the date, no other data of the entry.', 'logicoo-form' ),
+			'icsCancelHint'             => __( 'In a notification sent when the entry is cancelled, the file removes the event that earlier notifications added to the recipient\'s calendar.', 'logicoo-form' ),
 			'attachFiles'               => __( 'Files uploaded by the visitor', 'logicoo-form' ),
 			'attachFilesAuto'           => __( 'Attach only if all recipients (including Cc and Bcc) are fixed addresses', 'logicoo-form' ),
 			'attachFilesYes'            => __( 'Always attach', 'logicoo-form' ),
@@ -985,6 +1031,8 @@ final class Assets {
 			// RP-002, RP-003, RP-005 (docs/ARCHITECTURE.md §31.5).
 			'repeaterChildTypes' => RepeaterField::builder_child_types( FieldTypeRegistry::all() ),
 			'repeaterCeiling'    => RepeaterField::ceiling( $settings->get( 'logicoo_form_repeater_ceiling' ) ),
+			// BK-004: giorni della settimana nell'ordine del calendario del sito.
+			'startOfWeek'        => (int) get_option( 'start_of_week', 1 ),
 		);
 	}
 
@@ -1106,6 +1154,10 @@ final class Assets {
 			'optionValueInvalid'           => __( 'The value must be a number (e.g. 5 or -2.5), or empty.', 'logicoo-form' ),
 			// SC-001–SC-007 (docs/ARCHITECTURE.md §15.6): editor delle fasce di prezzo a scaglioni di quantità per opzione.
 			'tieredPricingLabel'           => __( 'Tiered quantity pricing', 'logicoo-form' ),
+			// QU-C1 (docs/ARCHITECTURE.md §56.8): riga sotto un'opzione già a scaglioni in un form dove un addon li dichiara inutili.
+			'tieredPricingNotNeeded'       => __( 'Tiered pricing is usually not needed here.', 'logicoo-form' ),
+			// QU-C3: pulsante di chiusura degli avvisi del builder per gli addon.
+			'noticeDismiss'                => __( 'Dismiss this notice', 'logicoo-form' ),
 			'tiersConfigure'               => __( 'Configure tiers', 'logicoo-form' ),
 			'tiersHide'                    => __( 'Hide tiers', 'logicoo-form' ),
 			'tiersDone'                    => __( 'Done', 'logicoo-form' ),
@@ -1192,6 +1244,72 @@ final class Assets {
 			'dateLimitAfter'               => __( 'After', 'logicoo-form' ),
 			'dateLimitBefore'              => __( 'Before', 'logicoo-form' ),
 			'dateLimitValue'               => __( 'Reference date', 'logicoo-form' ),
+
+			// BK-001…BK-008: modalità e regole del calendario (`builder/date-calendar-editor.js`).
+			'dateInput'                    => __( 'Input', 'logicoo-form' ),
+			'dateInputTyped'               => __( 'Typed', 'logicoo-form' ),
+			'dateInputCalendar'            => __( 'Calendar', 'logicoo-form' ),
+			// ---- Posti limitati (BK-020…BK-024; `fields.js`, `options-editor.js`) ------------------------------
+			'placesEnabled'                => __( 'Limited places', 'logicoo-form' ),
+			'placesEnabledHint'            => __( 'Give each option a number of places in the Places column. A full option stays visible but can no longer be chosen.', 'logicoo-form' ),
+			'placesNoStorage'              => __( 'This form does not save entries (Don\'t save entries), so no places are taken.', 'logicoo-form' ),
+			// BK-031 — gli stati si accendono con i posti.
+			'trackStatusOn'                => __( '"Track the status of entries" is now on in the form settings: you can confirm and cancel bookings in Entries. Save the form to keep it.', 'logicoo-form' ),
+			'placesDateField'              => __( 'Count places per day of', 'logicoo-form' ),
+			'placesDateFieldHint'          => __( 'With a Date field, the places of each option are counted for every day. Without one, they are counted in total.', 'logicoo-form' ),
+			'placesQuantityField'          => __( 'Places taken per entry', 'logicoo-form' ),
+			'placesQuantityFieldHint'      => __( 'For example a "Number of people" field. Without a field, each entry takes 1 place.', 'logicoo-form' ),
+			'placesShow'                   => __( 'Show places left', 'logicoo-form' ),
+			'placesShowAlways'             => __( 'Always', 'logicoo-form' ),
+			'placesShowBelow'              => __( 'Only when few are left', 'logicoo-form' ),
+			'placesShowNever'              => __( 'Never', 'logicoo-form' ),
+			'placesShowBelowValue'         => __( 'Show when fewer places than this are left', 'logicoo-form' ),
+			'placesColumn'                 => __( 'Places', 'logicoo-form' ),
+			/* translators: %s: option label. */
+			'placesOptionLabel'            => __( 'for %s', 'logicoo-form' ),
+			'placesUnlimited'              => __( 'Unlimited', 'logicoo-form' ),
+			'placesInvalid'                => __( 'Enter a whole number of places, or leave it empty for unlimited places.', 'logicoo-form' ),
+			'dayPlaces'                    => __( 'Places per day', 'logicoo-form' ),
+			'dayPlacesHint'                => __( 'Places for each day across all options, for example 30 people a day. Leave it empty for no daily limit.', 'logicoo-form' ),
+			'calWeekdaysOff'               => __( 'Days of the week not available', 'logicoo-form' ),
+			'calWeekdays'                  => array(
+				__( 'Sunday', 'logicoo-form' ),
+				__( 'Monday', 'logicoo-form' ),
+				__( 'Tuesday', 'logicoo-form' ),
+				__( 'Wednesday', 'logicoo-form' ),
+				__( 'Thursday', 'logicoo-form' ),
+				__( 'Friday', 'logicoo-form' ),
+				__( 'Saturday', 'logicoo-form' ),
+			),
+			'calNoticeDays'                => __( 'Minimum notice (days)', 'logicoo-form' ),
+			'calNoticeDaysHint'            => __( '0 = today can be chosen.', 'logicoo-form' ),
+			'calCutoff'                    => __( 'Cutoff time', 'logicoo-form' ),
+			'calCutoffHint'                => __( 'Optional. From this time of day (site time zone), the first date that can be chosen moves one day later.', 'logicoo-form' ),
+			'calStart'                     => __( 'First date that can be chosen', 'logicoo-form' ),
+			'calHorizon'                   => __( 'Last date that can be chosen', 'logicoo-form' ),
+			'calHorizonNone'               => __( 'No limit', 'logicoo-form' ),
+			'calHorizonDays'               => __( 'A number of days from today', 'logicoo-form' ),
+			'calHorizonDate'               => __( 'A fixed date', 'logicoo-form' ),
+			'calHorizonDaysValue'          => __( 'Days from today', 'logicoo-form' ),
+			'calHorizonDateValue'          => __( 'Last date', 'logicoo-form' ),
+			'calExclusions'                => __( 'Dates not available', 'logicoo-form' ),
+			/* translators: %d: position of the unavailable date in the list. */
+			'calExclusionN'                => __( 'Date not available %d', 'logicoo-form' ),
+			'calExclusionFrom'             => __( 'From', 'logicoo-form' ),
+			'calExclusionTo'               => __( 'To (optional)', 'logicoo-form' ),
+			'calExclusionYearly'           => __( 'Every year', 'logicoo-form' ),
+			'calExclusionRemove'           => __( 'Remove', 'logicoo-form' ),
+			'calExclusionAdd'              => __( 'Add a date not available', 'logicoo-form' ),
+			/* translators: 1: number of unavailable dates, 2: maximum number. */
+			'calExclusionsCount'           => __( '%1$d of %2$d dates.', 'logicoo-form' ),
+			'calRange'                     => __( 'Ask for a start date and an end date (check-in / check-out)', 'logicoo-form' ),
+			'calRangeUnit'                 => __( 'Count the length in', 'logicoo-form' ),
+			'calRangeNights'               => __( 'Nights', 'logicoo-form' ),
+			'calRangeDays'                 => __( 'Days', 'logicoo-form' ),
+			'calRangeMin'                  => __( 'Minimum length', 'logicoo-form' ),
+			'calRangeMax'                  => __( 'Maximum length', 'logicoo-form' ),
+			'calRangeZeroHint'             => __( '0 = no limit.', 'logicoo-form' ),
+			'calRangeCheckout'             => __( 'The end date can fall on a day that is not available', 'logicoo-form' ),
 
 			/*
 			 * Stessi msgid del placeholder d'esempio usato lato frontend
