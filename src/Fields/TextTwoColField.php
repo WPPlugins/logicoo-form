@@ -13,6 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Sanitization\SubmittedTextSanitizer;
 use LogicooForm\Validation\ValidationResult;
+use LogicooForm\Validation\Rules\RequiredRule;
 
 /**
  * Tipo di campo testo doppio: esattamente 2 sotto-campi indipendenti
@@ -113,6 +114,26 @@ final class TextTwoColField extends AbstractField implements AcceptsArrayValue {
 		}
 
 		return $sanitized;
+	}
+
+	/**
+	 * VE — messaggi del campo per il catalogo nella pagina (docs/ARCHITECTURE.md §60), gli stessi di `validate()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function client_error_texts( array $field ): array {
+		$texts = array();
+
+		foreach ( (array) ( $field['sub'] ?? array() ) as $sub ) {
+			$sub_id = sanitize_key( (string) ( $sub['id'] ?? '' ) );
+
+			if ( '' !== $sub_id && ! empty( $sub['required'] ) ) {
+				$texts[ 'required__' . $sub_id ] = RequiredRule::message( (array) $sub );
+			}
+		}
+
+		return $texts;
 	}
 
 	/**

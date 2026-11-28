@@ -1,13 +1,12 @@
 /**
  * Formulario frontend — lettura valori dal DOM e validazione client per pagina.
  *
- * **Messaggi nativi** (docs/UX-SPECIFICATION.md §5.2): i messaggi di errore di validazione
- * client restano quelli **nativi del browser** (`reportValidity()`), non un
- * pattern di errore inline custom — più accessibile e testato di un
- * componente scritto da zero, con meno codice da mantenere; la validazione
- * server (`Validation\ServerValidationPipeline`) resta comunque sempre
- * autorevole, questa è solo una comodità per l'utente prima
- * dell'invio.
+ * **Errori nella pagina** (traccia VE, docs/SPECIFICATION.md §60): nessun fumetto nativo del browser
+ * (`reportValidity()`), che è scritto nella lingua del browser e fuori dalla pagina, quindi non traducibile.
+ * `validateScope()` raccoglie **tutti** i campi non validi e i loro messaggi, presi dal catalogo nella pagina
+ * (`error-texts.js`); `form-core.js` li mostra sotto i campi e nel riepilogo, con lo stesso markup degli errori del
+ * server. Lo stato di validità resta quello nativo (`ValidityState`, `setCustomValidity()`). La validazione server
+ * (`Validation\ServerValidationPipeline`) resta sempre autorevole.
  *
  * I campi resi invisibili dalla logica condizionale (`conditions.js`, tramite
  * l'attributo `hidden` sul wrapper `[data-logicoo-form-field]`) sono
@@ -185,10 +184,9 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	/**
-	 * Valida (nativamente) tutti i controlli non nascosti dentro un elemento
-	 * (tipicamente una `.logicoo-form-page`): se il primo controllo non
-	 * valido trovato non è nascosto, mostra il messaggio nativo del browser
-	 * e restituisce `false`.
+	 * Controlla tutti i controlli non nascosti dentro un elemento (tipicamente una `.logicoo-form-page`, o il form) e
+	 * raccoglie gli errori senza mostrarli (VE-002): un messaggio per campo (più messaggi per un campo a due colonne),
+	 * nell'ordine della pagina.
 	 *
 	 * Aggiunge anche `logicoo-form-was-validated` all'elemento validato
 	 * (la pagina su "Avanti", il form intero all'invio) al primo tentativo
@@ -200,9 +198,18 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * "Avanti" riuscito.
 	 *
 	 * @param {HTMLElement} scopeEl Elemento contenitore da validare.
-	 * @return {boolean}
+	 * @return {{valid: boolean, fieldErrors: Object, items: Array<{key: string, messages: string[], control: Element}>}}
+	 *         `fieldErrors` nella forma di `field_errors` di una risposta AJAX (`{ idCampo: string[] }`).
 	 */
 	function validateScope( scopeEl ) {
+		var result = {
+			valid: true,
+			fieldErrors: {},
+			items: []
+		};
+		var byKey  = {};
+		var i18n   = ( window.LogicooFormFrontendData && window.LogicooFormFrontendData.i18n ) || {};
+
 		scopeEl.classList.add( 'logicoo-form-was-validated' );
 
 		Array.prototype.forEach.call( scopeEl.querySelectorAll( '[data-lf-required-choice]' ), syncRequiredChoice );
@@ -211,20 +218,41 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		for ( var i = 0; i < controls.length; i++ ) {
 			var control = controls[ i ];
-			var wrapper = control.closest( '[data-logicoo-form-field]' );
 
-			if ( wrapper && wrapper.hidden ) {
+			if ( control.closest( '[data-logicoo-form-field][hidden]' ) || control.validity.valid ) {
 				continue;
 			}
 
-			if ( ! control.checkValidity() ) {
-				control.reportValidity();
+			var col     = control.closest( '[data-logicoo-form-field]' );
+			var key     = col ? String( col.getAttribute( 'data-logicoo-form-field' ) || '' ) : '';
+			var message = LFF.ErrorTexts
+				? LFF.ErrorTexts.messageFor( control, i18n.errorDefault )
+				: String( ( control.validity.customError && control.validationMessage ) || i18n.errorDefault || '' );
+			var item    = byKey[ key ];
 
-				return false;
+			if ( ! item ) {
+				item = byKey[ key ] = {
+					key: key,
+					messages: [],
+					control: control
+				};
+				result.items.push( item );
+			}
+
+			if ( '' !== message && -1 === item.messages.indexOf( message ) ) {
+				item.messages.push( message );
 			}
 		}
 
-		return true;
+		result.items.forEach( function ( entry ) {
+			if ( '' !== entry.key ) {
+				result.fieldErrors[ entry.key ] = entry.messages;
+			}
+		} );
+
+		result.valid = 0 === result.items.length;
+
+		return result;
 	}
 
 	/**
@@ -234,7 +262,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * contenitore `[data-lf-required-choice]` chiede invece "almeno una": se
 	 * nessuna casella è spuntata, la prima riceve il messaggio del form con
 	 * `setCustomValidity()`, così il ciclo di `validateScope()` la trova non
-	 * valida e mostra il fumetto nativo; altrimenti il messaggio si toglie. Un
+	 * valida; il testo è il messaggio "obbligatorio" del catalogo del campo (VE). Altrimenti il messaggio si toglie. Un
 	 * gruppo in un campo nascosto dalle condizioni viene solo ripulito.
 	 *
 	 * @param {HTMLElement} groupEl Contenitore `.logicoo-form-choice-group`.
@@ -255,7 +283,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		} ) ) {
 			var i18n = ( window.LogicooFormFrontendData && window.LogicooFormFrontendData.i18n ) || {};
 
-			message = i18n.checkboxRequired || 'Please select at least one option.';
+			message = ( LFF.ErrorTexts && LFF.ErrorTexts.text( groupEl, 'required' ) ) || i18n.checkboxRequired || 'Please select at least one option.';
 		}
 
 		boxes[ 0 ].setCustomValidity( message );

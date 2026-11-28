@@ -12,8 +12,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Email\PlaceholderReplacer;
+use LogicooForm\Entries\EntryReader;
 use LogicooForm\Form\FormFeatures;
 use LogicooForm\Logging\Logger;
+use LogicooForm\Support\EntryDataKeys;
 
 /**
  * Raccoglie i risultati degli addon con il filtro `logicoo_form_entry_results` e li riduce alla forma salvata in
@@ -96,6 +98,31 @@ final class EntryResults {
 		}
 
 		return $results;
+	}
+
+	/**
+	 * UR-C9: dati di `logicoo_form_after_submission` con i risultati attuali della risposta salvata, compresi quelli che
+	 * un addon ha aggiunto con `EntryWriter::add_results()` dopo il salvataggio (priorità 6–8, prima di PDF e notifiche).
+	 * I valori dei campi restano quelli dell'invio; senza una risposta salvata (`disable_storage`) i dati non cambiano.
+	 *
+	 * @param int                  $entry_id   Id della risposta, `0` se non salvata.
+	 * @param array<string, mixed> $entry_data Dati passati all'hook.
+	 * @return array<string, mixed>
+	 */
+	public static function with_saved( int $entry_id, array $entry_data ): array {
+		$entry = $entry_id > 0 ? EntryReader::get( $entry_id ) : null;
+
+		if ( null === $entry ) {
+			return $entry_data;
+		}
+
+		$saved = $entry['entry_data'][ EntryDataKeys::RESULTS ] ?? null;
+
+		if ( is_array( $saved ) && array() !== $saved ) {
+			$entry_data[ EntryDataKeys::RESULTS ] = $saved;
+		}
+
+		return $entry_data;
 	}
 
 	/**

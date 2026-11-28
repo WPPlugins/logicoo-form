@@ -29,12 +29,7 @@ final class RealDateRule implements RuleInterface {
 		$format = DateFormatSupport::normalize( (string) ( $field['date_format'] ?? '' ) );
 
 		if ( 1 !== preg_match( DateFormatSupport::regex( $format ), $value ) ) {
-			return sprintf(
-				/* translators: 1: field label, 2: expected format (e.g. dd/mm/yyyy). */
-				__( 'The field "%1$s" must be in the %2$s format.', 'logicoo-form' ),
-				(string) ( $field['label'] ?? '' ),
-				DateFormatSupport::example( $format )
-			);
+			return self::format_message( $field );
 		}
 
 		if ( ! self::should_check_real_date( $field ) ) {
@@ -47,6 +42,44 @@ final class RealDateRule implements RuleInterface {
 			return null;
 		}
 
+		return self::real_message( $field );
+	}
+
+	/**
+	 * VE — testi della regola per questo campo, senza un valore da controllare (catalogo dei messaggi nella pagina,
+	 * `Frontend\ErrorTexts`, docs/ARCHITECTURE.md §60): codice → messaggio, gli stessi che restituisce `check()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function messages( array $field ): array {
+		$messages = array( 'date_format' => self::format_message( $field ) );
+
+		if ( self::should_check_real_date( $field ) ) {
+			$messages['real_date'] = self::real_message( $field );
+		}
+
+		return $messages;
+	}
+
+	/**
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return string
+	 */
+	public static function format_message( array $field ): string {
+		return sprintf(
+			/* translators: 1: field label, 2: expected format (e.g. dd/mm/yyyy). */
+			__( 'The field "%1$s" must be in the %2$s format.', 'logicoo-form' ),
+			(string) ( $field['label'] ?? '' ),
+			DateFormatSupport::example( DateFormatSupport::normalize( (string) ( $field['date_format'] ?? '' ) ) )
+		);
+	}
+
+	/**
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return string
+	 */
+	public static function real_message( array $field ): string {
 		return sprintf(
 			/* translators: %s: field label. */
 			__( 'The field "%s" must contain a real, valid date.', 'logicoo-form' ),

@@ -400,25 +400,116 @@ final class DateCalendarRules implements RuleInterface {
 	 * @return string
 	 */
 	private static function message( array $messages, string $reason, string $iso, array $config, array $window, string $format, bool $in_range ): string {
-		if ( 'before' === $reason ) {
-			$key = $window['notice'] && $config['notice_days'] > 0 ? 'notice' : 'from';
+		$key = self::message_key( $reason, $iso, $config, $window, $in_range );
 
-			return str_replace( '{date}', self::display( $window['start'], $format ), $messages[ $key ] );
+		if ( 'from' === $key ) {
+			return str_replace( '{date}', self::display( $window['start'], $format ), $messages['from'] );
 		}
 
-		if ( 'after' === $reason ) {
+		if ( 'until' === $key ) {
 			return str_replace( '{date}', self::display( $window['end'], $format ), $messages['until'] );
 		}
 
+		if ( 0 === strpos( $key, 'weekday_' ) ) {
+			return $messages['weekday'][ (int) substr( $key, 8 ) ];
+		}
+
+		return $messages[ $key ];
+	}
+
+	/**
+	 * VE — quale messaggio per un giorno non permesso (docs/ARCHITECTURE.md §60.2): una data compare nella frase solo
+	 * se è fissata nella configurazione (inizio o fine in una data precisa), mai se dipende da "oggi" (preavviso,
+	 * orizzonte in giorni), così il testo preparato nella pagina non invecchia in una pagina in cache e browser e
+	 * server dicono la stessa cosa. Nessuna data scelta dal visitatore nel testo.
+	 *
+	 * @param string               $reason   Motivo da `day_reason()`.
+	 * @param string               $iso      Giorno non permesso.
+	 * @param array<string, mixed> $config   Configurazione normalizzata.
+	 * @param array<string, mixed> $window   Finestra delle date permesse.
+	 * @param bool                 $in_range Il giorno è dentro un intervallo.
+	 * @return string `from`, `notice`, `later`, `until`, `earlier`, `in_range`, `weekday_{0-6}` o `excluded`.
+	 */
+	public static function message_key( string $reason, string $iso, array $config, array $window, bool $in_range ): string {
+		if ( 'before' === $reason ) {
+			if ( '' !== $config['start'] && $window['start'] === $config['start'] ) {
+				return 'from';
+			}
+
+			return $config['notice_days'] > 0 ? 'notice' : 'later';
+		}
+
+		if ( 'after' === $reason ) {
+			return 'date' === $config['horizon_type'] ? 'until' : 'earlier';
+		}
+
 		if ( $in_range ) {
-			return str_replace( '{date}', self::display( $iso, $format ), $messages['in_range'] );
+			return 'in_range';
 		}
 
-		if ( 'weekday' === $reason ) {
-			return $messages['weekday'][ self::weekday( $iso ) ];
+		return 'weekday' === $reason ? 'weekday_' . self::weekday( $iso ) : 'excluded';
+	}
+
+	/**
+	 * VE — testi del campo per il catalogo dei messaggi nella pagina (`Frontend\ErrorTexts`): codice → messaggio
+	 * completo, con le sole date fissate nella configurazione.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function messages_for_page( array $field ): array {
+		if ( ! self::is_calendar( $field ) ) {
+			return array();
 		}
 
-		return str_replace( '{date}', self::display( $iso, $format ), $messages['excluded'] );
+		$config   = self::normalize( $field );
+		$format   = DateFormatSupport::normalize( (string) ( $field['date_format'] ?? '' ) );
+		$messages = self::messages( $field, $config );
+		$texts    = array(
+			'cal_later'    => $messages['later'],
+			'cal_excluded' => $messages['excluded'],
+			'cal_full_day' => $messages['full_day'],
+		);
+
+		if ( '' !== $config['start'] ) {
+			$texts['cal_from'] = str_replace( '{date}', self::display( $config['start'], $format ), $messages['from'] );
+		}
+
+		if ( $config['notice_days'] > 0 ) {
+			$texts['cal_notice'] = $messages['notice'];
+		}
+
+		if ( 'date' === $config['horizon_type'] && '' !== (string) $config['horizon'] ) {
+			$texts['cal_until'] = str_replace( '{date}', self::display( (string) $config['horizon'], $format ), $messages['until'] );
+		} elseif ( 'days' === $config['horizon_type'] ) {
+			$texts['cal_earlier'] = $messages['earlier'];
+		}
+
+		foreach ( $config['weekdays_off'] as $weekday ) {
+			$texts[ 'cal_weekday_' . (int) $weekday ] = $messages['weekday'][ (int) $weekday ];
+		}
+
+		if ( $config['range'] ) {
+			$texts['range_format'] = $messages['range_format'];
+			$texts['cal_in_range'] = $messages['in_range'];
+			$texts['too_long']     = $messages['too_long'];
+
+			if ( 'nights' === $config['range_unit'] ) {
+				$texts['range_after'] = $messages['range_after'];
+			} else {
+				$texts['range_on_or_after'] = $messages['range_on_or_after'];
+			}
+
+			if ( $config['range_min'] > 0 ) {
+				$texts['range_min'] = $messages['range_min'];
+			}
+
+			if ( $config['range_max'] > 0 ) {
+				$texts['range_max'] = $messages['range_max'];
+			}
+		}
+
+		return $texts;
 	}
 
 	/**
@@ -445,19 +536,19 @@ final class DateCalendarRules implements RuleInterface {
 
 		return array(
 			'notice'            => sprintf(
-				/* translators: 1: first available date, 2: number of days of notice. */
-				_n( 'Choose a date from %1$s: bookings need %2$d day\'s notice.', 'Choose a date from %1$s: bookings need %2$d days\' notice.', max( 1, $notice ), 'logicoo-form' ),
-				'{date}',
+				/* translators: %d: number of days of notice. */
+				_n( 'Choose a later date: bookings need %d day\'s notice.', 'Choose a later date: bookings need %d days\' notice.', max( 1, $notice ), 'logicoo-form' ),
 				$notice
 			),
-			/* translators: %s: first available date. */
+			/* translators: %s: first available date (fixed in the form settings). */
 			'from'              => sprintf( __( 'Choose a date from %s.', 'logicoo-form' ), '{date}' ),
-			/* translators: %s: last available date. */
+			'later'             => __( 'Choose a later date.', 'logicoo-form' ),
+			/* translators: %s: last available date (fixed in the form settings). */
 			'until'             => sprintf( __( 'Choose a date until %s.', 'logicoo-form' ), '{date}' ),
-			/* translators: %s: a date that is not available. */
-			'in_range'          => sprintf( __( '%s is not available: choose dates that do not include it.', 'logicoo-form' ), '{date}' ),
-			/* translators: %s: a date that is not available. */
-			'excluded'          => sprintf( __( '%s is not available: choose another day.', 'logicoo-form' ), '{date}' ),
+			'earlier'           => __( 'Choose an earlier date.', 'logicoo-form' ),
+			'in_range'          => __( 'Your dates include a day that is not available: choose dates that do not include it.', 'logicoo-form' ),
+			'excluded'          => __( 'This date is not available: choose another day.', 'logicoo-form' ),
+			'full_day'          => __( 'This date is fully booked: choose another date.', 'logicoo-form' ),
 			'weekday'           => $weekdays,
 			'range_format'      => sprintf(
 				/* translators: 1: field label, 2: expected format of the two dates (e.g. dd/mm/yyyy – dd/mm/yyyy). */

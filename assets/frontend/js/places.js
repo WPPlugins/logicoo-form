@@ -167,7 +167,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			var target = 'OPTION' === control.tagName ? control.parentNode : control;
 
 			if ( chosen && 'function' === typeof target.setCustomValidity ) {
-				target.setCustomValidity( full ? ( i18n.placesChosenFull || '{option}' ).replace( '{option}', control.value ) : '' );
+				target.setCustomValidity( full ? ( ( LFF.ErrorTexts && LFF.ErrorTexts.text( target, 'places_full' ) ) || ( i18n.placesChosenFull || '{option}' ).replace( '{option}', control.value ) ) : '' );
 			} else if ( ! chosen && 'OPTION' !== control.tagName && 'function' === typeof control.setCustomValidity ) {
 				control.setCustomValidity( '' );
 			}
@@ -239,7 +239,8 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var message = '';
 
 		if ( null !== max && max > 0 && ! isNaN( value ) && value > max ) {
-			message = 1 === max ? ( i18n.placesQuantityMaxOne || '' ) : ( i18n.placesQuantityMax || '{n}' ).replace( '{n}', String( max ) );
+			message = ( LFF.ErrorTexts && LFF.ErrorTexts.text( this.qtyInput, 'places_qty' ) ) ||
+				( 1 === max ? ( i18n.placesQuantityMaxOne || '' ) : ( i18n.placesQuantityMax || '{n}' ).replace( '{n}', String( max ) ) );
 		}
 
 		this.qtyInput.setCustomValidity( message );

@@ -13,9 +13,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Database\EntryRepository;
 use LogicooForm\Database\SaveContinueRepository;
+use LogicooForm\Entries\EntryWriter;
 use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Fields\RepopulatableInterface;
+use LogicooForm\Fields\SensitiveFields;
 use LogicooForm\Fields\UnregisteredFields;
 use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
@@ -292,6 +294,9 @@ final class SubmissionController {
 	 * @return SubmissionResult
 	 */
 	public function process( SubmissionRequest $request ): SubmissionResult {
+		// UR-C1 — nessun valore sensibile di un invio precedente nella stessa richiesta.
+		SensitiveValues::clear();
+
 		$form_id = $request->form_id();
 		$form    = $form_id > 0 ? get_post( $form_id ) : null;
 
@@ -314,6 +319,16 @@ final class SubmissionController {
 			return $this->replayed_result( $previous, $form_id );
 		}
 
+		$disable_storage = '1' === (string) $this->form_settings->get( $form_id, 'disable_storage' );
+
+		// UR-C7 — un addon può trasformare l'invio nella modifica di una risposta esistente dello stesso form (i
+		// controlli di accesso sono suoi). Una risposta non valida ferma l'invio: mai una risposta nuova al suo posto.
+		$edit = SubmissionEdit::target( $form_id, $request, $disable_storage );
+
+		if ( false === $edit ) {
+			return SubmissionResult::failure_with_input( array( self::generic_error() ), array(), $this->request_values( $form_id, $request ) );
+		}
+
 		// Pre-controllo non autoritativo (evita reCAPTCHA e upload quando il limite è già raggiunto): la decisione
 		// vale solo dentro la sezione serializzata più sotto.
 		if ( $this->rate_limiter->is_blocked( $request->ip(), $form_id ) ) {
@@ -330,7 +345,8 @@ final class SubmissionController {
 			AnonymousSessionToken::resolve();
 		}
 
-		$early_stop = $this->limit_evaluator->check_early( $limits, $form_id, $request );
+		// UR-C7 — una modifica non è un invio nuovo: le regole di limite del form non si applicano.
+		$early_stop = null === $edit ? $this->limit_evaluator->check_early( $limits, $form_id, $request ) : null;
 
 		if ( null !== $early_stop ) {
 			return $this->blocked_result( $early_stop, $form_id, $request );
@@ -379,13 +395,18 @@ final class SubmissionController {
 			return SubmissionResult::failure_with_input( array( self::recaptcha_error() ), array(), $this->request_values( $form_id, $request ) );
 		}
 
+		// UR-C7 — File e Firma di primo livello lasciati vuoti in una modifica conservano i file salvati: niente
+		// validazione, upload né raccolta per loro.
+		$kept           = null === $edit ? array() : SubmissionEdit::kept_ids( $visible_fields, $edit['stored'], $submitted, $request );
+		$checked_fields = array() === $kept ? $visible_fields : array_diff_key( $visible_fields, array_flip( $kept ) );
+
 		// AP-001 — dati in più dei tipi degli addon: solo nel contesto, mai in `submitted` né salvati.
-		$extra_inputs = ExtraInputs::collect( $visible_fields, $request );
-		$validation   = $this->validation_pipeline->validate_fields( $visible_fields, $fields_by_id, $submitted, $extra_inputs );
+		$extra_inputs = ExtraInputs::collect( $checked_fields, $request );
+		$validation   = $this->validation_pipeline->validate_fields( $checked_fields, $fields_by_id, $submitted, $extra_inputs );
 		$errors       = $validation->is_valid() ? array() : $validation->errors();
 		$field_errors = $validation->is_valid() ? array() : $validation->field_errors();
 
-		$uploaded_files = $this->process_file_fields( $visible_fields, $request, $errors, $field_errors );
+		$uploaded_files = $this->process_file_fields( $checked_fields, $request, $errors, $field_errors );
 
 		// M-17 — senza JavaScript il form si ripresenta con questi valori e gli errori accanto ai campi.
 		$values = self::repopulation_values( $visible_fields, $fields_by_id, $submitted );
@@ -399,9 +420,20 @@ final class SubmissionController {
 			return SubmissionResult::failure_with_input( $errors, $field_errors, $values );
 		}
 
+		// UR-C1 — valori sensibili già validati, in memoria per i filtri e le azioni di questo invio; mai nei dati.
+		SensitiveValues::capture( $visible_fields, $submitted );
+
 		$reference  = ReferenceNumberGenerator::generate( (string) wp_date( 'Ymd' ) );
-		$entry_data = RepeaterExpander::fold( EntryDataCollector::collect( $visible_fields, $fields_by_id, $submitted, $uploaded_files, $extra_inputs ), $fields_by_id );
+		$entry_data = RepeaterExpander::fold( EntryDataCollector::collect( $checked_fields, $fields_by_id, $submitted, $uploaded_files, $extra_inputs ), $fields_by_id );
 		$entry_data = RepeaterField::add_subtotals( $entry_data, $fields_by_id, $submitted );
+
+		foreach ( $kept as $kept_id ) {
+			$entry_data[ $kept_id ] = $edit['stored'][ $kept_id ];
+		}
+
+		if ( null !== $edit && '' !== $edit['reference'] ) {
+			$reference = $edit['reference'];
+		}
 
 		// QC-004 — risultati degli addon, calcolati sui valori già validati e compresi nel limite D-04.
 		$results = EntryResults::collect(
@@ -443,8 +475,6 @@ final class SubmissionController {
 			self::log_lock_unavailable();
 		}
 
-		$disable_storage = '1' === (string) $this->form_settings->get( $form_id, 'disable_storage' );
-
 		try {
 			$previous = $this->idempotency->find( $form_id, $idempotency_key );
 
@@ -457,11 +487,11 @@ final class SubmissionController {
 
 			$stop = $this->rate_limiter->is_blocked( $request->ip(), $form_id ) ? self::rate_limited_error() : null;
 
-			if ( null === $stop ) {
+			if ( null === $stop && null === $edit ) {
 				$stop = $this->limit_evaluator->check_early( $limits, $form_id, $request );
 			}
 
-			if ( null === $stop ) {
+			if ( null === $stop && null === $edit ) {
 				$stop = $this->limit_evaluator->check_late(
 					$limits,
 					$form_id,
@@ -514,7 +544,7 @@ final class SubmissionController {
 
 			$entry_id = 0;
 
-			if ( ! $disable_storage ) {
+			if ( null === $edit && ! $disable_storage ) {
 				// BK-025 — i posti si prendono insieme all'inserimento (transazione), ancora dentro il blocco per form.
 				$booked = Booking::insert(
 					$form_id,
@@ -534,7 +564,7 @@ final class SubmissionController {
 				$entry_id = $booked['entry_id'];
 			}
 
-			if ( $disable_storage || $entry_id > 0 ) {
+			if ( null === $edit && ( $disable_storage || $entry_id > 0 ) ) {
 				// Ancora dentro il lock: la richiesta successiva vede già questo invio.
 				$this->idempotency->remember( $form_id, $idempotency_key, $reference, $entry_id );
 				$this->rate_limiter->record_success( $request->ip(), $form_id );
@@ -543,6 +573,36 @@ final class SubmissionController {
 			if ( true === $form_locked ) {
 				$this->entries->release_form_lock( $form_id );
 			}
+		}
+
+		if ( null !== $edit ) {
+			// UR-C7 — fuori dal blocco per form: lo riprende `EntryWriter` se cambiano i posti.
+			$saved = EntryWriter::apply_submission_edit( $edit['entry_id'], $entry_data, $edit['stored'] );
+
+			if ( is_wp_error( $saved ) ) {
+				// Solo i file arrivati con questo invio: quelli salvati appartengono ancora alla risposta.
+				foreach ( array_diff( EntryFiles::relative_names( $entry_data ), EntryFiles::relative_names( $edit['stored'] ) ) as $name ) {
+					$path = ProtectedFileStorage::absolute_path( $name );
+
+					if ( null !== $path ) {
+						wp_delete_file( $path );
+					}
+				}
+
+				SensitiveValues::clear();
+
+				if ( 'logicoo_form_places_full' === $saved->get_error_code() ) {
+					return SubmissionResult::failure_with_input( array( $saved->get_error_message() ), array(), $values );
+				}
+
+				return SubmissionResult::failure_with_input( array( self::storage_error() ), array(), $values, self::CODE_STORAGE_FAILED );
+			}
+
+			$entry_id   = $edit['entry_id'];
+			$entry_data = $saved;
+
+			$this->idempotency->remember( $form_id, $idempotency_key, $reference, $entry_id );
+			$this->rate_limiter->record_success( $request->ip(), $form_id );
 		}
 
 		// M-09 — con il salvataggio attivo, una risposta non scritta non è un invio riuscito: nessuna
@@ -568,13 +628,19 @@ final class SubmissionController {
 		$outcome = null;
 
 		try {
-			do_action( 'logicoo_form_after_submission', $entry_id, $form_id, $entry_data, $reference );
+			// UR-C7 — una modifica non rimanda le notifiche né le azioni di un invio nuovo.
+			if ( null === $edit ) {
+				do_action( 'logicoo_form_after_submission', $entry_id, $form_id, $entry_data, $reference );
+			}
 
 			// QC-006 — dopo le notifiche: un addon decide messaggio o indirizzo con i dati della risposta. Un nuovo
 			// tentativo con la stessa chiave rivede lo stesso esito.
 			$outcome = SubmissionOutcome::resolve( $this->form_settings, $form_id, $entry_id, $entry_data );
 			$this->idempotency->remember( $form_id, $idempotency_key, $reference, $entry_id, $outcome );
 		} finally {
+			// UR-C1 — i valori sensibili servono solo a chi è agganciato all'invio appena concluso.
+			SensitiveValues::clear();
+
 			// A-01 — il PDF temporaneo di `disable_storage` serve solo alle notifiche appena inviate.
 			PdfGenerator::discard_temporary();
 
@@ -872,8 +938,9 @@ final class SubmissionController {
 				continue;
 			}
 
-			// Un tipo di un addon torna solo se dichiara una sanitizzazione senza effetti (AP-003).
-			if ( ! in_array( $type, self::REPOPULATED_TYPES, true ) && ! $field_type instanceof RepopulatableInterface ) {
+			// Un tipo di un addon torna solo se dichiara una sanitizzazione senza effetti (AP-003); un valore sensibile mai
+			// (UR-C1: finirebbe nel transient dell'esito classico e di nuovo nella pagina).
+			if ( SensitiveFields::is_type( $type ) || ( ! in_array( $type, self::REPOPULATED_TYPES, true ) && ! $field_type instanceof RepopulatableInterface ) ) {
 				continue;
 			}
 

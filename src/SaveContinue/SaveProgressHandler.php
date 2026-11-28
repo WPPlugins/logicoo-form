@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 use LogicooForm\Database\SaveContinueRepository;
 use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Fields\SensitiveFields;
 use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
@@ -261,7 +262,8 @@ final class SaveProgressHandler {
 		foreach ( VisibleFields::resolve( $fields_by_id, $submitted ) as $field_id => $field ) {
 			$type = (string) ( $field['type'] ?? '' );
 
-			if ( in_array( $type, array( 'section', 'html', 'file', 'signature' ), true ) ) {
+			// UR-C1 — un valore sensibile non entra mai in una bozza.
+			if ( in_array( $type, array( 'section', 'html', 'file', 'signature' ), true ) || SensitiveFields::is_type( $type ) ) {
 				continue;
 			}
 
@@ -294,6 +296,18 @@ final class SaveProgressHandler {
 	 */
 	private static function rate_limited_error(): string {
 		return __( 'You\'ve reached the maximum number of resume emails you can request. Please try again later.', 'logicoo-form' );
+	}
+
+	/**
+	 * @return string
+	 */
+	/**
+	 * VE — lo stesso testo nel catalogo del form, per il controllo nel browser (`save-continue.js`).
+	 *
+	 * @return string
+	 */
+	public static function invalid_email_message(): string {
+		return self::invalid_email_error();
 	}
 
 	/**

@@ -54,25 +54,48 @@ final class DateLimitRule implements RuleInterface {
 		$limit_ts   = mktime( 0, 0, 0, (int) $limit_parts[1], (int) $limit_parts[2], (int) $limit_parts[0] );
 		$limit_type = 'before' === ( $field['date_limit_type'] ?? 'after' ) ? 'before' : 'after';
 
-		if ( 'before' === $limit_type && $entered_ts > $limit_ts ) {
-			return sprintf(
-				/* translators: 1: field label, 2: limit date. */
-				__( 'The field "%1$s" must contain a date earlier than %2$s.', 'logicoo-form' ),
-				(string) ( $field['label'] ?? '' ),
-				date_i18n( 'd/m/Y', $limit_ts )
-			);
-		}
-
-		if ( 'after' === $limit_type && $entered_ts < $limit_ts ) {
-			return sprintf(
-				/* translators: 1: field label, 2: limit date. */
-				__( 'The field "%1$s" must contain a date later than %2$s.', 'logicoo-form' ),
-				(string) ( $field['label'] ?? '' ),
-				date_i18n( 'd/m/Y', $limit_ts )
-			);
+		if ( ( 'before' === $limit_type && $entered_ts > $limit_ts ) || ( 'after' === $limit_type && $entered_ts < $limit_ts ) ) {
+			return $this->messages( $field )['date_limit'] ?? null;
 		}
 
 		return null;
+	}
+
+	/**
+	 * VE — testi della regola per questo campo, senza un valore da controllare (catalogo dei messaggi nella pagina,
+	 * `Frontend\ErrorTexts`, docs/ARCHITECTURE.md §60): codice → messaggio, gli stessi che restituisce `check()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function messages( array $field ): array {
+		if ( ! self::is_limit_enabled( $field ) ) {
+			return array();
+		}
+
+		$limit_parts = explode( '-', (string) ( $field['date_limit_value'] ?? '' ) );
+
+		if ( 3 !== count( $limit_parts ) || ! checkdate( (int) $limit_parts[1], (int) $limit_parts[2], (int) $limit_parts[0] ) ) {
+			return array();
+		}
+
+		$limit_ts = mktime( 0, 0, 0, (int) $limit_parts[1], (int) $limit_parts[2], (int) $limit_parts[0] );
+
+		return array(
+			'date_limit' => 'before' === ( $field['date_limit_type'] ?? 'after' )
+				? sprintf(
+					/* translators: 1: field label, 2: limit date. */
+					__( 'The field "%1$s" must contain a date earlier than %2$s.', 'logicoo-form' ),
+					(string) ( $field['label'] ?? '' ),
+					date_i18n( 'd/m/Y', $limit_ts )
+				)
+				: sprintf(
+					/* translators: 1: field label, 2: limit date. */
+					__( 'The field "%1$s" must contain a date later than %2$s.', 'logicoo-form' ),
+					(string) ( $field['label'] ?? '' ),
+					date_i18n( 'd/m/Y', $limit_ts )
+				),
+		);
 	}
 
 	/**

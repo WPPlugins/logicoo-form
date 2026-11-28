@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Fields\FieldTypeRegistry;
+use LogicooForm\Fields\SensitiveFields;
 use LogicooForm\PostType\FormPostType;
 use LogicooForm\Validation\ServerValidationPipeline;
 
@@ -103,7 +105,8 @@ final class FormRepository {
 		$raw = $this->raw_structure( $form_id );
 
 		if ( isset( self::$resolving[ $form_id ] ) ) {
-			$stored = FormStructure::from_json( $raw );
+			// UR-C1 — anche la struttura data a un filtro che rilegge il form ha i campi sensibili esclusi dai dati.
+			$stored = SensitiveFields::mark( FormStructure::from_json( $raw ) );
 
 			return array(
 				'structure' => $stored,
@@ -111,13 +114,15 @@ final class FormRepository {
 			);
 		}
 
-		$key = $raw . "\0" . FieldResolver::signature();
+		// La firma dei tipi registrati entra nella chiave: un tipo sensibile registrato più tardi cambia la struttura (UR-C1).
+		$key = $raw . "\0" . FieldResolver::signature() . "\0" . FieldTypeRegistry::signature();
 
 		if ( ! isset( self::$fields_cache[ $form_id ] ) || self::$fields_cache[ $form_id ]['key'] !== $key ) {
 			self::$resolving[ $form_id ] = true;
 
 			try {
-				$structure = FieldResolver::resolve( FormStructure::from_json( $raw ), $form_id );
+				// UR-C1 — un campo sensibile vale sempre escluso dai dati, anche se salvato quando l'addon era spento.
+				$structure = SensitiveFields::mark( FieldResolver::resolve( FormStructure::from_json( $raw ), $form_id ) );
 			} finally {
 				unset( self::$resolving[ $form_id ] );
 			}
@@ -163,7 +168,8 @@ final class FormRepository {
 		// applicati). Senza questo, ogni backslash legittimo prodotto da
 		// `wp_json_encode()` per rappresentare accenti (`é`) o "a capo" (`\n`)
 		// nelle stringhe JSON verrebbe eroso, corrompendo il valore salvato.
-		update_post_meta( $form_id, FormMetaSchema::STRUCTURE_KEY, wp_slash( StructureSanitizer::sanitize( $structure )->to_json() ) );
+		// QM-C1 — id delle opzioni solo qui, unico punto che scrive la struttura (mai nelle letture, QM-C6).
+		update_post_meta( $form_id, FormMetaSchema::STRUCTURE_KEY, wp_slash( OptionIds::assign( StructureSanitizer::sanitize( $structure ) )->to_json() ) );
 	}
 
 	/**

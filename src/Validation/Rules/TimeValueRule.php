@@ -64,7 +64,26 @@ final class TimeValueRule implements RuleInterface {
 		}
 
 		if ( 0 !== $minute % $step ) {
-			return sprintf(
+			return $this->messages( $field )['minutes'];
+		}
+
+		return null;
+	}
+
+	/**
+	 * VE — testi della regola per questo campo, senza un valore da controllare (catalogo dei messaggi nella pagina,
+	 * `Frontend\ErrorTexts`, docs/ARCHITECTURE.md §60): codice → messaggio, gli stessi che restituisce `check()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function messages( array $field ): array {
+		$label    = (string) ( $field['label'] ?? '' );
+		$step     = max( 1, (int) ( $field['minute_step'] ?? 1 ) );
+		$messages = array( 'time' => $this->format_error( $label ) );
+
+		if ( $step > 1 ) {
+			$messages['minutes'] = sprintf(
 				/* translators: 1: field label, 2: allowed minute interval (e.g. 15). */
 				__( 'The "%1$s" field only accepts minutes that are multiples of %2$d.', 'logicoo-form' ),
 				$label,
@@ -72,7 +91,7 @@ final class TimeValueRule implements RuleInterface {
 			);
 		}
 
-		return null;
+		return $messages;
 	}
 
 	/**

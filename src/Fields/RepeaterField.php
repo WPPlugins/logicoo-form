@@ -461,7 +461,8 @@ final class RepeaterField extends AbstractField {
 	public static function supports_child( FieldTypeInterface $field_type ): bool {
 		$type = $field_type->type();
 
-		if ( ! self::accepts_child_type( $type ) ) {
+		// UR-C1 — un valore sensibile non entra in un gruppo (id di riga, stato del browser, righe ripresentate).
+		if ( ! self::accepts_child_type( $type ) || $field_type instanceof SensitiveValueInterface ) {
 			return false;
 		}
 

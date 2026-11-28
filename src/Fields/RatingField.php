@@ -80,6 +80,23 @@ final class RatingField extends AbstractField {
 	}
 
 	/**
+	 * VE — messaggi del campo per il catalogo nella pagina (docs/ARCHITECTURE.md §60), gli stessi di `validate()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function client_error_texts( array $field ): array {
+		return array(
+			'rating_range' => sprintf(
+				/* translators: 1: field label, 2: maximum allowed. */
+				__( 'The field "%1$s" must be a rating between 1 and %2$d.', 'logicoo-form' ),
+				(string) ( $field['label'] ?? '' ),
+				self::is_slider( $field ) ? 10 : 5
+			),
+		);
+	}
+
+	/**
 	 * {@inheritDoc}
 	 */
 	public function validate( $value, array $field, array $context = array() ): ValidationResult {
@@ -107,16 +124,7 @@ final class RatingField extends AbstractField {
 		}
 
 		if ( $value < 1 || $value > $max ) {
-			return ValidationResult::failure(
-				array(
-					sprintf(
-						/* translators: 1: field label, 2: maximum allowed. */
-						__( 'The field "%1$s" must be a rating between 1 and %2$d.', 'logicoo-form' ),
-						(string) ( $field['label'] ?? '' ),
-						$max
-					),
-				)
-			);
+			return ValidationResult::failure( array( $this->client_error_texts( $field )['rating_range'] ) );
 		}
 
 		return ValidationResult::success();

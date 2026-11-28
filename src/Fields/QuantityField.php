@@ -172,6 +172,37 @@ final class QuantityField extends AbstractField {
 	}
 
 	/**
+	 * VE — messaggi del campo per il catalogo nella pagina (docs/ARCHITECTURE.md §60), gli stessi di `validate()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function client_error_texts( array $field ): array {
+		$label = (string) ( $field['label'] ?? '' );
+		$min   = isset( $field['qty_min'] ) ? (int) $field['qty_min'] : 0;
+		$max   = isset( $field['qty_max'] ) ? (int) $field['qty_max'] : 10;
+		$step  = isset( $field['qty_step'] ) ? (int) $field['qty_step'] : 1;
+		$texts = array(
+			/* translators: %s: field label. */
+			'number'        => sprintf( __( 'The field "%s" must contain a number.', 'logicoo-form' ), $label ),
+			/* translators: 1: field label, 2: minimum, 3: maximum. */
+			'range'         => sprintf( __( 'The field "%1$s" must be between %2$d and %3$d.', 'logicoo-form' ), $label, $min, $max ),
+			// Posti rimasti e scaglioni: il numero e l'opzione cambiano nella pagina, la frase resta fissa.
+			/* translators: %s: field label. */
+			'places_qty'    => sprintf( __( 'Not enough places are left for "%s": choose fewer places.', 'logicoo-form' ), $label ),
+			/* translators: %s: field label. */
+			'tier_overflow' => sprintf( __( 'The quantity entered in "%s" does not fall within any price tier.', 'logicoo-form' ), $label ),
+		);
+
+		if ( $step > 1 ) {
+			/* translators: 1: field label, 2: allowed step. */
+			$texts['step'] = sprintf( __( 'The "%1$s" field must increase in steps of %2$d from the minimum.', 'logicoo-form' ), $label, $step );
+		}
+
+		return $texts;
+	}
+
+	/**
 	 * Gli attributi HTML5 nativi da soli sono puramente client-side e quindi
 	 * aggirabili — qui viene aggiunto un controllo di range reale lato
 	 * server come difesa in profondità, coerente con l'approccio generale
@@ -185,16 +216,10 @@ final class QuantityField extends AbstractField {
 
 		$number = NumberNormalizer::parse( $value );
 
+		$texts = $this->client_error_texts( $field );
+
 		if ( null === $number ) {
-			return ValidationResult::failure(
-				array(
-					sprintf(
-						/* translators: %s: field label. */
-						__( 'The field "%s" must contain a number.', 'logicoo-form' ),
-						(string) ( $field['label'] ?? '' )
-					),
-				)
-			);
+			return ValidationResult::failure( array( $texts['number'] ) );
 		}
 
 		$min  = isset( $field['qty_min'] ) ? (int) $field['qty_min'] : 0;
@@ -203,30 +228,11 @@ final class QuantityField extends AbstractField {
 		$qty  = (int) $number;
 
 		if ( $qty < $min || $qty > $max ) {
-			return ValidationResult::failure(
-				array(
-					sprintf(
-						/* translators: 1: field label, 2: minimum, 3: maximum. */
-						__( 'The field "%1$s" must be between %2$d and %3$d.', 'logicoo-form' ),
-						(string) ( $field['label'] ?? '' ),
-						$min,
-						$max
-					),
-				)
-			);
+			return ValidationResult::failure( array( $texts['range'] ) );
 		}
 
 		if ( $step > 1 && 0 !== ( $qty - $min ) % $step ) {
-			return ValidationResult::failure(
-				array(
-					sprintf(
-						/* translators: 1: field label, 2: allowed step. */
-						__( 'The "%1$s" field must increase in steps of %2$d from the minimum.', 'logicoo-form' ),
-						(string) ( $field['label'] ?? '' ),
-						$step
-					),
-				)
-			);
+			return ValidationResult::failure( array( $texts['step'] ) );
 		}
 
 		return ValidationResult::success();

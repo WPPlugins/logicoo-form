@@ -30,7 +30,7 @@ final class PhoneNumberRule implements RuleInterface {
 	 * @return string|null
 	 */
 	public function check( string $value, array $field ): ?string {
-		$label          = (string) ( $field['label'] ?? '' );
+		$messages       = $this->messages( $field );
 		$prefix_enabled = ! empty( $field['prefix_enabled'] );
 		$number         = $value;
 
@@ -39,57 +39,66 @@ final class PhoneNumberRule implements RuleInterface {
 			$prefix = $parts[0] ?? '';
 			$number = $parts[1] ?? '';
 
-			$prefix_error = $this->check_prefix( $prefix, $field, $label );
-
-			if ( null !== $prefix_error ) {
-				return $prefix_error;
+			if ( ! $this->prefix_ok( $prefix, $field ) ) {
+				return $messages['tel_prefix'];
 			}
 		}
 
 		if ( 1 !== preg_match( '/^[0-9]+$/', $number ) ) {
-			/* translators: %s: field label. */
-			return sprintf( __( 'The "%s" field only accepts digits (0-9) after the optional prefix.', 'logicoo-form' ), $label );
+			return $messages['tel_digits'];
 		}
 
-		if ( ! empty( $field['digits_exact_enabled'] ) ) {
-			$expected_digits = max( 1, (int) ( $field['digits_exact_count'] ?? 0 ) );
-
-			if ( strlen( $number ) !== $expected_digits ) {
-				return sprintf(
-					/* translators: 1: field label, 2: required number of digits. */
-					__( 'The "%1$s" field must contain exactly %2$d digits.', 'logicoo-form' ),
-					$label,
-					$expected_digits
-				);
-			}
+		if ( ! empty( $field['digits_exact_enabled'] ) && strlen( $number ) !== max( 1, (int) ( $field['digits_exact_count'] ?? 0 ) ) ) {
+			return $messages['tel_digits_exact'];
 		}
 
 		return null;
 	}
 
 	/**
-	 * @param string               $prefix Prefisso estratto dal valore inviato.
-	 * @param array<string, mixed> $field  Configurazione del campo.
-	 * @param string               $label  Etichetta del campo (per il messaggio d'errore).
-	 * @return string|null
+	 * VE — testi della regola per questo campo, senza un valore da controllare (catalogo dei messaggi nella pagina,
+	 * `Frontend\ErrorTexts`, docs/ARCHITECTURE.md §60): codice → messaggio, gli stessi che restituisce `check()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
 	 */
-	private function check_prefix( string $prefix, array $field, string $label ): ?string {
+	public function messages( array $field ): array {
+		$label    = (string) ( $field['label'] ?? '' );
+		$messages = array(
+			/* translators: %s: field label. */
+			'tel_digits' => sprintf( __( 'The "%s" field only accepts digits (0-9) after the optional prefix.', 'logicoo-form' ), $label ),
+		);
+
+		if ( ! empty( $field['prefix_enabled'] ) ) {
+			$messages['tel_prefix'] = ! empty( $field['prefix_restrict_enabled'] )
+				/* translators: 1: field label, 2: required country code (e.g. +39). */
+				? sprintf( __( 'The "%1$s" field requires the %2$s prefix.', 'logicoo-form' ), $label, (string) ( $field['prefix_restrict_value'] ?? '' ) )
+				/* translators: %s: field label. */
+				: sprintf( __( 'The "%s" field requires a valid international prefix.', 'logicoo-form' ), $label );
+		}
+
+		if ( ! empty( $field['digits_exact_enabled'] ) ) {
+			$messages['tel_digits_exact'] = sprintf(
+				/* translators: 1: field label, 2: required number of digits. */
+				__( 'The "%1$s" field must contain exactly %2$d digits.', 'logicoo-form' ),
+				$label,
+				max( 1, (int) ( $field['digits_exact_count'] ?? 0 ) )
+			);
+		}
+
+		return $messages;
+	}
+
+	/**
+	 * @param string               $prefix Prefisso inviato.
+	 * @param array<string, mixed> $field  Configurazione del campo.
+	 * @return bool
+	 */
+	private function prefix_ok( string $prefix, array $field ): bool {
 		if ( ! empty( $field['prefix_restrict_enabled'] ) ) {
-			$expected = (string) ( $field['prefix_restrict_value'] ?? '' );
-
-			if ( $prefix === $expected ) {
-				return null;
-			}
-
-			/* translators: 1: field label, 2: required country code (e.g. +39). */
-			return sprintf( __( 'The "%1$s" field requires the %2$s prefix.', 'logicoo-form' ), $label, $expected );
+			return (string) ( $field['prefix_restrict_value'] ?? '' ) === $prefix;
 		}
 
-		if ( PhonePrefixes::is_valid( $prefix ) ) {
-			return null;
-		}
-
-		/* translators: %s: field label. */
-		return sprintf( __( 'The "%s" field requires a valid international prefix.', 'logicoo-form' ), $label );
+		return PhonePrefixes::is_valid( $prefix );
 	}
 }

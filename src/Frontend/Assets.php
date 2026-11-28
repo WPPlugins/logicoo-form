@@ -155,10 +155,12 @@ final class Assets {
 		wp_enqueue_script( 'logicoo-form-frontend-native-select-guard', $base_url . 'js/native-select-guard.js', array(), AssetVersion::for_file( $base_dir . 'js/native-select-guard.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-conditions', $base_url . 'js/conditions.js', array(), AssetVersion::for_file( $base_dir . 'js/conditions.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-calculations', $base_url . 'js/calculations.js', array( 'logicoo-form-frontend-conditions' ), AssetVersion::for_file( $base_dir . 'js/calculations.js' ), true );
-		wp_enqueue_script( 'logicoo-form-frontend-validation', $base_url . 'js/validation.js', array( 'logicoo-form-frontend-conditions' ), AssetVersion::for_file( $base_dir . 'js/validation.js' ), true );
+		// VE — testi d'errore dal catalogo nella pagina (`Frontend\ErrorTexts`).
+		wp_enqueue_script( 'logicoo-form-frontend-error-texts', $base_url . 'js/error-texts.js', array(), AssetVersion::for_file( $base_dir . 'js/error-texts.js' ), true );
+		wp_enqueue_script( 'logicoo-form-frontend-validation', $base_url . 'js/validation.js', array( 'logicoo-form-frontend-conditions', 'logicoo-form-frontend-error-texts' ), AssetVersion::for_file( $base_dir . 'js/validation.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-file-upload', $base_url . 'js/file-upload.js', array(), AssetVersion::for_file( $base_dir . 'js/file-upload.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-quantity-stepper', $base_url . 'js/quantity-stepper.js', array(), AssetVersion::for_file( $base_dir . 'js/quantity-stepper.js' ), true );
-		wp_enqueue_script( 'logicoo-form-frontend-date-calendar', $base_url . 'js/date-calendar.js', array(), AssetVersion::for_file( $base_dir . 'js/date-calendar.js' ), true );
+		wp_enqueue_script( 'logicoo-form-frontend-date-calendar', $base_url . 'js/date-calendar.js', array( 'logicoo-form-frontend-error-texts' ), AssetVersion::for_file( $base_dir . 'js/date-calendar.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-date-field', $base_url . 'js/date-field.js', array( 'logicoo-form-frontend-date-calendar' ), AssetVersion::for_file( $base_dir . 'js/date-field.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-places', $base_url . 'js/places.js', array( 'logicoo-form-frontend-date-calendar' ), AssetVersion::for_file( $base_dir . 'js/places.js' ), true );
 		wp_enqueue_script( 'logicoo-form-frontend-rating-field', $base_url . 'js/rating-field.js', array(), AssetVersion::for_file( $base_dir . 'js/rating-field.js' ), true );

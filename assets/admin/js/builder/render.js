@@ -1206,6 +1206,9 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			applyPaletteGates();
 			renderAll();
 		} );
+
+		// UR-C5: un addon che lega un tipo dopo questo primo disegno aggiorna subito la tavolozza (solo `hidden`).
+		LFB.Features.onGatesChange( applyPaletteGates );
 	}
 
 	if ( 'loading' === document.readyState ) {

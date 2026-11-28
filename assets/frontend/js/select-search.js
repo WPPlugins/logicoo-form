@@ -72,6 +72,55 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	/**
+	 * Traccia VE (fase TEST) — il pulsante visibile prende il posto della `<select>` anche per tastiera e
+	 * lettori di schermo: nome = etichetta del campo + valore mostrato; descrizione e stato d'errore copiati dalla
+	 * `<select>` (dove li scrivono il server e `form-core.js`) a ogni cambio; la `<select>` esce dal giro del Tab e
+	 * dall'albero di accessibilità e passa al pulsante il fuoco che riceve (link del riepilogo, clic sull'etichetta).
+	 * Prima il Tab si fermava due volte e il pulsante non aveva né etichetta né messaggio.
+	 *
+	 * @param {HTMLSelectElement} select  `<select>` reale.
+	 * @param {HTMLElement}       trigger Pulsante visibile.
+	 * @param {HTMLElement}       valueEl Testo del valore dentro il pulsante.
+	 * @return {void}
+	 */
+	function linkToField( select, trigger, valueEl ) {
+		var label = select.labels && select.labels.length ? select.labels[ 0 ] : null;
+		var names = [ 'aria-describedby', 'aria-invalid' ];
+
+		if ( label && select.id ) {
+			if ( ! label.id ) {
+				label.id = select.id + '-label';
+			}
+
+			valueEl.id = select.id + '-value';
+			trigger.setAttribute( 'aria-labelledby', label.id + ' ' + valueEl.id );
+		}
+
+		select.tabIndex = -1;
+		select.setAttribute( 'aria-hidden', 'true' );
+
+		function mirror() {
+			names.forEach( function ( name ) {
+				if ( select.hasAttribute( name ) ) {
+					trigger.setAttribute( name, select.getAttribute( name ) );
+				} else {
+					trigger.removeAttribute( name );
+				}
+			} );
+		}
+
+		mirror();
+
+		if ( window.MutationObserver ) {
+			new window.MutationObserver( mirror ).observe( select, { attributes: true, attributeFilter: names } );
+		}
+
+		select.addEventListener( 'focus', function () {
+			trigger.focus();
+		} );
+	}
+
+	/**
 	 * @param {HTMLSelectElement} select Controllo `<select>` da potenziare.
 	 * @return {void}
 	 */
@@ -144,6 +193,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		wrapper.appendChild( trigger );
 		wrapper.appendChild( popup );
+		linkToField( select, trigger, triggerValue );
 
 		/*
 		 * Ogni voce del listbox è un `<option>` reale del `<select>` nativo

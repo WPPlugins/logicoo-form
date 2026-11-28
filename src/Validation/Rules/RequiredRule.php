@@ -32,6 +32,17 @@ final class RequiredRule implements RuleInterface {
 			return null;
 		}
 
+		return self::message( $field );
+	}
+
+	/**
+	 * VE — messaggio "obbligatorio" del campo, unico testo del core per un campo obbligatorio vuoto (anche scelte,
+	 * valutazione e firma), riusato dal catalogo dei messaggi nella pagina (`Frontend\ErrorTexts`).
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return string
+	 */
+	public static function message( array $field ): string {
 		return sprintf(
 			/* translators: %s: field label. */
 			__( 'The field "%s" is required.', 'logicoo-form' ),

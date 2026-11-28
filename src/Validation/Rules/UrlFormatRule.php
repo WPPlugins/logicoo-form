@@ -31,10 +31,23 @@ final class UrlFormatRule implements RuleInterface {
 			return null;
 		}
 
-		return sprintf(
-			/* translators: %s: field label. */
-			__( 'The field "%s" must contain a valid web address (e.g. https://example.com).', 'logicoo-form' ),
-			(string) ( $field['label'] ?? '' )
+		return $this->messages( $field )['url'];
+	}
+
+	/**
+	 * VE — testi della regola per questo campo, senza un valore da controllare (catalogo dei messaggi nella pagina,
+	 * `Frontend\ErrorTexts`, docs/ARCHITECTURE.md §60): codice → messaggio, gli stessi che restituisce `check()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function messages( array $field ): array {
+		return array(
+			'url' => sprintf(
+				/* translators: %s: field label. */
+				__( 'The field "%s" must contain a valid web address (e.g. https://example.com).', 'logicoo-form' ),
+				(string) ( $field['label'] ?? '' )
+			),
 		);
 	}
 }

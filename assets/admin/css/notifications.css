@@ -171,3 +171,172 @@
 	padding: 6px 10px;
 	margin: 6px 0;
 }
+
+/* NB-001…NB-003, NB-010 — editor del corpo, menu "Insert field", avviso delle immagini. */
+.logicoo-form-notification-body .wp-editor-wrap {
+	margin-bottom: 4px;
+}
+
+.logicoo-form-notification-body > small {
+	display: block;
+	margin-top: 4px;
+}
+
+.logicoo-form-notification-insert {
+	position: relative;
+	display: inline-block;
+	margin-bottom: 6px;
+}
+
+.logicoo-form-notification-insert-menu {
+	position: absolute;
+	z-index: 100;
+	top: 100%;
+	left: 0;
+	min-width: 260px;
+	max-height: 320px;
+	overflow-y: auto;
+	margin: 2px 0 0;
+	padding: 4px 0;
+	list-style: none;
+	background: var(--lf-bg);
+	border: 1px solid var(--lf-border-strong);
+	border-radius: var(--lf-radius);
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.logicoo-form-notification-insert-menu[hidden] {
+	display: none;
+}
+
+.logicoo-form-notification-insert-menu li {
+	margin: 0;
+}
+
+.logicoo-form-notification-insert-menu [role="menuitem"] {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	width: 100%;
+	padding: 6px 12px;
+	border: 0;
+	background: transparent;
+	color: var(--lfa-text, #1d2327);
+	text-align: left;
+	cursor: pointer;
+}
+
+.logicoo-form-notification-insert-menu [role="menuitem"]:hover,
+.logicoo-form-notification-insert-menu [role="menuitem"]:focus {
+	background: var(--lf-bg-muted);
+	outline: 2px solid var(--lf-accent);
+	outline-offset: -2px;
+}
+
+.logicoo-form-notification-insert-menu code {
+	background: none;
+	padding: 0;
+}
+
+.logicoo-form-notification-warning:empty {
+	display: none;
+}
+
+.logicoo-form-notification-warning {
+	margin: 6px 0 0;
+	padding: 6px 10px;
+	border-left: 4px solid var(--lfa-warning, #dba617);
+	background: var(--lf-bg-muted);
+}
+
+@media (forced-colors: active) {
+	.logicoo-form-notification-insert-menu [role="menuitem"]:focus {
+		outline-color: Highlight;
+	}
+}
+
+/* NB-005 — blocchi condizionali. */
+.logicoo-form-notification-insert-bar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.logicoo-form-notification-insert[hidden] {
+	display: none;
+}
+
+.logicoo-form-notification-editor-label {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+
+.logicoo-form-notification-blocks {
+	margin: 4px 0 14px;
+	padding: 10px 12px;
+	border: 1px dashed var(--lf-border-strong);
+	border-radius: var(--lf-radius);
+}
+
+.logicoo-form-notification-blocks h4 {
+	margin: 0 0 4px;
+	font-size: 13px;
+}
+
+.logicoo-form-notification-block {
+	margin: 10px 0;
+	padding: 10px 12px;
+	background: var(--lf-bg-muted);
+	border: 1px solid var(--lf-border);
+	border-radius: var(--lf-radius);
+}
+
+.logicoo-form-notification-block-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 6px;
+}
+
+.logicoo-form-notification-block-header h5 {
+	margin: 0;
+	font-size: 13px;
+}
+
+.logicoo-form-notification-problem {
+	color: var(--lf-danger);
+}
+
+.logicoo-form-notification-problem:empty {
+	display: none;
+}
+
+/* Le condizioni di un blocco restano dentro il riquadro, più stretto di quello della notifica: la riga va a capo. */
+.logicoo-form-notification-block .logicoo-form-notification-conditions {
+	min-width: 0;
+}
+
+.logicoo-form-notification-block .logicoo-form-notification-condition-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+.logicoo-form-notification-block .logicoo-form-notification-condition-row select,
+.logicoo-form-notification-block .logicoo-form-notification-condition-row input {
+	flex: 1 1 9em;
+	min-width: 0;
+	max-width: 100%;
+}
+
+/* Contrasto sullo sfondo del blocco (axe, M4): rosso scuro del core e codice senza il fondo grigio di WordPress. */
+.logicoo-form-notification-block .button-link-delete {
+	color: #b32d2e;
+}
+
+.logicoo-form-notification-block small code {
+	background: transparent;
+	color: var(--lfa-text, #1d2327);
+	padding: 0;
+}

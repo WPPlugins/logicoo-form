@@ -13,6 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Database\EntryRepository;
 use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Fields\SensitiveFields;
 use LogicooForm\Fields\UnregisteredFields;
 use LogicooForm\Form\FormFeatures;
 use LogicooForm\Form\FormRepository;
@@ -413,7 +414,7 @@ final class EntryWriter {
 			$field    = $form_fields[ $field_id ] ?? null;
 			$type     = is_array( $field ) ? (string) ( $field['type'] ?? '' ) : '';
 
-			if ( null === $field || in_array( $type, self::SKIPPED_TYPES, true ) || in_array( $type, self::COMPUTED_TYPES, true ) || ( $for_update && ! empty( $field['exclude_from_data'] ) ) ) {
+			if ( null === $field || in_array( $type, self::SKIPPED_TYPES, true ) || SensitiveFields::is_type( $type ) || in_array( $type, self::COMPUTED_TYPES, true ) || ( $for_update && ! empty( $field['exclude_from_data'] ) ) ) {
 				$unknown[] = $field_id;
 			}
 		}
@@ -452,9 +453,79 @@ final class EntryWriter {
 		return array_filter(
 			$fields,
 			static function ( array $field ): bool {
-				return ! in_array( (string) ( $field['type'] ?? '' ), self::SKIPPED_TYPES, true );
+				return ! in_array( (string) ( $field['type'] ?? '' ), self::SKIPPED_TYPES, true ) && ! SensitiveFields::is_type( (string) ( $field['type'] ?? '' ) );
 			}
 		);
+	}
+
+	/**
+	 * Salva una risposta modificata con un invio del form (UR-C7, `docs/ARCHITECTURE.md` §57.7). **Interna**: la chiama
+	 * solo `SubmissionController` dopo validazione e controllo finale; non fa parte del contratto.
+	 *
+	 * @internal
+	 *
+	 * @param int                  $entry_id   Id della risposta.
+	 * @param array<string, mixed> $entry_data Dati raccolti dall'invio (forma a righe), file conservati compresi; `_results`
+	 *                                         = risultati calcolati ora.
+	 * @param array<string, mixed> $stored     Dati salvati prima della modifica.
+	 * @return array<string, mixed>|\WP_Error Dati salvati, o errore (`logicoo_form_places_full` con il messaggio dei
+	 *                                        posti, `logicoo_form_too_large`, `logicoo_form_storage_failed`).
+	 */
+	public static function apply_submission_edit( int $entry_id, array $entry_data, array $stored ) {
+		$repository = new EntryRepository();
+		$row        = $repository->find( $entry_id );
+
+		if ( null === $row ) {
+			return self::error( 'entry_not_found' );
+		}
+
+		$form_id     = (int) $row->form_id;
+		$form_fields = ServerValidationPipeline::flatten_fields( ( new FormRepository() )->get_resolved_structure( $form_id ) );
+		$results     = is_array( $entry_data[ EntryDataKeys::RESULTS ] ?? null ) ? $entry_data[ EntryDataKeys::RESULTS ] : array();
+		$merged      = self::merge( $stored, $entry_data, array_keys( $form_fields ), $form_fields );
+
+		if ( array() !== $results ) {
+			$old                              = is_array( $stored[ EntryDataKeys::RESULTS ] ?? null ) ? $stored[ EntryDataKeys::RESULTS ] : array();
+			$merged[ EntryDataKeys::RESULTS ] = array_replace( $old, $results );
+		}
+
+		if ( self::too_large( $merged ) ) {
+			return self::error( 'too_large' );
+		}
+
+		$changed = array();
+
+		foreach ( array_keys( $form_fields ) as $field_id ) {
+			if ( ( $stored[ $field_id ] ?? null ) !== ( $merged[ $field_id ] ?? null ) ) {
+				$changed[] = (string) $field_id;
+			}
+		}
+
+		if ( self::places_key( $form_fields, $stored ) !== self::places_key( $form_fields, $merged ) ) {
+			$moved = self::move_places( $entry_id, $form_id, $form_fields, $merged, $repository );
+
+			if ( true !== $moved ) {
+				return $moved;
+			}
+		} elseif ( $merged !== $stored && ! $repository->update_entry_data( $entry_id, $merged ) ) {
+			return self::error( 'storage_failed' );
+		}
+
+		// File sostituiti o di campi non più visibili: si cancellano solo ora che i dati nuovi sono salvati.
+		$removed = array_diff( \LogicooForm\Support\EntryFiles::relative_names( $stored ), \LogicooForm\Support\EntryFiles::relative_names( $merged ) );
+
+		foreach ( $removed as $name ) {
+			$path = \LogicooForm\Storage\ProtectedFileStorage::absolute_path( $name );
+
+			if ( null !== $path ) {
+				wp_delete_file( $path );
+			}
+		}
+
+		/** This action is documented in src/Entries/EntryWriter.php (update()). */
+		do_action( 'logicoo_form_entry_updated', $entry_id, $form_id, $changed, \LogicooForm\Submission\SubmissionEdit::SOURCE );
+
+		return $merged;
 	}
 
 	/**

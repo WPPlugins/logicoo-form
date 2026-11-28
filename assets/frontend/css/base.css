@@ -425,28 +425,55 @@
 }
 
 /*
- * Bordo rosso su un campo non valido — solo dopo un primo tentativo di
- * avanzamento/invio (`logicoo-form-was-validated` sulla pagina o sul `<form>`
- * validati, aggiunta da `validation.js::validateScope()`), mai prima: senza questa condizione ogni
- * campo obbligatorio ancora vuoto risulterebbe rosso fin dal caricamento
- * della pagina. `:invalid` è lo stato nativo del browser (stessi controlli
- * già validati da `checkValidity()`/`reportValidity()`) — nessuna
- * logica di validazione duplicata qui, solo lo stile.
+ * M-17/VE-011 — errore di un campo (server, AJAX o browser, stesso markup di `AbstractField::render_wrapper()`):
+ * testo sotto il controllo, collegato con `aria-describedby`, e bordo rosso sul controllo marcato `aria-invalid`.
+ * Il bordo dipende da quella marcatura, non da `:invalid`: bordo e messaggio compaiono e spariscono insieme.
  */
-.logicoo-form-was-validated .logicoo-form-input:invalid,
-.logicoo-form-was-validated .logicoo-form-textarea:invalid,
-.logicoo-form-was-validated .logicoo-form-select:invalid {
-	border-color: var(--lf-error);
+/*
+ * VE — catalogo dei messaggi d'errore (`Frontend\ErrorTexts`): sempre nascosto, anche se un tema dà `display` ai
+ * paragrafi o ai `div` con l'attributo `hidden`; il browser ne copia i testi sotto i campi.
+ */
+.logicoo-form-error-texts {
+	display: none !important;
 }
 
-/*
- * M-17 — errore di un campo dopo un invio senza JavaScript (`AbstractField::render_wrapper()`): testo sotto il
- * controllo, collegato con `aria-describedby`, e bordo rosso sul controllo marcato `aria-invalid`.
- */
 .logicoo-form-field-error {
 	color: var(--lf-error);
 	font-size: 0.9em;
 	margin: 4px 0 0;
+}
+
+/* VE-011 — un'icona oltre al colore (il colore non è l'unico segnale); in colori forzati segue il testo. */
+.logicoo-form-field-error::before {
+	content: "";
+	display: inline-block;
+	width: 1em;
+	height: 1em;
+	margin-right: 0.35em;
+	vertical-align: -0.15em;
+	background-color: currentColor;
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 7v6M12 16.5v.5'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 7v6M12 16.5v.5'/%3E%3C/svg%3E");
+	-webkit-mask-size: contain;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	mask-repeat: no-repeat;
+}
+
+@media (forced-colors: active) {
+	.logicoo-form-field-error::before {
+		forced-color-adjust: none;
+		background-color: CanvasText;
+	}
+
+	.logicoo-form-field--invalid [aria-invalid="true"] {
+		border-color: Mark;
+	}
+}
+
+/* VE-004 — riepilogo: titolo della riga prima del messaggio di un campo di un gruppo ripetibile. */
+.logicoo-form-notice-errors .logicoo-form-notice-row::after {
+	content: ":";
 }
 
 .logicoo-form-field--invalid [aria-invalid="true"] {

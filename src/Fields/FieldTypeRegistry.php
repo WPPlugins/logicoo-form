@@ -53,6 +53,16 @@ final class FieldTypeRegistry {
 	}
 
 	/**
+	 * Firma delle funzioni agganciate a `logicoo_form_field_types`: cambia quando un addon registra tipi più tardi nella
+	 * richiesta (usata dalla struttura in memoria di `Form\FormRepository`, UR-C1). Interno al core.
+	 *
+	 * @return string
+	 */
+	public static function signature(): string {
+		return self::filter_signature();
+	}
+
+	/**
 	 * Identifica le funzioni agganciate al filtro, per priorità.
 	 *
 	 * @return string

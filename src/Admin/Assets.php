@@ -296,7 +296,14 @@ final class Assets {
 			)
 		);
 
-		wp_enqueue_script( 'logicoo-form-notifications', $base_url . 'js/notifications.js', array( self::ESCAPE_HANDLE, self::PRESERVE_FOCUS_HANDLE, self::CONDITIONS_EDITOR_HANDLE ), AssetVersion::for_file( $base_dir . 'js/notifications.js' ), true );
+		// NB-001, NB-002 — editor classico di WordPress per il corpo; Libreria media solo per chi può caricare file.
+		wp_enqueue_editor();
+
+		if ( current_user_can( 'upload_files' ) ) {
+			wp_enqueue_media();
+		}
+
+		wp_enqueue_script( 'logicoo-form-notifications', $base_url . 'js/notifications.js', array( self::ESCAPE_HANDLE, self::PRESERVE_FOCUS_HANDLE, self::CONDITIONS_EDITOR_HANDLE, 'editor', 'wp-a11y' ), AssetVersion::for_file( $base_dir . 'js/notifications.js' ), true );
 
 		wp_localize_script( 'logicoo-form-notifications', 'LogicooFormNotificationsData', $data );
 	}
@@ -635,7 +642,70 @@ final class Assets {
 				'groups' => array(),
 			),
 			'i18n'    => self::notifications_i18n_strings(),
+			// NB-001…NB-003 — editor visuale (se l'utente non lo ha spento nel profilo), Libreria, segnaposto del corpo.
+			'editor'  => array(
+				'rich'         => user_can_richedit(),
+				'canUpload'    => current_user_can( 'upload_files' ),
+				'placeholders' => $post instanceof \WP_Post ? self::body_placeholders( $post->ID ) : array(),
+			),
 		);
+	}
+
+	/**
+	 * Segnaposto del menu "Insert field" (NB-003): campi del form (un gruppo ripetibile dà le sue righe), risultati degli
+	 * addon, poi `{all_fields}`, `{summary}`, `{ref}`, `{entry_status}`.
+	 *
+	 * @param int $post_id ID del formulario.
+	 * @return array<int, array{tag: string, label: string}>
+	 */
+	private static function body_placeholders( int $post_id ): array {
+		/** @var FormRepository $repository */
+		$repository = Plugin::instance()->container()->get( 'form.repository' );
+		$items      = array();
+
+		foreach ( $repository->get_active_pages( $post_id ) as $page ) {
+			foreach ( (array) ( $page['fields'] ?? array() ) as $field ) {
+				if ( ! is_array( $field ) || ! empty( $field['exclude_from_data'] ) || in_array( (string) ( $field['type'] ?? '' ), array( 'section', 'html' ), true ) ) {
+					continue;
+				}
+
+				$subs = 'text2col' === ( $field['type'] ?? '' ) ? (array) ( $field['sub'] ?? array() ) : array( $field );
+
+				foreach ( $subs as $sub ) {
+					$id = (string) ( $sub['id'] ?? '' );
+
+					if ( '' !== $id && empty( $sub['exclude_from_data'] ) ) {
+						$items[] = array(
+							'tag'   => '{' . $id . '}',
+							'label' => '' !== (string) ( $sub['label'] ?? '' ) ? (string) $sub['label'] : $id,
+						);
+					}
+				}
+			}
+		}
+
+		foreach ( EntryResults::catalogue( $post_id ) as $result ) {
+			$items[] = array(
+				'tag'   => '{' . $result['id'] . '}',
+				'label' => $result['label'],
+			);
+		}
+
+		$specials = array(
+			'{all_fields}'   => __( 'All fields', 'logicoo-form' ),
+			'{summary}'      => __( 'All fields, by page', 'logicoo-form' ),
+			'{ref}'          => __( 'Reference number', 'logicoo-form' ),
+			'{entry_status}' => __( 'Entry status', 'logicoo-form' ),
+		);
+
+		foreach ( $specials as $tag => $label ) {
+			$items[] = array(
+				'tag'   => $tag,
+				'label' => $label,
+			);
+		}
+
+		return $items;
 	}
 
 	/**
@@ -787,6 +857,36 @@ final class Assets {
 			'subjectHint'               => __( 'Supports {ref}, {entry_status} and {field_id}', 'logicoo-form' ),
 			'body'                      => __( 'Message body', 'logicoo-form' ),
 			'bodyHint'                  => __( 'Supports {all_fields}, {summary}, {ref}, {entry_status} and {field_id}', 'logicoo-form' ),
+			// NB-003, NB-004, NB-010 — editor del corpo.
+			'insertField'               => __( 'Insert field', 'logicoo-form' ),
+			/* translators: %s: placeholder inserted in the message, for example {name}. */
+			'inserted'                  => __( 'Inserted %s', 'logicoo-form' ),
+			'bodyHtmlHint'              => __( 'Formatting, links and images reach the email; scripts, forms and page styles are removed when you save. Insert images from the Media Library or with a web address: many email programs show them only after the reader allows it. A simple layout reads well everywhere, Outlook included.', 'logicoo-form' ),
+			// NB-005 — blocchi condizionali.
+			'blocksTitle'               => __( 'Conditional blocks', 'logicoo-form' ),
+			'blocksHint'                => __( 'Text that appears in the message only when its conditions are met. Put {if:name} in the message, or use "Insert block", where the text should appear.', 'logicoo-form' ),
+			'addBlock'                  => __( '+ Add conditional block', 'logicoo-form' ),
+			'insertBlock'               => __( 'Insert block', 'logicoo-form' ),
+			/* translators: %d: number of the conditional block in the notification (replaced in JavaScript). */
+			'blockTitle'                => __( 'Block %d', 'logicoo-form' ),
+			'blockName'                 => __( 'Block name', 'logicoo-form' ),
+			'blockNameHint'             => __( 'Lowercase letters, numbers, hyphens and underscores. In the message:', 'logicoo-form' ),
+			'blockNameEmpty'            => __( 'Give the block a name, otherwise it is not saved.', 'logicoo-form' ),
+			'blockNameDuplicate'        => __( 'Another block of this notification has the same name: only the first one is saved.', 'logicoo-form' ),
+			'blockText'                 => __( 'Text shown when the conditions are met', 'logicoo-form' ),
+			'blockElse'                 => __( 'Text shown otherwise', 'logicoo-form' ),
+			'blockElseAdd'              => __( 'Add text for when the conditions are not met', 'logicoo-form' ),
+			'blockElseRemove'           => __( 'Remove the text for when the conditions are not met', 'logicoo-form' ),
+			'deleteBlock'               => __( 'Delete block', 'logicoo-form' ),
+			'deleteBlockConfirm'        => __( 'Delete this block? Where the message uses it, nothing will be shown.', 'logicoo-form' ),
+			'blockConditionsTitle'      => __( 'Show this text only if…', 'logicoo-form' ),
+			'blockNoConditions'         => __( 'No conditions: the text is always shown.', 'logicoo-form' ),
+			/* translators: %s: one or more placeholders such as {if:offer}, separated by commas. */
+			'blockUnknown'              => __( 'The message uses %s, but no block has that name: nothing will be shown there.', 'logicoo-form' ),
+			'mediaNotInEmail'           => __( 'Galleries, playlists, audio, video and embeds do not appear in emails and are left out when the notification is sent: insert single images instead.', 'logicoo-form' ),
+			'imageNoAltOne'             => __( '1 image has no alternative text. Select it and use the pencil icon to describe it for people who cannot see it.', 'logicoo-form' ),
+			/* translators: %d: number of images without alternative text (replaced in JavaScript). Used when %d is not 1. */
+			'imageNoAltMany'            => __( '%d images have no alternative text. Select each one and use the pencil icon to describe it for people who cannot see it.', 'logicoo-form' ),
 			// BK-034 — momento d'invio.
 			'sendOn'                    => __( 'When to send', 'logicoo-form' ),
 			'sendOnSaved'               => __( 'When the entry is saved', 'logicoo-form' ),
@@ -1009,9 +1109,11 @@ final class Assets {
 
 		foreach ( FieldTypeRegistry::all() as $key => $field_type ) {
 			$field_types[ $key ] = array(
-				'type'    => $field_type->type(),
-				'label'   => $field_type->label(),
-				'default' => $field_type->default_properties(),
+				'type'      => $field_type->type(),
+				'label'     => $field_type->label(),
+				'default'   => $field_type->default_properties(),
+				// UR-C1 — un valore sensibile non è bersaglio di condizioni né di scelte di campo, e resta escluso dai dati.
+				'sensitive' => $field_type instanceof \LogicooForm\Fields\SensitiveValueInterface,
 			);
 		}
 

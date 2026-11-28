@@ -27,6 +27,7 @@ use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Logging\Logger;
 use LogicooForm\Plugin;
+use LogicooForm\Submission\EntryResults;
 use LogicooForm\Support\EntryAttachmentResolver;
 use LogicooForm\Support\MailFromHeader;
 use LogicooForm\Validation\ServerValidationPipeline;
@@ -46,7 +47,7 @@ use LogicooForm\Validation\ServerValidationPipeline;
  * Il PDF generato (PD-007) è invece un allegato
  * **opt-in per singola notifica** (`$notification['attach_pdf']`), un
  * meccanismo distinto — risolto tramite il filtro
- * `logicoo_form_entry_pdf_path` (`Pdf\PdfGenerator`, priorità 5, sempre
+ * `logicoo_form_entry_pdf_path` (`Pdf\PdfGenerator`, priorità 9, sempre
  * eseguito prima di questa classe per costruzione — mai un accoppiamento
  * diretto a quella classe, vedi `docs/ARCHITECTURE.md` §17.6).
  *
@@ -91,7 +92,7 @@ final class NotificationMailer {
 			return;
 		}
 
-		self::dispatch( $entry_id, $form_id, $entry_data, $reference, 'confirmed', false );
+		self::dispatch( $entry_id, $form_id, EntryResults::with_saved( $entry_id, $entry_data ), $reference, 'confirmed', false );
 	}
 
 	/**
@@ -129,7 +130,7 @@ final class NotificationMailer {
 	 * @return void
 	 */
 	public static function maybe_send( int $entry_id, int $form_id, array $entry_data, string $reference ): void {
-		self::dispatch( $entry_id, $form_id, $entry_data, $reference, 'saved', false );
+		self::dispatch( $entry_id, $form_id, EntryResults::with_saved( $entry_id, $entry_data ), $reference, 'saved', false );
 	}
 
 	/**
@@ -195,7 +196,12 @@ final class NotificationMailer {
 				continue;
 			}
 
-			self::send( $notification, $recipients, $context, $reference, $fields_by_id, $entry_data, $form_id, $entry_id, $later );
+			// NB-005 — condizioni dei blocchi del corpo: stesso motore e stessi valori della notifica.
+			$block_condition = static function ( array $block ) use ( $condition_fields, $values, $evaluator ): bool {
+				return EntryConditions::evaluate( $condition_fields, $values, (string) ( $block['cond_logic'] ?? 'and' ), (array) ( $block['conditions'] ?? array() ), $evaluator );
+			};
+
+			self::send( $notification, $recipients, $context, $reference, $fields_by_id, $entry_data, $form_id, $entry_id, $later, $block_condition );
 		}
 	}
 
@@ -354,15 +360,27 @@ final class NotificationMailer {
 	 * @param int                                                $form_id      Id del formulario (log tecnico, mai dati personali; punti di estensione degli addon).
 	 * @param int                                                $entry_id     Id della risposta, `0` se non salvata.
 	 * @param bool                                               $later        Notifica successiva all'invio (BK-034): PDF rigenerato per la risposta.
+	 * @param callable|null                                      $block_condition Condizioni dei blocchi del corpo (NB-005); `null` = nessun blocco vero.
 	 * @return void
 	 */
-	private static function send( array $notification, array $recipients, array $context, string $reference, array $fields_by_id, array $entry_data, int $form_id, int $entry_id = 0, bool $later = false ): void {
+	private static function send( array $notification, array $recipients, array $context, string $reference, array $fields_by_id, array $entry_data, int $form_id, int $entry_id = 0, bool $later = false, ?callable $block_condition = null ): void {
 		$replacer = new PlaceholderReplacer();
 
 		// QC-007 — segnaposto degli addon (escapati per l'oggetto e per il corpo).
 		$field_ids = array_keys( $fields_by_id );
 		$subject   = $replacer->replace_subject( (string) $notification['subject'], $context, $reference, PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_subject', $field_ids, $entry_id ) );
-		$body      = nl2br( $replacer->replace( (string) $notification['body'], $context, $reference, true, PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_body', $field_ids, $entry_id ) ), false );
+		// NB-006, NB-007 — documento HTML con paragrafi senza righe vuote in più, e versione di solo testo.
+		$rendered = NotificationBody::render(
+			$notification,
+			$subject,
+			$context,
+			$reference,
+			PlaceholderReplacer::addon_replacements( $form_id, $entry_data, 'email_body', $field_ids, $entry_id ),
+			$block_condition ?? static function (): bool {
+				return false;
+			}
+		);
+		$body     = $rendered['html'];
 
 		$reply_to = RecipientResolver::resolve_reply_to( (string) $notification['reply_to'], $context );
 
@@ -407,9 +425,23 @@ final class NotificationMailer {
 			$attachments[] = $temporary_ics;
 		}
 
+		// NB-007 — parte di solo testo (`multipart/alternative`) solo per questo invio: `wp_mail()` azzera `AltBody`
+		// a ogni email, e l'azione si toglie subito dopo.
+		$alt_body = static function ( $phpmailer ) use ( $rendered ): void {
+			// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- proprietà di PHPMailer.
+			if ( is_object( $phpmailer ) && property_exists( $phpmailer, 'AltBody' ) && '' === (string) $phpmailer->AltBody && '' !== $rendered['text'] ) {
+				$phpmailer->AltBody = $rendered['text'];
+			}
+			// phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+		};
+
+		add_action( 'phpmailer_init', $alt_body );
+
 		try {
 			$sent = wp_mail( $recipients['to'], $subject, $body, $headers, $attachments );
 		} finally {
+			remove_action( 'phpmailer_init', $alt_body );
+
 			if ( null !== $temporary_pdf ) {
 				wp_delete_file( $temporary_pdf );
 			}

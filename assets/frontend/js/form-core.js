@@ -161,6 +161,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		this.submitButton     = rootEl.querySelector( '[data-logicoo-form-submit]' );
 		this.recaptchaEl       = rootEl.querySelector( '[data-logicoo-form-recaptcha]' );
 		this.ajaxNoticeEl      = rootEl.querySelector( '[data-logicoo-form-ajax-notice]' );
+		this.lastInputValues   = new WeakMap(); // VE-006, `onFieldChange()`.
 		this.submitDefaultLabel = this.submitButton ? this.submitButton.textContent : '';
 		this.prevButton        = null;
 		this.nextButton         = null;
@@ -222,6 +223,8 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		this.form.addEventListener( 'input', this.onFieldChange.bind( this ) );
 		this.form.addEventListener( 'change', this.onFieldChange.bind( this ) );
 		this.form.addEventListener( 'submit', this.onSubmit.bind( this ) );
+		// VE-004 — le voci del riepilogo (browser, AJAX o server) portano il fuoco al campo.
+		this.root.addEventListener( 'click', this.onErrorLinkClick.bind( this ) );
 
 		controllers.push( this );
 
@@ -348,7 +351,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	 *
 	 * @return {void}
 	 */
-	Controller.prototype.onFieldChange = function () {
+	Controller.prototype.onFieldChange = function ( event ) {
 		// QC-016: primo `input`/`change` dell'istanza (per esempio l'avvio del timer di un quiz).
 		if ( ! this.interacted ) {
 			this.interacted = true;
@@ -360,6 +363,74 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 
 		if ( window.LogicooFormFrontend.Summary ) {
 			LFF.Summary.apply( this );
+		}
+
+		// VE-006 — il `change` di un campo di testo arriva quando il controllo perde il fuoco, anche dopo un esito AJAX
+		// che sposta il fuoco sul riquadro: ricontrollarlo lì toglierebbe un errore che conosce solo il server (password
+		// diverse, valore già usato). Si salta solo se il valore è quello già visto con l'ultimo `input`; un addon che
+		// imposta il valore e invia solo `change` viene ricontrollato.
+		var target = event && event.target;
+
+		if ( target && isTextEntry( target ) ) {
+			if ( 'input' === event.type ) {
+				this.lastInputValues.set( target, target.value );
+			} else if ( 'change' === event.type && this.lastInputValues.has( target ) && this.lastInputValues.get( target ) === target.value ) {
+				return;
+			}
+		}
+
+		this.refreshLiveErrors( target );
+	};
+
+	/**
+	 * VE-006 — un campo che mostra un errore si ricontrolla mentre lo si modifica: il messaggio sparisce appena il
+	 * valore è valido, o cambia testo se cambia l'errore, senza annunci (nessuna regione live). Un campo senza errori
+	 * mostrati non si controlla (nessun errore prematuro); il riepilogo resta fino al tentativo successivo.
+	 *
+	 * @param {EventTarget|null} target Controllo modificato.
+	 * @return {void}
+	 */
+	Controller.prototype.refreshLiveErrors = function ( target ) {
+		var col = target && target.closest ? target.closest( '[data-logicoo-form-field]' ) : null;
+
+		if ( ! col || ! this.form.contains( col ) ) {
+			return;
+		}
+
+		var wrapper = ownElement( col, '.logicoo-form-field--invalid' );
+
+		if ( ! wrapper ) {
+			return;
+		}
+
+		if ( window.LogicooFormFrontend.Validation ) {
+			Array.prototype.forEach.call( col.querySelectorAll( '[data-lf-required-choice]' ), LFF.Validation.syncRequiredChoice );
+		}
+
+		var messages = [];
+
+		Array.prototype.forEach.call( col.querySelectorAll( 'input, select, textarea' ), function ( control ) {
+			if ( control.closest( '[data-logicoo-form-field]' ) !== col || ! control.validity || control.validity.valid ) {
+				return;
+			}
+
+			var message = LFF.ErrorTexts ? LFF.ErrorTexts.messageFor( control, i18n.errorDefault ) : '';
+
+			if ( '' !== message && -1 === messages.indexOf( message ) ) {
+				messages.push( message );
+			}
+		} );
+
+		if ( ! messages.length ) {
+			this.clearErrorsIn( col );
+
+			return;
+		}
+
+		var messageEl = ownElement( col, '.logicoo-form-field-error' );
+
+		if ( messageEl && isCoreErrorId( messageEl.id ) && messageEl.textContent !== messages.join( ' ' ) ) {
+			messageEl.textContent = messages.join( ' ' );
 		}
 	};
 
@@ -421,7 +492,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		var controller = this;
 		var page       = this.pages[ this.currentPageIndex ];
 
-		if ( window.LogicooFormFrontend.Validation && ! LFF.Validation.validateScope( page ) ) {
+		if ( window.LogicooFormFrontend.Validation && ! this.checkScope( page ) ) {
 			return;
 		}
 
@@ -554,7 +625,12 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 
 		this.animatePageChange( oldPage, newPage, function () {
 			this.updateWizardUi();
-			this.focusPage( newPage );
+			// AE-005 — dopo un errore AJAX il fuoco resta sull'esito (`onError()`), non va al titolo della pagina.
+			if ( this.keepFocusOnPageChange ) {
+				this.keepFocusOnPageChange = false;
+			} else {
+				this.focusPage( newPage );
+			}
 
 			/*
 			 * RD-002: ricostruisce il contenuto della pagina di revisione solo
@@ -874,6 +950,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		var values     = LFF.Validation.collectValues( this.form, this.fieldConfigs );
 		var fieldsById = this.fieldsById;
 		var root       = this.root;
+		var controller = this;
 
 		this.fieldConfigs.forEach( function ( field ) {
 			var visible = LFF.Conditions.isFieldVisible( field, fieldsById, values );
@@ -882,6 +959,11 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			if ( wrapper ) {
 				wrapper.hidden = ! visible;
 				setControlsDisabled( wrapper, ! visible );
+
+				// VE-007 — un campo nascosto perde messaggio e attributi d'errore.
+				if ( ! visible && wrapper.querySelector( '.logicoo-form-field--invalid' ) ) {
+					controller.clearErrorsIn( wrapper );
+				}
 			}
 		} );
 
@@ -923,10 +1005,8 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	 * SC-004/§15.5: blocco lato client (comodità, mai l'unico autorevole —
 	 * `Fields\TotalField::validate()` resta il blocco server-side reale) per
 	 * una quantità fuori da ogni fascia di un'opzione a scaglioni con
-	 * `tier_overflow: 'block'`. `setCustomValidity()` è l'API nativa del
-	 * browser per questo esatto scopo — coerente con la decisione già presa
-	 * in `validation.js` di restare sui messaggi nativi (`reportValidity()`),
-	 * non un componente di errore inline scritto da zero.
+	 * `tier_overflow: 'block'`. `setCustomValidity()` segna il controllo non valido; il testo è `tier_overflow` del
+	 * catalogo del campo Quantità (VE), mostrato sotto il campo e nel riepilogo da `checkScope()`.
 	 * `validation.js::validateScope()` non richiede **alcuna** modifica per
 	 * intercettare questo stato: itera già ogni `input`/`select`/`textarea`
 	 * nello scope e chiama `checkValidity()`, che considera automaticamente
@@ -968,9 +1048,10 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 						( 0 !== ownQty || ownSource.required ) &&
 						LFF.Conditions.isFieldVisible( ownSource, fieldsById, values ) &&
 						null === LFF.Calculations.resolveOwnPrice( ownSource.pricing, ownQty ) ) {
-						ownMessage = ( i18n.tierOverflowBlocked || 'The quantity entered does not fall within any price tier configured for "{option}" (field "{field}").' )
-							.replace( '{option}', ownSource.label || '' )
-							.replace( '{field}', ownSource.label || '' );
+						ownMessage = ( LFF.ErrorTexts && LFF.ErrorTexts.text( ownInput, 'tier_overflow' ) ) ||
+							( i18n.tierOverflowBlocked || 'The quantity entered does not fall within any price tier configured for "{option}" (field "{field}").' )
+								.replace( '{option}', ownSource.label || '' )
+								.replace( '{field}', ownSource.label || '' );
 					}
 
 					ownInput.setCustomValidity( ownMessage );
@@ -1012,9 +1093,10 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 					}
 
 					if ( null === LFF.Calculations.resolveTieredOption( option, quantityValue ) ) {
-						message = ( i18n.tierOverflowBlocked || 'The quantity entered does not fall within any price tier configured for "{option}" (field "{field}").' )
-							.replace( '{option}', option.label )
-							.replace( '{field}', ( quantityField && quantityField.label ) || '' );
+						message = ( LFF.ErrorTexts && LFF.ErrorTexts.text( quantityInput, 'tier_overflow' ) ) ||
+							( i18n.tierOverflowBlocked || 'The quantity entered does not fall within any price tier configured for "{option}" (field "{field}").' )
+								.replace( '{option}', option.label )
+								.replace( '{field}', ( quantityField && quantityField.label ) || '' );
 					}
 				} );
 			}
@@ -1149,7 +1231,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			return;
 		}
 
-		if ( window.LogicooFormFrontend.Validation && ! LFF.Validation.validateScope( this.form ) ) {
+		if ( window.LogicooFormFrontend.Validation && ! this.checkScope( this.form ) ) {
 			return;
 		}
 
@@ -1238,6 +1320,12 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 			.then( function ( json ) {
 				controller.setSending( false );
 
+				// AE-001 — il server ha risposto: gli errori dell'invio precedente (resi dal server o dall'esito AJAX)
+				// non valgono più. Nel `.catch()` restano, nessun nuovo controllo li ha smentiti (AE-003).
+				if ( json ) {
+					controller.clearFieldErrors();
+				}
+
 				if ( json && json.success ) {
 					// QC-016: prima del redirect o del messaggio.
 					controller.emit( 'submitted', { success: true, reference: String( ( json.data && json.data.reference ) || '' ) } );
@@ -1253,7 +1341,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 					} );
 				} else {
 					controller.emit( 'submitted', { success: false, code: String( ( json && json.data && json.data.code ) || '' ) } );
-					controller.onError( ( json && json.data && json.data.errors ) || [] );
+					controller.onError( ( json && json.data && json.data.errors ) || [], ( json && json.data && json.data.field_errors ) || {} );
 				}
 			} )
 			.catch( function ( error ) {
@@ -1338,10 +1426,7 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		this.showAjaxNotice( container, 'success' );
 
 		// Il pulsante che aveva il fuoco ora è disattivato: il fuoco passa all'esito, che resta fuori dal form.
-		if ( this.ajaxNoticeEl ) {
-			this.ajaxNoticeEl.setAttribute( 'tabindex', '-1' );
-			this.ajaxNoticeEl.focus( { preventScroll: true } );
-		}
+		this.focusAjaxNotice( true );
 
 		this.completeProgress();
 	};
@@ -1367,27 +1452,478 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	};
 
 	/**
-	 * @param {string[]} errors Messaggi di errore restituiti dal server (flat, non per-campo).
+	 * @param {string[]} errors        Messaggi di errore restituiti dal server, tutti (elenco nel riquadro).
+	 * @param {Object}   [fieldErrors] Gli stessi messaggi per id di campo (`field_errors` della risposta), se noti.
 	 * @return {void}
 	 */
-	Controller.prototype.onError = function ( errors ) {
-		var container = document.createElement( 'div' );
+	Controller.prototype.onError = function ( errors, fieldErrors ) {
+		var marked = fieldErrors ? this.showFieldErrors( fieldErrors ) : [];
+		var target = this.errorPageIndex( marked );
 
-		if ( errors.length ) {
-			var list = document.createElement( 'ul' );
+		// AE-007 — pagina del primo campo con un errore, senza portarvi il fuoco (AE-005, sotto).
+		if ( -1 !== target ) {
+			var before = this.currentPageIndex;
 
-			errors.forEach( function ( message ) {
-				var item = document.createElement( 'li' );
-				item.textContent = String( message );
-				list.appendChild( item );
-			} );
+			this.keepFocusOnPageChange = true;
+			this.goToNearestVisible( target );
 
-			container.appendChild( list );
-		} else {
-			container.textContent = i18n.networkError || i18n.errorDefault || 'An error occurred. Please check your details and try again.';
+			if ( before === this.currentPageIndex ) {
+				this.keepFocusOnPageChange = false;
+			}
 		}
 
+		// AE-005 — durante l'invio il pulsante è disattivato e il fuoco si perde: come dopo il successo, va all'esito,
+		// che gli screen reader leggono per intero (un `role="alert"` mostrato senza fuoco veniva letto solo "avviso").
+		if ( errors.length ) {
+			// VE-004 — stesso riepilogo del browser e del server: ogni voce che corrisponde a un campo segnato è un link.
+			this.showErrorSummary( this.ajaxErrorEntries( errors, fieldErrors || {}, marked ) );
+
+			return;
+		}
+
+		var container = document.createElement( 'div' );
+
+		container.textContent = i18n.networkError || i18n.errorDefault || 'An error occurred. Please check your details and try again.';
 		this.showAjaxNotice( container, 'error' );
+		this.focusAjaxNotice( false );
+	};
+
+	/**
+	 * VE-002…VE-005 — controllo di una pagina (o del form) prima di andare avanti o di inviare: con errori, tolti
+	 * quelli precedenti, ogni campo non valido mostra il suo messaggio sotto il controllo (stesso markup del server,
+	 * `showFieldErrors()`), il riepilogo compare in cima e riceve il fuoco; il form non cambia pagina. Un controllo
+	 * riuscito è il "tentativo successivo" di VE-006: il riepilogo degli errori di prima sparisce (altrimenti "Avanti"
+	 * lo porterebbe sulla pagina dopo); un avviso di successo resta.
+	 *
+	 * @param {HTMLElement} scopeEl Pagina corrente o form.
+	 * @return {boolean} `true` se tutto è valido.
+	 */
+	Controller.prototype.checkScope = function ( scopeEl ) {
+		var result = LFF.Validation.validateScope( scopeEl );
+
+		if ( result.valid ) {
+			if ( this.ajaxNoticeEl && ! this.ajaxNoticeEl.hidden && this.ajaxNoticeEl.classList.contains( 'logicoo-form-ajax-notice--error' ) ) {
+				this.hideAjaxNotice();
+			}
+
+			return true;
+		}
+
+		this.clearFieldErrors();
+		this.showFieldErrors( result.fieldErrors );
+
+		var form = this.form;
+
+		this.showErrorSummary(
+			result.items.map( function ( item ) {
+				var col = '' !== item.key ? form.querySelector( '[data-logicoo-form-field="' + item.key + '"]' ) : null;
+				var row = col ? col.closest( '[data-lf-row]' ) : null;
+				var title = row ? row.querySelector( '[data-lf-row-title]' ) : null;
+
+				return {
+					text: item.messages.join( ' ' ),
+					target: messageIdIn( col ),
+					row: title ? String( title.textContent || '' ).trim() : ''
+				};
+			} )
+		);
+
+		return false;
+	};
+
+	/**
+	 * Voci del riepilogo per un errore AJAX: il testo del server e, se corrisponde a un messaggio sotto un campo
+	 * segnato (uguale, o in coda per un campo di una riga, "titolo: messaggio"), l'id di quel messaggio.
+	 *
+	 * @param {string[]}      errors      Messaggi del server.
+	 * @param {Object}        fieldErrors `field_errors` della risposta.
+	 * @param {HTMLElement[]} marked      Colonne segnate da `showFieldErrors()`.
+	 * @return {Array<{text: string, target: string, row: string}>}
+	 */
+	Controller.prototype.ajaxErrorEntries = function ( errors, fieldErrors, marked ) {
+		var anchors = [];
+
+		marked.forEach( function ( col ) {
+			var key = col.getAttribute( 'data-logicoo-form-field' );
+			var id  = messageIdIn( col );
+
+			if ( id && Object.prototype.hasOwnProperty.call( fieldErrors, key ) ) {
+				[].concat( fieldErrors[ key ] ).forEach( function ( message ) {
+					anchors.push( { id: id, message: String( message ) } );
+				} );
+			}
+		} );
+
+		return errors.map( function ( error ) {
+			var text   = String( error );
+			var target = '';
+
+			for ( var i = 0; i < anchors.length; i++ ) {
+				var message = anchors[ i ].message;
+
+				if ( '' !== message && ( text === message || text.slice( -message.length ) === message ) ) {
+					target = anchors[ i ].id;
+					anchors.splice( i, 1 );
+					break;
+				}
+			}
+
+			return { text: text, target: target, row: '' };
+		} );
+	};
+
+	/**
+	 * VE-004 — riepilogo degli errori nel riquadro dell'esito: introduzione e un elemento per voce, link al messaggio
+	 * sotto il campo se noto; il titolo della riga, per un campo di un gruppo, è un testo a sé prima del messaggio
+	 * (due testi tradotti ciascuno per intero). Testi dal catalogo del form, costruiti via DOM (mai HTML grezzo).
+	 *
+	 * @param {Array<{text: string, target: string, row: string}>} entries Voci.
+	 * @return {void}
+	 */
+	Controller.prototype.showErrorSummary = function ( entries ) {
+		var container = document.createElement( 'div' );
+		var intro     = document.createElement( 'p' );
+		var list      = document.createElement( 'ul' );
+
+		intro.textContent = this.formText( 'intro' ) || i18n.errorDefault || 'An error occurred. Please check your details and try again.';
+		list.className    = 'logicoo-form-notice-errors';
+
+		entries.forEach( function ( entry ) {
+			var item   = document.createElement( 'li' );
+			var holder = item;
+
+			if ( entry.target ) {
+				holder = document.createElement( 'a' );
+				holder.href = '#' + entry.target;
+				item.appendChild( holder );
+			}
+
+			if ( entry.row ) {
+				var row = document.createElement( 'span' );
+
+				row.className   = 'logicoo-form-notice-row';
+				row.textContent = entry.row;
+				holder.appendChild( row );
+				holder.appendChild( document.createTextNode( ' ' ) );
+			}
+
+			holder.appendChild( document.createTextNode( entry.text ) );
+			list.appendChild( item );
+		} );
+
+		container.appendChild( intro );
+		container.appendChild( list );
+
+		this.showAjaxNotice( container, 'error' );
+		this.focusAjaxNotice( false );
+	};
+
+	/**
+	 * Testo del catalogo del form (`Frontend\ErrorTexts::FORM_OWNER`), `''` se assente.
+	 *
+	 * @param {string} code Codice.
+	 * @return {string}
+	 */
+	Controller.prototype.formText = function ( code ) {
+		for ( var i = 0; i < this.root.children.length; i++ ) {
+			var child = this.root.children[ i ];
+
+			if ( '_form' === child.getAttribute( 'data-lf-error-texts' ) ) {
+				var item = child.querySelector( '[data-lf-error="' + code + '"]' );
+
+				return item ? String( item.textContent || '' ).replace( /\s+/g, ' ' ).trim() : '';
+			}
+		}
+
+		return '';
+	};
+
+	/**
+	 * VE-004 — clic su una voce del riepilogo: il fuoco va al controllo descritto da quel messaggio (al primo controllo
+	 * di un gruppo di opzioni), mostrando prima la sua pagina se serve. Senza JavaScript il link porta al messaggio.
+	 *
+	 * @param {MouseEvent} event Clic nel contenitore del form.
+	 * @return {void}
+	 */
+	Controller.prototype.onErrorLinkClick = function ( event ) {
+		var link = event.target && event.target.closest ? event.target.closest( '.logicoo-form-notice-errors a[href^="#"]' ) : null;
+
+		if ( ! link || ! this.root.contains( link ) ) {
+			return;
+		}
+
+		var id      = decodeURIComponent( link.getAttribute( 'href' ).slice( 1 ) );
+		var message = document.getElementById( id );
+
+		if ( ! message || ! this.form.contains( message ) ) {
+			return;
+		}
+
+		var target = null;
+
+		Array.prototype.some.call( this.form.querySelectorAll( '[aria-describedby]' ), function ( el ) {
+			if ( -1 !== el.getAttribute( 'aria-describedby' ).split( /\s+/ ).indexOf( id ) ) {
+				target = el;
+			}
+
+			return null !== target;
+		} );
+
+		if ( target && 'group' === target.getAttribute( 'role' ) ) {
+			target = target.querySelector( 'input:not([disabled]), select:not([disabled]), textarea:not([disabled])' ) || target;
+		}
+
+		if ( ! target ) {
+			return;
+		}
+
+		event.preventDefault();
+
+		var pageIndex = -1;
+
+		this.pages.forEach( function ( page, index ) {
+			if ( page.contains( target ) ) {
+				pageIndex = index;
+			}
+		} );
+
+		if ( -1 !== pageIndex && pageIndex !== this.currentPageIndex && this.pages.length > 1 ) {
+			this.keepFocusOnPageChange = true;
+			this.goToNearestVisible( pageIndex );
+			this.keepFocusOnPageChange = false;
+		}
+
+		target.focus( { preventScroll: true } );
+		target.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+	};
+
+	/**
+	 * @param {boolean} preventScroll `true` quando la pagina è già stata portata all'esito.
+	 * @return {void}
+	 */
+	Controller.prototype.focusAjaxNotice = function ( preventScroll ) {
+		if ( ! this.ajaxNoticeEl ) {
+			return;
+		}
+
+		this.ajaxNoticeEl.setAttribute( 'tabindex', '-1' );
+		this.ajaxNoticeEl.focus( { preventScroll: preventScroll } );
+	};
+
+	/**
+	 * AE-007 — pagina da mostrare dopo un errore AJAX: `-1` se il form ha una sola pagina, se nessun campo è segnato o se
+	 * uno dei campi segnati è già nella pagina corrente; altrimenti l'indice della prima pagina con un campo segnato.
+	 *
+	 * @param {HTMLElement[]} marked Colonne dei campi segnati da `showFieldErrors()`.
+	 * @return {number}
+	 */
+	Controller.prototype.errorPageIndex = function ( marked ) {
+		if ( this.pages.length < 2 || ! marked.length ) {
+			return -1;
+		}
+
+		var pages = this.pages;
+		var holds = function ( index ) {
+			return marked.some( function ( col ) {
+				return pages[ index ].contains( col );
+			} );
+		};
+
+		if ( holds( this.currentPageIndex ) ) {
+			return -1;
+		}
+
+		for ( var i = 0; i < pages.length; i++ ) {
+			if ( holds( i ) ) {
+				return i;
+			}
+		}
+
+		return -1;
+	};
+
+	/**
+	 * AE-001 — toglie gli errori di un invio precedente: il riquadro del server (M-17) di questo form e, nei campi, i
+	 * messaggi, `aria-invalid` e il solo id del messaggio da `aria-describedby` (M-18), resi dal server o da
+	 * `showFieldErrors()` con lo stesso markup. Gli altri avvisi (successo, link di ripresa) restano.
+	 *
+	 * @return {void}
+	 */
+	Controller.prototype.clearFieldErrors = function () {
+		var root = this.root;
+		var form = this.form;
+
+		Array.prototype.slice.call( root.children ).forEach( function ( child ) {
+			if ( child.classList.contains( 'logicoo-form-notice--error' ) ) {
+				root.removeChild( child );
+			}
+		} );
+
+		this.clearErrorsIn( form );
+	};
+
+	/**
+	 * Parte "campi" di `clearFieldErrors()`, anche per una sola colonna (VE-006, VE-007): messaggi del core, loro id in
+	 * `aria-describedby`, `aria-invalid` e classe d'errore dentro un elemento.
+	 *
+	 * @param {HTMLElement} form Elemento in cui togliere gli errori (il form o una colonna).
+	 * @return {void}
+	 */
+	Controller.prototype.clearErrorsIn = function ( form ) {
+		var ids = [];
+
+		// Solo i messaggi del core (id `logicoo-form-field-…-error`, server e `showFieldErrors()`): un addon può avere
+		// un proprio messaggio con la stessa classe per la validazione dal vivo, e quello non si tocca.
+		Array.prototype.forEach.call( form.querySelectorAll( '.logicoo-form-field-error' ), function ( message ) {
+			if ( isCoreErrorId( message.id ) ) {
+				ids.push( message.id );
+				message.parentNode.removeChild( message );
+			}
+		} );
+
+		if ( ids.length ) {
+			Array.prototype.forEach.call( form.querySelectorAll( '[aria-describedby]' ), function ( el ) {
+				var tokens = el.getAttribute( 'aria-describedby' ).split( /\s+/ ).filter( Boolean );
+				var kept   = tokens.filter( function ( token ) {
+					return -1 === ids.indexOf( token );
+				} );
+
+				if ( kept.length === tokens.length ) {
+					return;
+				}
+
+				el.removeAttribute( 'aria-invalid' );
+
+				if ( kept.length ) {
+					el.setAttribute( 'aria-describedby', kept.join( ' ' ) );
+				} else {
+					el.removeAttribute( 'aria-describedby' );
+				}
+			} );
+		}
+
+		Array.prototype.forEach.call( form.querySelectorAll( '.logicoo-form-field--invalid' ), function ( wrapper ) {
+			wrapper.classList.remove( 'logicoo-form-field--invalid' );
+
+			if ( 'group' === wrapper.getAttribute( 'role' ) ) {
+				wrapper.removeAttribute( 'aria-invalid' );
+			}
+		} );
+	};
+
+	/**
+	 * AE-006 — errori per campo di una risposta AJAX, sotto i campi con lo stesso markup di
+	 * `Fields\AbstractField::render_wrapper()` e `Fields\TextTwoColField::render()`. Un campo senza il contenitore
+	 * `.logicoo-form-field` o senza controllo riconoscibile (markup proprio di un addon) si salta: il messaggio resta
+	 * nel riquadro dell'esito.
+	 *
+	 * @param {Object} fieldErrors `{ idCampo: string[] }` (`C__r{k}` per una riga di un gruppo).
+	 * @return {HTMLElement[]} Colonne `[data-logicoo-form-field]` segnate, nell'ordine del form.
+	 */
+	Controller.prototype.showFieldErrors = function ( fieldErrors ) {
+		var marked = [];
+
+		if ( ! fieldErrors || 'object' !== typeof fieldErrors ) {
+			return marked;
+		}
+
+		Array.prototype.forEach.call( this.form.querySelectorAll( '[data-logicoo-form-field]' ), function ( col ) {
+			var key      = col.getAttribute( 'data-logicoo-form-field' );
+			var messages = Object.prototype.hasOwnProperty.call( fieldErrors, key ) ? [].concat( fieldErrors[ key ] ) : [];
+			var text     = messages.map( String ).filter( function ( message ) {
+				return '' !== message;
+			} ).join( ' ' );
+			var wrapper  = '' !== text ? col.querySelector( '.logicoo-form-field' ) : null;
+
+			if ( ! wrapper ) {
+				return;
+			}
+
+			var targets = [];
+			var base    = '';
+			var first   = null;
+
+			if ( 'group' === wrapper.getAttribute( 'role' ) ) {
+				targets = [ wrapper ];
+				base    = String( wrapper.getAttribute( 'aria-labelledby' ) || '' ).replace( /-label$/, '' );
+				// Come `render_wrapper()`: il messaggio descrive anche il primo controllo, perché NVDA non legge la
+				// descrizione di un `role="group"` entrandoci.
+				first   = base ? document.getElementById( base ) : null;
+				first   = first && wrapper.contains( first ) ? first : null;
+			} else {
+				var controls = [];
+
+				Array.prototype.forEach.call( wrapper.querySelectorAll( 'label.logicoo-form-field-label[for]' ), function ( label ) {
+					var control = document.getElementById( label.getAttribute( 'for' ) );
+
+					if ( control && wrapper.contains( control ) ) {
+						controls.push( control );
+					}
+				} );
+
+				// P-15 — nel campo a più sotto-campi il messaggio riguarda solo gli obbligatori rimasti vuoti. Se l'errore è
+				// un altro (password troppo corta, conferma diversa: controlli pieni), i controlli non validi per il
+				// browser, altrimenti il primo: il messaggio non resta mai solo nel riquadro.
+				targets = controls;
+
+				if ( controls.length > 1 ) {
+					targets = controls.filter( function ( control ) {
+						return control.required && '' === String( control.value ).trim();
+					} );
+
+					if ( ! targets.length ) {
+						targets = controls.filter( function ( control ) {
+							return control.validity && false === control.validity.valid;
+						} );
+					}
+
+					if ( ! targets.length ) {
+						targets = [ controls[ 0 ] ];
+					}
+				}
+				base    = controls.length ? controls[ 0 ].id : '';
+			}
+
+			// Un id fuori dalla convenzione del core non si potrebbe togliere al prossimo esito: messaggio solo nel riquadro.
+			if ( ! targets.length || ! isCoreErrorId( base + '-error' ) ) {
+				return;
+			}
+
+			var message = document.createElement( 'p' );
+			var last    = wrapper.lastElementChild;
+
+			message.className   = 'logicoo-form-field-error';
+			message.id          = base + '-error';
+			message.textContent = text;
+
+			// La descrizione "sotto il campo" del server (`{base}-description`) resta dopo il messaggio; altri paragrafi
+			// dentro il controllo (l'aiuto di un campo di un addon) restano prima, come nel markup del server.
+			if ( last && last.id === base + '-description' ) {
+				wrapper.insertBefore( message, last );
+			} else {
+				wrapper.appendChild( message );
+			}
+
+			var describe = function ( el ) {
+				var describedBy = String( el.getAttribute( 'aria-describedby' ) || '' ).trim();
+
+				el.setAttribute( 'aria-describedby', ( describedBy ? describedBy + ' ' : '' ) + message.id );
+			};
+
+			targets.forEach( function ( target ) {
+				target.setAttribute( 'aria-invalid', 'true' );
+				describe( target );
+			} );
+
+			if ( first ) {
+				describe( first );
+			}
+
+			wrapper.classList.add( 'logicoo-form-field--invalid' );
+			marked.push( col );
+		} );
+
+		return marked;
 	};
 
 	/**
@@ -1415,6 +1951,66 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		this.ajaxNoticeEl.hidden = true;
 		this.ajaxNoticeEl.textContent = '';
 	};
+
+	/**
+	 * AE-001/AE-006 — id di un messaggio d'errore sotto un campo scritto dal core: `{id del controllo}-error`, con l'id
+	 * del controllo di `Fields\AbstractField::field_input_id()` (`logicoo-form-field-…`).
+	 *
+	 * @param {string} id Id dell'elemento.
+	 * @return {boolean}
+	 */
+	function isCoreErrorId( id ) {
+		return /^logicoo-form-field-.+-error$/.test( String( id || '' ) );
+	}
+
+	/**
+	 * VE-006 — controllo in cui si scrive del testo (`textarea`, `input` che non sia scelta, file o simili): per questi
+	 * ogni modifica produce `input`.
+	 *
+	 * @param {EventTarget|null} el Elemento.
+	 * @return {boolean}
+	 */
+	function isTextEntry( el ) {
+		if ( ! el || ! el.tagName ) {
+			return false;
+		}
+
+		if ( 'TEXTAREA' === el.tagName ) {
+			return true;
+		}
+
+		return 'INPUT' === el.tagName && -1 === [ 'checkbox', 'radio', 'file', 'range', 'color', 'hidden', 'submit', 'button', 'image', 'reset' ].indexOf( String( el.type || 'text' ).toLowerCase() );
+	}
+
+	/**
+	 * Primo elemento che corrisponde al selettore e appartiene proprio a questa colonna (non a una colonna annidata,
+	 * come i figli di un gruppo).
+	 *
+	 * @param {HTMLElement} col      Colonna `[data-logicoo-form-field]`.
+	 * @param {string}      selector Selettore.
+	 * @return {HTMLElement|null}
+	 */
+	function ownElement( col, selector ) {
+		var found = col.querySelectorAll( selector );
+
+		for ( var i = 0; i < found.length; i++ ) {
+			if ( found[ i ].closest( '[data-logicoo-form-field]' ) === col ) {
+				return found[ i ];
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * @param {HTMLElement|null} col Colonna.
+	 * @return {string} Id del messaggio del core sotto il campo, `''` se nessuno.
+	 */
+	function messageIdIn( col ) {
+		var message = col ? ownElement( col, '.logicoo-form-field-error' ) : null;
+
+		return message && isCoreErrorId( message.id ) ? message.id : '';
+	}
 
 	/**
 	 * @param {HTMLElement} rootEl Contenitore `[data-logicoo-form]`.

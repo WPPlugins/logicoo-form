@@ -21,7 +21,7 @@
 
 	var FOCUSABLE_SELECTOR = 'input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"])';
 	var OWN_ATTRS = [ 'id', 'data-role', 'data-key', 'data-action', 'name', 'type', 'value' ];
-	var ROW_ATTRS = [ 'data-notification-id', 'data-limit-id', 'data-condition-index', 'data-index' ];
+	var ROW_ATTRS = [ 'data-notification-id', 'data-block-key', 'data-limit-id', 'data-condition-index', 'data-index' ];
 
 	function signature( el, region ) {
 		var parts = [ el.tagName ];

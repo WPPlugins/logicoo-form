@@ -47,6 +47,26 @@ final class ChoiceOptions {
 	public const MAX_ADDON_VALUE_CHARS = 200;
 
 	/**
+	 * Forma dell'id stabile di un'opzione (QM-C1, dal 1.10.0).
+	 *
+	 * @var string
+	 */
+	public const ID_PATTERN = '/^[a-z0-9]{8}$/';
+
+	/**
+	 * Id stabile di un'opzione (QM-C5). **API dal core 1.10.0.** Assegnato al salvataggio della struttura
+	 * (`Form\OptionIds`), mai nella pagina pubblica: `normalize()` non lo restituisce.
+	 *
+	 * @param mixed $option Riga grezza di `options[]` (stringa o array).
+	 * @return string Id valido, o stringa vuota (forma legacy, form non risalvato dalla 1.10.0).
+	 */
+	public static function option_id( $option ): string {
+		$id = is_array( $option ) && isset( $option['id'] ) && is_string( $option['id'] ) ? $option['id'] : '';
+
+		return 1 === preg_match( self::ID_PATTERN, $id ) ? $id : '';
+	}
+
+	/**
 	 * Dati di un addon su un'opzione (QC-002). **API stabile dal core 1.4.0.**
 	 *
 	 * @param mixed  $option Riga grezza di `options[]` (stringa o array).

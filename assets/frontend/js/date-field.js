@@ -132,6 +132,18 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	}
 
 	/**
+	 * VE — testo del catalogo nella pagina per l'input (`error-texts.js`), `''` se assente: si usa allora la stringa
+	 * passata al JavaScript, come prima.
+	 *
+	 * @param {HTMLInputElement} input Input del campo data.
+	 * @param {string}           code  Codice.
+	 * @return {string}
+	 */
+	function catalogueText( input, code ) {
+		return LFF.ErrorTexts ? LFF.ErrorTexts.text( input, code ) : '';
+	}
+
+	/**
 	 * Ricalcola `setCustomValidity()` sull'input in base allo stato corrente
 	 * del suo valore — va richiamata ad ogni digitazione (`customValidity` è
 	 * sticky, non si annulla da sola, stesso principio già documentato per
@@ -171,6 +183,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		if ( field.date_check_valid && ! isRealDate( parts.day, parts.month, parts.year ) ) {
 			input.setCustomValidity(
+				catalogueText( input, 'real_date' ) ||
 				( i18n.dateInvalidReal || 'The field "{field}" must contain a real, valid date.' ).replace( '{field}', field.label || '' )
 			);
 
@@ -192,6 +205,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 				if ( 'before' === field.date_limit_type && enteredTs > limitTs ) {
 					input.setCustomValidity(
+						catalogueText( input, 'date_limit' ) ||
 						( i18n.dateLimitBefore || 'The field "{field}" must contain a date earlier than {date}.' )
 							.replace( '{field}', field.label || '' )
 							.replace( '{date}', limitDisplay )
@@ -202,6 +216,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 				if ( 'after' === field.date_limit_type && enteredTs < limitTs ) {
 					input.setCustomValidity(
+						catalogueText( input, 'date_limit' ) ||
 						( i18n.dateLimitAfter || 'The field "{field}" must contain a date later than {date}.' )
 							.replace( '{field}', field.label || '' )
 							.replace( '{date}', limitDisplay )

@@ -86,6 +86,18 @@ final class InitialValues {
 		// Nome letterale (uguale a `self::ROWS_FILTER`): Plugin Check controlla il prefisso solo su una stringa.
 		$rows = apply_filters( 'logicoo_form_group_initial_rows', array(), $group, $form_id );
 
+		return self::clean_rows( $group, $children, $rows );
+	}
+
+	/**
+	 * Righe pulite di un gruppo (dal filtro o, in una modifica, dalla risposta salvata: UR-C7), `null` se nessuna.
+	 *
+	 * @param array<string, mixed>             $group    Gruppo, con `_lf_min` e `_lf_max`.
+	 * @param array<int, array<string, mixed>> $children Figli del gruppo.
+	 * @param mixed                            $rows     Righe, ciascuna `id figlio => valore`.
+	 * @return array<int, array<string, mixed>>|null
+	 */
+	public static function clean_rows( array $group, array $children, $rows ): ?array {
 		if ( ! is_array( $rows ) || array() === $rows ) {
 			return null;
 		}
@@ -111,6 +123,17 @@ final class InitialValues {
 		}
 
 		return array_pad( $result, $min, array() );
+	}
+
+	/**
+	 * Valore salvato di un campo pulito per la stampa di una modifica (UR-C7), `null` se non si può usare.
+	 *
+	 * @param mixed                $value Valore salvato.
+	 * @param array<string, mixed> $field Campo.
+	 * @return mixed
+	 */
+	public static function from_stored( $value, array $field ) {
+		return self::clean( $value, $field );
 	}
 
 	/**

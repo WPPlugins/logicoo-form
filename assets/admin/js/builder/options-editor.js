@@ -62,6 +62,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	var COLUMN_TYPES = [ 'number', 'checkbox', 'text', 'select' ];
 	var ADDON_PATTERN = /^[a-z0-9-]{1,64}$/;
 	var COLUMN_KEY_PATTERN = /^[a-z0-9_]{1,32}$/;
+	var OPTION_ID_PATTERN = /^[a-z0-9]{8}$/;
 	var MAX_TEXT_LENGTH = 200;
 	var columnProviders = [];
 
@@ -258,6 +259,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		return options.map( function ( opt ) {
 			if ( opt && 'object' === typeof opt ) {
 				var row = { label: opt.label || '', value: ( undefined === opt.value || null === opt.value ) ? null : opt.value };
+
+				// QM-C2: l'id stabile assegnato dal core al salvataggio segue l'opzione in ogni modifica e spostamento.
+				if ( 'string' === typeof opt.id && OPTION_ID_PATTERN.test( opt.id ) ) {
+					row.id = opt.id;
+				}
 
 				if ( 'tiered' === opt.pricing_mode ) {
 					row.pricing_mode = 'tiered';

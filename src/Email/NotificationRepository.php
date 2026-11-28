@@ -136,7 +136,51 @@ final class NotificationRepository {
 			// BK-034 — quando inviare: al salvataggio (default, anche per le notifiche salvate prima), alla conferma o
 			// all'annullamento della risposta (solo per i form con gli stati).
 			'send_on'      => in_array( $item['send_on'] ?? '', self::SEND_ON, true ) ? $item['send_on'] : 'saved',
+			// NB-005 — blocchi condizionali del corpo (`{if:nome}`); assenti nelle notifiche salvate prima.
+			'blocks'       => self::normalize_blocks( $item['blocks'] ?? array() ),
 		) + self::normalize_ics( $item );
+	}
+
+	/**
+	 * Blocchi condizionali (NB-005, NB-009, docs/ARCHITECTURE.md §61.3): nome `[a-z0-9_-]{1,40}` unico nella notifica
+	 * (un doppione o un nome vuoto è scartato), condizioni con le regole della notifica, contenuto e testo "altrimenti"
+	 * ripuliti come il corpo; al massimo `NotificationBody::MAX_BLOCKS`.
+	 *
+	 * @param mixed $raw Blocchi grezzi.
+	 * @return array<int, array{name: string, cond_logic: string, conditions: array<int, array<string, string>>, body: string, else: string}>
+	 */
+	private static function normalize_blocks( $raw ): array {
+		if ( ! is_array( $raw ) ) {
+			return array();
+		}
+
+		$blocks = array();
+
+		foreach ( $raw as $block ) {
+			if ( ! is_array( $block ) || ! is_scalar( $block['name'] ?? null ) ) {
+				continue;
+			}
+
+			$name = substr( sanitize_key( (string) $block['name'] ), 0, 40 );
+
+			if ( '' === $name || isset( $blocks[ $name ] ) ) {
+				continue;
+			}
+
+			$blocks[ $name ] = array(
+				'name'       => $name,
+				'cond_logic' => 'or' === ( $block['cond_logic'] ?? 'and' ) ? 'or' : 'and',
+				'conditions' => EntryConditions::normalize_conditions( is_array( $block['conditions'] ?? null ) ? $block['conditions'] : array() ),
+				'body'       => is_scalar( $block['body'] ?? null ) ? wp_kses_post( (string) $block['body'] ) : '',
+				'else'       => is_scalar( $block['else'] ?? null ) ? wp_kses_post( (string) $block['else'] ) : '',
+			);
+
+			if ( count( $blocks ) >= NotificationBody::MAX_BLOCKS ) {
+				break;
+			}
+		}
+
+		return array_values( $blocks );
 	}
 
 	/**

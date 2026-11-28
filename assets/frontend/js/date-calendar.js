@@ -214,49 +214,79 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		return '';
 	}
 
-	function reasonMessage( messages, reason, iso, config, win, format, inRange ) {
+	/**
+	 * Quale messaggio per un giorno non permesso: stessa scelta di `DateCalendarRules::message_key()` sul server
+	 * (VE, docs/ARCHITECTURE.md §60.2): una data nella frase solo se fissata nella configurazione, mai quella scelta.
+	 */
+	function reasonKey( reason, iso, config, win, inRange ) {
 		if ( 'before' === reason ) {
-			return messages[ win.notice && config.notice_days > 0 ? 'notice' : 'from' ].replace( '{date}', display( win.start, format ) );
+			if ( config.start && win.start === config.start ) {
+				return 'from';
+			}
+
+			return config.notice_days > 0 ? 'notice' : 'later';
 		}
 
 		if ( 'after' === reason ) {
-			return messages.until.replace( '{date}', display( win.end, format ) );
+			return 'date' === config.horizon_type ? 'until' : 'earlier';
 		}
 
 		if ( inRange ) {
-			return messages.in_range.replace( '{date}', display( iso, format ) );
+			return 'in_range';
 		}
 
 		if ( 'weekday' === reason ) {
-			return messages.weekday[ weekday( iso ) ];
+			return 'weekday_' + weekday( iso );
 		}
 
-		if ( 'full' === reason ) {
-			return ( i18n.calendarFullDay || '{date}' ).replace( '{date}', display( iso, format ) );
+		return 'full' === reason ? 'full_day' : 'excluded';
+	}
+
+	/** Testo di ripiego (modelli della configurazione) per una chiave, se il catalogo della pagina non l'ha. */
+	function keyMessage( messages, key, win, format ) {
+		if ( 'from' === key ) {
+			return String( messages.from || '' ).replace( '{date}', display( win.start, format ) );
 		}
 
-		return messages.excluded.replace( '{date}', display( iso, format ) );
+		if ( 'until' === key ) {
+			return String( messages.until || '' ).replace( '{date}', display( win.end, format ) );
+		}
+
+		if ( 0 === key.indexOf( 'weekday_' ) ) {
+			return ( messages.weekday || [] )[ parseInt( key.slice( 8 ), 10 ) ] || '';
+		}
+
+		if ( 'full_day' === key ) {
+			return messages.full_day || i18n.calendarFullDay || '';
+		}
+
+		return messages[ key ] || '';
 	}
 
 	/**
-	 * Messaggio per il valore del campo, '' se valido o se il formato di una data singola non è rispettato (lo dice
-	 * già `date-field.js`, come `RealDateRule` sul server).
+	 * Esito per il valore del campo: `{ key: '' }` se valido o se il formato di una data singola non è rispettato (lo
+	 * dice già `date-field.js`, come `RealDateRule` sul server); altrimenti la chiave del messaggio, il codice del
+	 * catalogo nella pagina (`cal_*` per un giorno, `range_*`/`too_long` per un intervallo) e il testo di ripiego.
 	 */
-	function check( value, config, format, now ) {
+	function result( value, config, format, now ) {
 		var messages = config.messages || {};
 		var win = windowOf( config, now );
+		var none = { key: '', code: '', message: '' };
+		var make = function ( key, day ) {
+			return { key: key, code: day ? 'cal_' + key : key, message: keyMessage( messages, key, win, format ) };
+		};
 
 		value = String( value || '' ).trim();
 
 		if ( '' === value ) {
-			return '';
+			return none;
 		}
 
 		if ( ! config.range ) {
 			var iso = toIso( value, format );
 			var reason = iso ? dayReason( iso, config, win, false ) : '';
 
-			return reason ? reasonMessage( messages, reason, iso, config, win, format, false ) : '';
+			return reason ? make( reasonKey( reason, iso, config, win, false ), true ) : none;
 		}
 
 		var parts = splitRange( value );
@@ -264,43 +294,48 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var end = parts ? toIso( parts[ 1 ], format ) : '';
 
 		if ( ! start || ! end ) {
-			return messages.range_format || '';
+			return make( 'range_format', false );
 		}
 
 		var nights = daysBetween( start, end );
 		var unitNights = 'nights' === config.range_unit;
 
 		if ( unitNights && nights < 1 ) {
-			return messages.range_after;
+			return make( 'range_after', false );
 		}
 
 		if ( nights < 0 ) {
-			return messages.range_on_or_after;
+			return make( 'range_on_or_after', false );
 		}
 
 		var length = unitNights ? nights : nights + 1;
 
 		if ( config.range_min > 0 && length < config.range_min ) {
-			return messages.range_min;
+			return make( 'range_min', false );
 		}
 
 		if ( config.range_max > 0 && length > config.range_max ) {
-			return messages.range_max;
+			return make( 'range_max', false );
 		}
 
 		if ( nights > 3660 ) {
-			return messages.too_long;
+			return make( 'too_long', false );
 		}
 
 		for ( var day = start; day <= end; day = addDays( day, 1 ) ) {
 			var dayReasonText = dayReason( day, config, win, config.checkout && day === end && unitNights );
 
 			if ( dayReasonText ) {
-				return reasonMessage( messages, dayReasonText, day, config, win, format, true );
+				return make( reasonKey( dayReasonText, day, config, win, true ), true );
 			}
 		}
 
-		return '';
+		return none;
+	}
+
+	/** Messaggio di ripiego per il valore del campo, '' se valido (usato dai test e se manca il catalogo). */
+	function check( value, config, format, now ) {
+		return result( value, config, format, now ).message;
 	}
 
 	/** Settimane del mese di `iso`, dal primo giorno della settimana del sito; `''` fuori dal mese. */
@@ -856,8 +891,15 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		input.logicooFormCalendar = new Picker( input, field );
 	}
 
+	/** Testo per `setCustomValidity()`: dal catalogo nella pagina (VE-012), con il ripiego dei modelli. */
 	function validity( input, field ) {
-		return check( input.value, field.calendar || {}, field.date_format || 'd/m/Y', siteNow( site.timezone ) );
+		var outcome = result( input.value, field.calendar || {}, field.date_format || 'd/m/Y', siteNow( site.timezone ) );
+
+		if ( ! outcome.key ) {
+			return '';
+		}
+
+		return ( LFF.ErrorTexts && LFF.ErrorTexts.text( input, outcome.code ) ) || outcome.message;
 	}
 
 	LFF.DateCalendar = {
@@ -874,6 +916,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			windowOf: windowOf,
 			dayReason: dayReason,
 			check: check,
+			result: result,
 			monthMatrix: monthMatrix,
 			keyTarget: keyTarget
 		}

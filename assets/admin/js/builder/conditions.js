@@ -30,9 +30,21 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	];
 
 	/**
+	 * Vero per un campo di un tipo con un valore sensibile (UR-C1): mai bersaglio di una condizione.
+	 *
+	 * @param {Object} field Campo.
+	 * @return {boolean}
+	 */
+	function isSensitive( field ) {
+		var info = LFB.cfg.fieldTypes ? LFB.cfg.fieldTypes[ field.type ] : null;
+
+		return !! ( info && info.sensitive );
+	}
+
+	/**
 	 * Bersagli possibili (RP-012): per un campo dentro un gruppo i campi esterni e i fratelli della stessa riga; per un
 	 * campo esterno o un gruppo i campi esterni e il numero di righe degli altri gruppi, mai un campo di una riga
-	 * (ambiguo).
+	 * (ambiguo) né un campo sensibile (UR-C1).
 	 *
 	 * @param {Object} field Campo di cui si modificano le condizioni.
 	 * @return {Object[]} Voci `{ id, label }`.
@@ -45,7 +57,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 			.filter( function ( entry ) {
 				var f = entry.field;
 
-				if ( f.id === field.id ) {
+				if ( f.id === field.id || isSensitive( f ) ) {
 					return false;
 				}
 
@@ -77,7 +89,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 		return LFB.State.getAllFieldsFlat()
 			.filter( function ( entry ) {
-				return entry.pageIndex < pageIndex;
+				return entry.pageIndex < pageIndex && ! isSensitive( entry.field );
 			} )
 			.map( function ( entry ) {
 				var f = entry.field;

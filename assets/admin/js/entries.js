@@ -278,9 +278,10 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 	 * @param {string} value Valore già formattato — per `type: 'signature'`, un URL di download protetto già costruito server-side (mai un valore di provenienza utente), stesso principio "solo API DOM, mai innerHTML" già in uso in questo file.
 	 * @param {string} [type] Tipo di campo (`Database\EntryDataFormatter::build_detail_rows()`) — `'signature'` (SG-006) mostra un'anteprima immagine invece di testo puro, `'url'` (UR-XXX) mostra un link cliccabile quando il valore è un URL assoluto reale; qualunque altro valore (incluso assente) mantiene il comportamento originale.
 	 * @param {Array<{name: string, url: string}>} [files] Link di download protetti già costruiti server-side (solo `type: 'file'`, uno per allegato — mai un percorso interno).
+	 * @param {string} [url] Solo `type: 'addon_link'` (UR-C6): indirizzo dello stesso host già controllato server-side.
 	 * @return {HTMLTableRowElement}
 	 */
-	function detailRow( label, value, type, files ) {
+	function detailRow( label, value, type, files, url ) {
 		var row = document.createElement( 'tr' );
 		var th  = document.createElement( 'th' );
 		var td  = document.createElement( 'td' );
@@ -307,6 +308,12 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 
 				td.appendChild( fileLink );
 			} );
+		} else if ( 'addon_link' === type && url && /^https?:\/\//i.test( url ) ) {
+			// UR-C6: riga di un addon con un link dell'amministrazione, nella stessa scheda; il testo resta testo.
+			var addonLink = document.createElement( 'a' );
+			addonLink.href        = url;
+			addonLink.textContent = value;
+			td.appendChild( addonLink );
 		} else if ( 'url' === type && value && isLikelyAbsoluteHttpUrl( value ) ) {
 			var link = document.createElement( 'a' );
 			link.href        = value;
@@ -688,7 +695,7 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 
 				currentItem = item;
 
-				section.appendChild( detailRow( ( item && field.short_label ) || field.label || field.id, field.value, field.type, field.files ) );
+				section.appendChild( detailRow( ( item && field.short_label ) || field.label || field.id, field.value, field.type, field.files, field.url ) );
 			} );
 		} else {
 			var emptyRow  = document.createElement( 'tr' );

@@ -638,6 +638,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 	 * `logicoo-form-builder:feature-changed`.
 	 */
 	var typeGates = { repeater: 'repeater' };
+	var gateListeners = [];
 	var FEATURE_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 	var Features = {
@@ -648,20 +649,35 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		},
 
 		/**
-		 * Lega la voce di tavolozza di un tipo di campo a una funzione: si mostra solo con la funzione accesa.
+		 * QC-003, UR-C5: lega la voce di tavolozza di un tipo di campo a una funzione: si mostra solo con la funzione
+		 * accesa. Vale anche dopo il primo disegno della tavolozza (`onGatesChange`). API pubblica (contratto §1.1).
 		 *
 		 * @param {string} typeKey   Tipo di campo.
 		 * @param {string} featureId Id della funzione (`Form\FormFeatures`).
 		 * @return {boolean} Se la chiamata è valida.
 		 */
 		gateType: function ( typeKey, featureId ) {
-			if ( 'string' !== typeof typeKey || 'string' !== typeof featureId || ! FEATURE_PATTERN.test( featureId ) ) {
+			if ( 'string' !== typeof typeKey || '' === typeKey || 'string' !== typeof featureId || ! FEATURE_PATTERN.test( featureId ) ) {
 				return false;
 			}
 
 			typeGates[ typeKey ] = featureId;
+			gateListeners.forEach( function ( fn ) {
+				fn( typeKey );
+			} );
 
 			return true;
+		},
+
+		/**
+		 * UR-C5 (interna, fuori dal contratto): chi disegna la tavolozza si fa avvisare dei legami nuovi.
+		 *
+		 * @param {Function} fn Riceve il tipo appena legato.
+		 */
+		onGatesChange: function ( fn ) {
+			if ( 'function' === typeof fn ) {
+				gateListeners.push( fn );
+			}
 		},
 
 		isTypeAvailable: function ( typeKey ) {

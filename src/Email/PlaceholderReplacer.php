@@ -265,6 +265,21 @@ final class PlaceholderReplacer {
 			return $map;
 		}
 
+		return array_merge( $map, self::extra_replacements( $placeholders, $where, $field_ids ) );
+	}
+
+	/**
+	 * Voci `nome => { value, html? }` di un addon (filtro QC-007 o `$extra` di `EntryPlaceholders::render()`, UR-C3)
+	 * tradotte in `{nome}` => testo, con le regole di nome e di escape di QC-007: un nome riservato (`ref`, `all_fields`,
+	 * `summary`, `entry_status`, id di un campo) o non valido è scartato; al massimo 100 voci. Interno al core.
+	 *
+	 * @param array<mixed>  $placeholders Voci dell'addon.
+	 * @param string        $where        `email_subject`, `email_body`, `message` o `pdf`.
+	 * @param array<string> $field_ids    Id dei campi del form.
+	 * @return array<string, string>
+	 */
+	public static function extra_replacements( array $placeholders, string $where, array $field_ids ): array {
+		$map      = array();
 		$reserved = array_fill_keys( array_merge( array( 'ref', 'all_fields', 'summary', 'entry_status' ), array_map( 'strval', $field_ids ) ), true );
 		$html_ok  = in_array( $where, array( 'email_body', 'message', 'pdf' ), true );
 

@@ -70,6 +70,24 @@ final class DateManualField extends AbstractField {
 	}
 
 	/**
+	 * VE — messaggi del campo per il catalogo nella pagina (docs/ARCHITECTURE.md §60), gli stessi di `validate()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function client_error_texts( array $field ): array {
+		if ( DateCalendarRules::is_range( $field ) ) {
+			return ( new DateCalendarRules() )->messages_for_page( $field );
+		}
+
+		if ( DateCalendarRules::is_calendar( $field ) ) {
+			return self::rule_texts( $field, array( new RealDateRule() ) ) + ( new DateCalendarRules() )->messages_for_page( $field );
+		}
+
+		return self::rule_texts( $field, array( new RealDateRule(), new DateLimitRule() ) );
+	}
+
+	/**
 	 * {@inheritDoc}
 	 */
 	public function validate( $value, array $field, array $context = array() ): ValidationResult {

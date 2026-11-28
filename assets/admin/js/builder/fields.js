@@ -575,8 +575,11 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				( field.required ? ' checked' : '' ) + '> ' + esc( i18n.required ) + '</label></div>';
 		}
 
-		html += '<div class="logicoo-form-settings-field"><label><input type="checkbox" data-key="exclude_from_data"' +
-			( field.exclude_from_data ? ' checked' : '' ) + '> ' + esc( i18n.excludeFromData ) + '</label></div>';
+		// UR-C1 — un valore sensibile è sempre escluso dai dati: nessuna casella da togliere.
+		if ( ! ( LFB.cfg.fieldTypes[ field.type ] || {} ).sensitive ) {
+			html += '<div class="logicoo-form-settings-field"><label><input type="checkbox" data-key="exclude_from_data"' +
+				( field.exclude_from_data ? ' checked' : '' ) + '> ' + esc( i18n.excludeFromData ) + '</label></div>';
+		}
 
 		if ( Object.prototype.hasOwnProperty.call( field, 'col_width' ) ) {
 			var widths = [ [ '1/1', 'width1_1' ], [ '1/2', 'width1_2' ], [ '1/3', 'width1_3' ] ];
@@ -922,7 +925,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 				return;
 			}
 
-			if ( f.id !== field.id && 'section' !== f.type && 'html' !== f.type && 'repeater' !== f.type ) {
+			if ( f.id !== field.id && 'section' !== f.type && 'html' !== f.type && 'repeater' !== f.type && ! ( LFB.cfg.fieldTypes[ f.type ] || {} ).sensitive ) {
 				choices.push( { id: f.id, label: f.label, type: f.type } );
 			}
 		} );

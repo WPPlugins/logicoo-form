@@ -12,9 +12,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use LogicooForm\Fields\ChoiceOptions;
+use LogicooForm\Fields\FieldTypeInterface;
 use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Fields\QuantityField;
 use LogicooForm\Fields\RepeaterField;
+use LogicooForm\Fields\SensitiveFields;
 use LogicooForm\Fields\TotalField;
 use LogicooForm\Fields\UnregisteredFields;
 use LogicooForm\Form\FormFeatures;
@@ -28,6 +30,7 @@ use LogicooForm\Settings\SettingsRepository;
 use LogicooForm\Submission\ClassicOutcomeStore;
 use LogicooForm\Submission\ClassicSubmissionHandler;
 use LogicooForm\Submission\SafeRedirect;
+use LogicooForm\Submission\SubmissionEdit;
 use LogicooForm\Submission\SubmissionRequest;
 use LogicooForm\Support\Nonces;
 use LogicooForm\Places\Availability;
@@ -109,6 +112,13 @@ final class FormRenderer {
 	private bool $resuming = false;
 
 	/**
+	 * UR-C7 — dati salvati della risposta in modifica, `null` se il form si stampa per un invio nuovo.
+	 *
+	 * @var array<string, mixed>|null
+	 */
+	private ?array $edit_values = null;
+
+	/**
 	 * @param int                              $form_id ID del formulario.
 	 * @param array<int, array<string, mixed>> $pages   Pagine attive (`Form\FormRepository::get_active_pages()`).
 	 * @param ResumeResolution|null            $resume  Esito della risoluzione di un eventuale link di ripresa (SV-XXX, `null` = nessuna funzionalità Salva e Continua coinvolta in questo rendering).
@@ -118,6 +128,15 @@ final class FormRenderer {
 		$instance       = $form_id . '-' . ( ++self::$render_count );
 		$this->form_id  = $form_id;
 		$this->resuming = null !== $resume && $resume->is_valid();
+
+		// UR-C7 — stampa per la modifica di una risposta: valori salvati, file conservabili non obbligatori.
+		$this->edit_values = $this->resuming ? null : SubmissionEdit::render_target( $form_id );
+
+		if ( null !== $this->edit_values ) {
+			$pages = SubmissionEdit::prepare_pages( $pages, $this->edit_values );
+			// UR-C8 — un addon può precompilare con valori diversi da quelli salvati (mai File e Firme).
+			$this->edit_values = SubmissionEdit::render_values( $this->edit_values, $form_id );
+		}
 
 		/** @var FormSettingsRepository $form_settings */
 		$form_settings = Plugin::instance()->container()->get( 'form.settings_repository' );
@@ -185,14 +204,23 @@ final class FormRenderer {
 			$anchor . $instance_attrs
 		);
 
-		$html .= $this->render_notice( $values, $outcome );
+		$html .= $this->render_notice( $values, $outcome, $pages_html, $instance );
+		// VE — testi del form per il riepilogo degli errori e per "Salva e continua", nella pagina come quelli dei campi.
+		$html .= ErrorTexts::to_html(
+			array(
+				'intro'      => __( 'Unable to submit the form. Please check your details and try again.', 'logicoo-form' ),
+				'save_email' => SaveProgressHandler::invalid_email_message(),
+			),
+			ErrorTexts::FORM_OWNER
+		);
 		$html .= $this->render_resume_notice( $resume );
 		// L'esito AJAX (`.logicoo-form-ajax-notice`, popolato da
 		// `form-core.js`) sta fuori da `.logicoo-form-form`: l'`opacity`
 		// applicata al form inviato (`.logicoo-form--sent .logicoo-form-form`)
 		// non si può annullare su un discendente, e dentro il form il messaggio
-		// di successo apparirebbe sbiadito.
-		$html .= '<div class="logicoo-form-ajax-notice" role="alert" aria-live="assertive" data-logicoo-form-ajax-notice hidden></div>';
+		// di successo apparirebbe sbiadito. Nessun `role="alert"`: `form-core.js` dà sempre il fuoco al riquadro appena lo
+		// mostra (AE-005, VE-005) e gli screen reader lo leggono da lì; con anche la regione live lo leggevano due volte.
+		$html .= '<div class="logicoo-form-ajax-notice" data-logicoo-form-ajax-notice hidden></div>';
 
 		// M-18 — dopo un invio riuscito senza JavaScript il form resta visibile ma non è più operabile, né da
 		// tastiera né per le tecnologie assistive (`form-core.js` fa lo stesso dopo un invio AJAX).
@@ -516,6 +544,12 @@ final class FormRenderer {
 				$entry['_lf_page'] = $field['_lf_page'];
 			}
 
+			// UR-C1 — `form-state.js` non fotografa un valore sensibile (bozze, `getState()`). Chiave solo se vera: i form
+			// senza campi sensibili hanno la configurazione di sempre.
+			if ( SensitiveFields::is_type( $type ) ) {
+				$entry['sensitive'] = true;
+			}
+
 			// RP — un gruppo porta i suoi figli (configurazione come al primo livello) e i limiti: `repeater-expand.js`
 			// ne ricava i campi delle righe presenti nel DOM.
 			if ( RepeaterField::TYPE === $type ) {
@@ -774,10 +808,12 @@ final class FormRenderer {
 	 * sotto il messaggio l'elenco degli errori (M-17): ogni errore di un campo compare anche accanto al campo.
 	 *
 	 * @param array<string, mixed>      $values  Impostazioni del formulario, già sanitizzate.
-	 * @param array<string, mixed>|null $outcome Esito letto da `ClassicOutcomeStore::take()`, `null` se assente.
+	 * @param array<string, mixed>|null $outcome    Esito letto da `ClassicOutcomeStore::take()`, `null` se assente.
+	 * @param string                    $pages_html Campi già resi (VE-004: link solo verso messaggi presenti).
+	 * @param string                    $instance   Identificativo dell'istanza del form nella pagina.
 	 * @return string
 	 */
-	private function render_notice( array $values, ?array $outcome ): string {
+	private function render_notice( array $values, ?array $outcome, string $pages_html = '', string $instance = '' ): string {
 		if ( null === $outcome ) {
 			return '';
 		}
@@ -814,10 +850,16 @@ final class FormRenderer {
 			return '';
 		}
 
-		$items = '';
+		$items   = '';
+		$anchors = self::error_anchors( (array) ( $outcome['field_errors'] ?? array() ), $pages_html, $instance );
 
 		foreach ( $outcome['errors'] as $error ) {
-			$items .= '<li>' . esc_html( (string) $error ) . '</li>';
+			$error  = (string) $error;
+			$target = self::take_anchor( $anchors, $error );
+
+			$items .= null !== $target
+				? '<li><a href="#' . esc_attr( $target ) . '">' . esc_html( $error ) . '</a></li>'
+				: '<li>' . esc_html( $error ) . '</li>';
 		}
 
 		return sprintf(
@@ -825,6 +867,60 @@ final class FormRenderer {
 			esc_html__( 'Unable to submit the form. Please check your details and try again.', 'logicoo-form' ),
 			'' !== $items ? '<ul class="logicoo-form-notice-errors">' . $items . '</ul>' : ''
 		);
+	}
+
+	/**
+	 * VE-004 — messaggi per campo dell'esito con l'id del loro paragrafo sotto il campo, nell'ordine di
+	 * `field_errors`, solo se quel paragrafo è davvero nella pagina (stessa convenzione di
+	 * `AbstractField::field_input_id()`; un tipo di un addon con markup proprio resta senza link). Il link porta al
+	 * messaggio sotto il campo; con JavaScript il fuoco va al controllo (`form-core.js`).
+	 *
+	 * @param array<string, mixed> $field_errors Errori per id di campo.
+	 * @param string               $pages_html   Campi già resi.
+	 * @param string               $instance     Identificativo dell'istanza del form nella pagina.
+	 * @return array<int, array{id: string, message: string}>
+	 */
+	private static function error_anchors( array $field_errors, string $pages_html, string $instance ): array {
+		$anchors = array();
+
+		foreach ( $field_errors as $field_id => $messages ) {
+			$id = 'logicoo-form-field-' . sanitize_html_class( (string) $field_id ) . ( '' !== $instance ? '-' . sanitize_html_class( $instance ) : '' ) . '-error';
+
+			if ( false === strpos( $pages_html, 'id="' . $id . '"' ) ) {
+				continue;
+			}
+
+			foreach ( (array) $messages as $message ) {
+				$anchors[] = array(
+					'id'      => $id,
+					'message' => (string) $message,
+				);
+			}
+		}
+
+		return $anchors;
+	}
+
+	/**
+	 * Primo messaggio per campo non ancora usato che corrisponde a una voce dell'elenco: uguale, o in coda alla voce
+	 * (figlio di una riga: "titolo della riga: messaggio", `ServerValidationPipeline::row_list_item()`).
+	 *
+	 * @param array<int, array{id: string, message: string}> $anchors Messaggi rimasti (modificato).
+	 * @param string                                         $error   Voce dell'elenco.
+	 * @return string|null Id del paragrafo, `null` se nessuno.
+	 */
+	private static function take_anchor( array &$anchors, string $error ): ?string {
+		foreach ( $anchors as $index => $anchor ) {
+			$message = $anchor['message'];
+
+			if ( '' !== $message && ( $error === $message || substr( $error, -strlen( $message ) ) === $message ) ) {
+				unset( $anchors[ $index ] );
+
+				return $anchor['id'];
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -1026,7 +1122,7 @@ final class FormRenderer {
 			$field['_errors'] = array_map( 'strval', (array) ( $outcome['field_errors'][ $field_id ] ?? array() ) );
 		} elseif ( ! $this->resuming && empty( $initial['template'] ) ) {
 			// WD-C1 — la bozza riscrive i valori dal browser: qui non deve restare nulla che la bozza non copre.
-			$value = $initial['value'] ?? InitialValues::field(
+			$value = $initial['value'] ?? $this->edited_value( $field, $initial ) ?? InitialValues::field(
 				$field,
 				$this->form_id,
 				array(
@@ -1041,11 +1137,15 @@ final class FormRenderer {
 			}
 		}
 
+		// VE — catalogo dei messaggi nella colonna; per i figli di un gruppo è nel gruppo, fuori dalla riga modello
+		// (`render_group()`): il contenuto di un `<template>` non è nel documento e i traduttori non lo vedono.
+		$in_group = '' !== (string) ( $initial['group'] ?? '' ) || ! empty( $initial['template'] );
+
 		return sprintf(
 			'<div class="logicoo-form-field-col %1$s" data-logicoo-form-field="%2$s"%4$s>%3$s</div>',
 			esc_attr( self::col_width_class( $field ) ),
 			esc_attr( (string) ( $field['id'] ?? '' ) ),
-			$field_type->render( $field, $context ),
+			$field_type->render( $field, $context ) . ( $in_group ? '' : self::error_texts( $field, $field_type ) ),
 			/**
 			 * Attributi `data-*` di un addon sul contenitore di un campo (QC-009).
 			 *
@@ -1057,6 +1157,24 @@ final class FormRenderer {
 			 */
 			AddonMarkup::attributes( apply_filters( 'logicoo_form_field_attributes', array(), $field, $this->form_id ) )
 		);
+	}
+
+	/**
+	 * UR-C7 — valore salvato di un campo di primo livello nella stampa di una modifica (mai file e firme, che restano
+	 * sul server finché non se ne carica uno nuovo).
+	 *
+	 * @param array<string, mixed> $field   Campo.
+	 * @param array<string, mixed> $initial Dati della precompilazione.
+	 * @return mixed `null` se nessun valore.
+	 */
+	private function edited_value( array $field, array $initial ) {
+		$field_id = (string) ( $field['id'] ?? '' );
+
+		if ( null === $this->edit_values || '' !== (string) ( $initial['group'] ?? '' ) || ! array_key_exists( $field_id, $this->edit_values ) || in_array( (string) ( $field['type'] ?? '' ), array( 'file', 'signature' ), true ) ) {
+			return null;
+		}
+
+		return InitialValues::from_stored( $this->edit_values[ $field_id ], $field );
 	}
 
 	/**
@@ -1105,7 +1223,9 @@ final class FormRenderer {
 				$keys = RepeaterExpander::parse_row_keys( implode( ',', array_map( 'strval', $values[ $group_id ] ) ) );
 			}
 		} elseif ( ! $this->resuming ) {
-			$initial_rows = InitialValues::rows( $field, $children, $this->form_id );
+			$initial_rows = null !== $this->edit_values && isset( $this->edit_values[ $group_id ] )
+				? InitialValues::clean_rows( $field, $children, $this->edit_values[ $group_id ] )
+				: InitialValues::rows( $field, $children, $this->form_id );
 
 			if ( null !== $initial_rows ) {
 				$keys = array_keys( $initial_rows );
@@ -1157,6 +1277,16 @@ final class FormRenderer {
 			$field['_errors'] = array_map( 'strval', (array) ( $outcome['field_errors'][ $group_id ] ?? array() ) );
 		}
 
+		$texts = self::error_texts( $field, $field_type );
+
+		foreach ( $children as $child ) {
+			$child_type = FieldTypeRegistry::get( (string) ( $child['type'] ?? '' ) );
+
+			if ( null !== $child_type && UnregisteredFields::usable( $child, true ) ) {
+				$texts .= self::error_texts( $child, $child_type, (string) $child['id'] );
+			}
+		}
+
 		return sprintf(
 			'<div class="logicoo-form-field-col logicoo-form-field-col--full" data-logicoo-form-field="%1$s">%2$s</div>',
 			esc_attr( $group_id ),
@@ -1166,8 +1296,24 @@ final class FormRenderer {
 					'rows'     => $rows,
 					'template' => $template,
 				)
-			)
+			) . $texts
 		);
+	}
+
+	/**
+	 * VE — catalogo nascosto dei messaggi di un campo (`ErrorTexts`); nessuno per i tipi senza un valore da inserire.
+	 *
+	 * @param array<string, mixed> $field      Configurazione del campo (per un figlio: quella del sotto-campo).
+	 * @param FieldTypeInterface   $field_type Tipo del campo.
+	 * @param string               $owner      Id del sotto-campo per il catalogo dei figli di un gruppo.
+	 * @return string
+	 */
+	private static function error_texts( array $field, FieldTypeInterface $field_type, string $owner = '' ): string {
+		if ( in_array( $field_type->type(), array( 'section', 'html', 'hidden', 'total', 'total_quantity' ), true ) ) {
+			return '';
+		}
+
+		return ErrorTexts::to_html( ErrorTexts::for_field( $field, $field_type ), $owner );
 	}
 
 	/**

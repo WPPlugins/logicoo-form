@@ -18,12 +18,14 @@ use LogicooForm\Form\FormSettingsRepository;
 use LogicooForm\Logging\Logger;
 use LogicooForm\Plugin;
 use LogicooForm\Storage\ProtectedFileStorage;
+use LogicooForm\Submission\EntryResults;
 
 /**
  * Si aggancia alla stessa azione già usata da `Email\NotificationMailer`
- * (`logicoo_form_after_submission`), ma a **priorità 5** — prima di
+ * (`logicoo_form_after_submission`), ma a **priorità 9** — prima di
  * `NotificationMailer` (priorità 10 di default) — perché una notifica che
- * allega il PDF (PD-007) deve trovarlo già generato quando gira
+ * allega il PDF (PD-007) deve trovarlo già generato quando gira, e dopo gli
+ * addon che mettono in attesa (5) o scrivono risultati (6–8, UR-C9)
  * (docs/ARCHITECTURE.md §17.3/§17.6).
  *
  * **Disaccoppiamento da `NotificationMailer` tramite un filtro**
@@ -74,7 +76,8 @@ final class PdfGenerator {
 	 * @return void
 	 */
 	public static function register(): void {
-		add_action( 'logicoo_form_after_submission', array( self::class, 'maybe_generate' ), 5, 4 );
+		// UR-C9: dopo gli addon che mettono in attesa (5) e scrivono risultati (6–8), prima delle notifiche (10).
+		add_action( 'logicoo_form_after_submission', array( self::class, 'maybe_generate' ), 9, 4 );
 		add_filter( 'logicoo_form_entry_pdf_path', array( self::class, 'filter_pdf_path' ), 10, 2 );
 	}
 
@@ -108,7 +111,7 @@ final class PdfGenerator {
 				return;
 			}
 
-			$bytes = self::render_pdf( $form_id, $entry_data, $reference, $form_settings, $entry_id );
+			$bytes = self::render_pdf( $form_id, EntryResults::with_saved( $entry_id, $entry_data ), $reference, $form_settings, $entry_id );
 
 			if ( null === $bytes ) {
 				return;

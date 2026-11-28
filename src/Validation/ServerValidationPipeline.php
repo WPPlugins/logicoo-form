@@ -16,8 +16,10 @@ use LogicooForm\Fields\AcceptsArrayValue;
 use LogicooForm\Fields\FieldTypeInterface;
 use LogicooForm\Fields\FieldTypeRegistry;
 use LogicooForm\Form\FormStructure;
+use LogicooForm\Form\RepeaterExpander;
 use LogicooForm\Submission\SubmissionRequest;
 use LogicooForm\Submission\VisibleFields;
+use LogicooForm\Validation\Rules\LengthRule;
 
 /**
  * Dato un `Form\FormStructure` e una `Submission\SubmissionRequest`, itera
@@ -91,10 +93,11 @@ final class ServerValidationPipeline {
 			}
 
 			$value       = $submitted[ $field_id ] ?? '';
-			$shape_error = self::shape_error( $field, $field_type, $value );
+			$in_row      = isset( $field[ RepeaterExpander::CHILD_LABEL ] );
+			$shape_error = self::shape_error( $in_row ? self::row_message_field( $field ) : $field, $field_type, $value );
 
 			if ( null !== $shape_error ) {
-				$errors[]                           = $shape_error;
+				$errors[]                           = $in_row ? self::row_list_item( $field, $shape_error ) : $shape_error;
 				$field_errors[ (string) $field_id ] = array( $shape_error );
 				continue;
 			}
@@ -108,11 +111,16 @@ final class ServerValidationPipeline {
 				$context['extra_inputs'] = $extra_inputs[ $field_id ];
 			}
 
-			$result = $field_type->validate( $value, $field, $context );
+			$result = $field_type->validate( $value, $in_row ? self::row_message_field( $field ) : $field, $context );
 
 			if ( ! $result->is_valid() ) {
-				$errors                             = array_merge( $errors, $result->errors() );
-				$field_errors[ (string) $field_id ] = $result->errors();
+				$messages = $result->errors();
+
+				foreach ( $messages as $message ) {
+					$errors[] = $in_row ? self::row_list_item( $field, (string) $message ) : $message;
+				}
+
+				$field_errors[ (string) $field_id ] = $messages;
 			}
 		}
 
@@ -159,16 +167,48 @@ final class ServerValidationPipeline {
 			}
 
 			if ( $max_length > 0 && mb_strlen( (string) $item ) > $max_length ) {
-				return sprintf(
-					/* translators: 1: field label, 2: maximum number of characters. */
-					__( 'The field "%1$s" must not exceed %2$d characters.', 'logicoo-form' ),
-					(string) ( $field['label'] ?? '' ),
-					$max_length
-				);
+				return LengthRule::too_long( $field, $max_length );
 			}
 		}
 
 		return null;
+	}
+
+	/**
+	 * VE — un figlio di una riga si valida con l'etichetta del solo sotto-campo: il messaggio sotto il campo è lo
+	 * stesso del catalogo nella pagina (`Frontend\ErrorTexts`), uguale in ogni riga (docs/ARCHITECTURE.md §60.2).
+	 *
+	 * @param array<string, mixed> $field Figlio virtuale (`RepeaterExpander::expand()`).
+	 * @return array<string, mixed>
+	 */
+	private static function row_message_field( array $field ): array {
+		$field['label'] = (string) $field[ RepeaterExpander::CHILD_LABEL ];
+
+		return $field;
+	}
+
+	/**
+	 * VE — voce dell'elenco degli errori per un figlio di una riga: titolo della riga e messaggio, due testi interi.
+	 *
+	 * @param array<string, mixed> $field   Figlio virtuale.
+	 * @param string               $message Messaggio del campo.
+	 * @return string
+	 */
+	public static function row_list_item( array $field, string $message ): string {
+		$title = trim( (string) ( $field[ RepeaterExpander::ROW_TITLE ] ?? '' ) );
+
+		/* translators: 1: title of a repeated item (e.g. "Participant 2"), 2: error message of one of its fields. */
+		return '' !== $title ? sprintf( __( '%1$s: %2$s', 'logicoo-form' ), $title, $message ) : $message;
+	}
+
+	/**
+	 * Messaggio "valore non valido", anche ripiego del catalogo nella pagina (`Frontend\ErrorTexts`).
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return string
+	 */
+	public static function invalid_value_message( array $field ): string {
+		return self::invalid_value_error( $field );
 	}
 
 	/**

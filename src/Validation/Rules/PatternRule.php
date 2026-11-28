@@ -25,35 +25,48 @@ final class PatternRule implements RuleInterface {
 	 * @return string|null
 	 */
 	public function check( string $value, array $field ): ?string {
-		$input_type = (string) ( $field['input_type'] ?? 'any' );
+		$patterns = array(
+			'numbers'      => '/^[0-9]+$/',
+			'letters'      => '/^[\p{L} ]+$/u',
+			'alphanumeric' => '/^[\p{L}0-9 ]+$/u',
+		);
+		$pattern  = $patterns[ (string) ( $field['input_type'] ?? 'any' ) ] ?? null;
 
-		switch ( $input_type ) {
+		if ( null === $pattern || 1 === preg_match( $pattern, $value ) ) {
+			return null;
+		}
+
+		return $this->messages( $field )['pattern'];
+	}
+
+	/**
+	 * VE — testi della regola per questo campo, senza un valore da controllare (catalogo dei messaggi nella pagina,
+	 * `Frontend\ErrorTexts`, docs/ARCHITECTURE.md §60): codice → messaggio, gli stessi che restituisce `check()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function messages( array $field ): array {
+		switch ( (string) ( $field['input_type'] ?? 'any' ) ) {
 			case 'numbers':
-				$pattern = '/^[0-9]+$/';
 				/* translators: %s: field label. */
 				$message = __( 'The field "%s" only accepts digits (0-9).', 'logicoo-form' );
 				break;
 
 			case 'letters':
-				$pattern = '/^[\p{L} ]+$/u';
 				/* translators: %s: field label. */
 				$message = __( 'The field "%s" only accepts letters.', 'logicoo-form' );
 				break;
 
 			case 'alphanumeric':
-				$pattern = '/^[\p{L}0-9 ]+$/u';
 				/* translators: %s: field label. */
 				$message = __( 'The field "%s" only accepts letters and numbers.', 'logicoo-form' );
 				break;
 
 			default:
-				return null;
+				return array();
 		}
 
-		if ( 1 === preg_match( $pattern, $value ) ) {
-			return null;
-		}
-
-		return sprintf( $message, (string) ( $field['label'] ?? '' ) );
+		return array( 'pattern' => sprintf( $message, (string) ( $field['label'] ?? '' ) ) );
 	}
 }

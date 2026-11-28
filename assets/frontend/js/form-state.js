@@ -22,6 +22,17 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	var SKIPPED_TYPES = [ 'file', 'signature', 'section', 'html', 'total', 'total_quantity' ];
 
 	/**
+	 * Vero se il campo non si fotografa: un tipo di `SKIPPED_TYPES` o un valore sensibile (UR-C1, `sensitive` nella
+	 * configurazione del campo: una password di un addon non entra mai nello stato né nella bozza).
+	 *
+	 * @param {Object} field Voce di configurazione.
+	 * @return {boolean}
+	 */
+	function isSkipped( field ) {
+		return -1 !== SKIPPED_TYPES.indexOf( field.type ) || true === field.sensitive;
+	}
+
+	/**
 	 * Stessa trasformazione di `fieldNameId()` in `validation.js`, duplicata
 	 * apposta: un solo statement non giustifica un'utility condivisa.
 	 *
@@ -68,7 +79,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * @return {void}
 	 */
 	function setFieldValue( form, field, value ) {
-		if ( 'file' === field.type || 'section' === field.type || 'html' === field.type || 'signature' === field.type ) {
+		if ( 'file' === field.type || 'section' === field.type || 'html' === field.type || 'signature' === field.type || true === field.sensitive ) {
 			return;
 		}
 
@@ -230,7 +241,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 				return;
 			}
 
-			if ( -1 === SKIPPED_TYPES.indexOf( field.type ) && Object.prototype.hasOwnProperty.call( all, field.id ) ) {
+			if ( ! isSkipped( field ) && Object.prototype.hasOwnProperty.call( all, field.id ) ) {
 				values[ field.id ] = all[ field.id ];
 			}
 		} );
@@ -277,7 +288,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 				return;
 			}
 
-			if ( -1 !== SKIPPED_TYPES.indexOf( field.type ) ) {
+			if ( isSkipped( field ) ) {
 				result.skipped.push( field.id );
 				return;
 			}
@@ -320,7 +331,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 				return;
 			}
 
-			if ( -1 === SKIPPED_TYPES.indexOf( field.type ) && Object.prototype.hasOwnProperty.call( all, field.id ) ) {
+			if ( ! isSkipped( field ) && Object.prototype.hasOwnProperty.call( all, field.id ) ) {
 				rows[ index ][ field._lf_child ] = all[ field.id ];
 			}
 		} );
@@ -373,7 +384,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 					return;
 				}
 
-				if ( -1 === SKIPPED_TYPES.indexOf( field.type ) ) {
+				if ( ! isSkipped( field ) ) {
 					setFieldValue( controller.form, field, row[ childId ] );
 				}
 			} );

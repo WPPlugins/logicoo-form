@@ -11,8 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use LogicooForm\Places\PlaceSettings;
 use LogicooForm\Sanitization\SubmittedTextSanitizer;
 use LogicooForm\Validation\Rules\RequiredRule;
+use LogicooForm\Validation\ServerValidationPipeline;
 use LogicooForm\Validation\Rules\RuleInterface;
 use LogicooForm\Validation\ValidationResult;
 
@@ -31,7 +33,7 @@ use LogicooForm\Validation\ValidationResult;
  * indipendenti) e i tipi senza dati (`section`/`html`) hanno una propria
  * logica di `validate()`, non componibile con questi helper.
  */
-abstract class AbstractField implements FieldTypeInterface {
+abstract class AbstractField implements FieldTypeInterface, ClientErrorTextsInterface {
 
 	/**
 	 * Lunghezza massima di default di un valore a riga singola (D-04).
@@ -180,6 +182,56 @@ abstract class AbstractField implements FieldTypeInterface {
 	}
 
 	/**
+	 * VE — messaggi del campo per il catalogo nella pagina (docs/ARCHITECTURE.md §60). Predefinito: nessuno oltre a
+	 * `required` e `invalid`, che `Frontend\ErrorTexts` aggiunge da solo; un tipo con regole proprie lo estende.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function client_error_texts( array $field ): array {
+		unset( $field );
+
+		return array();
+	}
+
+	/**
+	 * VE — campo a scelta con posti (`Places\PlaceSettings`): messaggio per un'opzione esaurita, senza il nome
+	 * dell'opzione (cambia con la scelta del visitatore; la pagina mostra già "Full" accanto all'opzione).
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	protected static function places_texts( array $field ): array {
+		if ( ! PlaceSettings::read( $field )['enabled'] ) {
+			return array();
+		}
+
+		return array(
+			/* translators: %s: field label. */
+			'places_full' => sprintf( __( 'The option chosen in "%s" is full: choose another option.', 'logicoo-form' ), (string) ( $field['label'] ?? '' ) ),
+		);
+	}
+
+	/**
+	 * Testi di un elenco di regole per il catalogo (`messages()` di ogni regola che lo ha), nello stesso ordine.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @param object[]             $rules Regole di `Validation\Rules\`.
+	 * @return array<string, string>
+	 */
+	protected static function rule_texts( array $field, array $rules ): array {
+		$texts = array();
+
+		foreach ( $rules as $rule ) {
+			if ( method_exists( $rule, 'messages' ) ) {
+				$texts += $rule->messages( $field );
+			}
+		}
+
+		return $texts;
+	}
+
+	/**
 	 * Sequenza di validazione condivisa dai tipi a valore testuale singolo:
 	 * prima l'obbligatorietà; se il valore è vuoto e non obbligatorio, è
 	 * sempre valido e le regole aggiuntive non vengono nemmeno interpellate.
@@ -255,15 +307,7 @@ abstract class AbstractField implements FieldTypeInterface {
 
 		foreach ( $values as $item ) {
 			if ( ! in_array( self::comparable_choice( (string) $item ), $labels, true ) ) {
-				return ValidationResult::failure(
-					array(
-						sprintf(
-							/* translators: %s: field label. */
-							__( 'The field "%s" contains an invalid value.', 'logicoo-form' ),
-							(string) ( $field['label'] ?? '' )
-						),
-					)
-				);
+				return ValidationResult::failure( array( ServerValidationPipeline::invalid_value_message( $field ) ) );
 			}
 		}
 
@@ -286,11 +330,7 @@ abstract class AbstractField implements FieldTypeInterface {
 	 * @return string
 	 */
 	private function required_message( array $field ): string {
-		return sprintf(
-			/* translators: %s: field label. */
-			__( 'The field "%s" is required.', 'logicoo-form' ),
-			(string) ( $field['label'] ?? '' )
-		);
+		return RequiredRule::message( $field );
 	}
 
 	/**
@@ -336,6 +376,12 @@ abstract class AbstractField implements FieldTypeInterface {
 
 		if ( $as_group ) {
 			$label_id = $input_id . '-label';
+
+			// Descrizione ed errore anche sul primo controllo (quello con `field_input_id()`, a cui porta il link del
+			// riepilogo): NVDA, entrando in un `role="group"`, legge il nome del gruppo ma non la sua descrizione.
+			if ( '' !== $described_by ) {
+				$input_html = self::with_control_attributes( $input_html, $input_id, ' aria-describedby="' . esc_attr( $described_by ) . '"' );
+			}
 
 			return sprintf(
 				'<div class="%1$s" role="group" aria-labelledby="%2$s"%8$s><span class="logicoo-form-field-label" id="%2$s">%3$s%4$s</span>%5$s%6$s%9$s%7$s</div>',

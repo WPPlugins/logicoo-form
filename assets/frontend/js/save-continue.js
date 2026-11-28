@@ -162,6 +162,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		var errorEl = document.createElement( 'div' );
 		errorEl.className = 'logicoo-form-save-continue-error';
+		errorEl.id = inputId + '-error';
 		errorEl.hidden = true;
 
 		var actions = document.createElement( 'div' );
@@ -236,10 +237,18 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * @return {void}
 	 */
 	function handleConfirm( controller, input, errorEl, confirmButton, backdrop, retried ) {
-		if ( ! input.checkValidity() ) {
-			input.reportValidity();
+		// VE-001 — nessun fumetto nativo: il testo del catalogo del form sotto il campo, nella riga d'errore dell'overlay.
+		if ( ! input.validity.valid ) {
+			errorEl.textContent = controller.formText( 'save_email' ) || i18n.errorDefault || 'An error occurred. Please check your details and try again.';
+			errorEl.hidden = false;
+			input.setAttribute( 'aria-invalid', 'true' );
+			input.setAttribute( 'aria-describedby', errorEl.id );
+			input.focus();
 			return;
 		}
+
+		input.removeAttribute( 'aria-invalid' );
+		input.removeAttribute( 'aria-describedby' );
 
 		if ( ! data || ! data.ajaxUrl || ! data.saveContinueAction || 'undefined' === typeof window.FormData || 'undefined' === typeof window.fetch ) {
 			errorEl.textContent = i18n.networkError || 'Unable to reach the server. Please try again later.';

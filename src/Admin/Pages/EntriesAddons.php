@@ -54,7 +54,7 @@ final class EntriesAddons {
 		 *
 		 * @since 1.4.0
 		 *
-		 * @param array<int, array{title: string, rows: array<int, array{label: string, value: string}>}> $sections   Sezioni (vuoto).
+		 * @param array<int, array{title: string, rows: array<int, array{label: string, value: string, url?: string}>}> $sections   Sezioni (vuoto); `url` dalla 1.9.0 (UR-C6), solo stesso host.
 		 * @param int                                                                                     $form_id    Id del form.
 		 * @param int                                                                                     $entry_id   Id della risposta.
 		 * @param array<string, mixed>                                                                    $entry_data Dati salvati.
@@ -69,7 +69,7 @@ final class EntriesAddons {
 
 			foreach ( array_slice( array_values( $section['rows'] ), 0, self::MAX_ROWS ) as $position => $row ) {
 				if ( is_array( $row ) && is_scalar( $row['label'] ?? null ) && is_scalar( $row['value'] ?? null ) ) {
-					$rows[] = array(
+					$item = array(
 						'id'    => '_addon_section:' . $index . ':' . $position,
 						'label' => (string) $row['label'],
 						'value' => (string) $row['value'],
@@ -77,11 +77,42 @@ final class EntriesAddons {
 						'type'  => 'addon',
 						'raw'   => (string) $row['value'],
 					);
+					$url  = self::safe_link( $row['url'] ?? null );
+
+					// UR-C6: link solo verso lo stesso host dell'amministrazione; altrimenti la riga resta testo.
+					if ( '' !== $url ) {
+						$item['type'] = 'addon_link';
+						$item['url']  = $url;
+					}
+
+					$rows[] = $item;
 				}
 			}
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * URL di una riga di sezione (UR-C6), se è assoluto, `http`/`https` e dello stesso host di `admin_url()`.
+	 *
+	 * @param mixed $url Valore dato dall'addon.
+	 * @return string URL ripulito, vuoto se non ammesso.
+	 */
+	public static function safe_link( $url ): string {
+		if ( ! is_string( $url ) || '' === $url || false === wp_http_validate_url( $url ) ) {
+			return '';
+		}
+
+		$scheme = strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) );
+		$host   = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+		$admin  = strtolower( (string) wp_parse_url( admin_url(), PHP_URL_HOST ) );
+
+		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) || '' === $host || $host !== $admin ) {
+			return '';
+		}
+
+		return esc_url_raw( $url, array( 'http', 'https' ) );
 	}
 
 	/**

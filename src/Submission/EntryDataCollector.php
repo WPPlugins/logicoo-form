@@ -13,6 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use LogicooForm\Fields\AccessoryDataInterface;
 use LogicooForm\Fields\FieldTypeRegistry;
+use LogicooForm\Fields\SensitiveFields;
 use LogicooForm\Support\EntryDataKeys;
 
 /**
@@ -50,7 +51,8 @@ final class EntryDataCollector {
 				continue;
 			}
 
-			if ( ! empty( $field['exclude_from_data'] ) ) {
+			// UR-C1 — un valore sensibile non entra mai nei dati, anche senza il marchio sulla struttura (difesa).
+			if ( ! empty( $field['exclude_from_data'] ) || SensitiveFields::is_type( $type ) ) {
 				continue;
 			}
 

@@ -3,9 +3,9 @@ Contributors: logicoo
 Donate link: https://logicoo.dev/wordpress-solutions/logicoo-form-donations/
 Tags: form builder, contact form, multi-step form, conditional logic, pdf
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.10.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -23,7 +23,7 @@ Every form works with plain HTML first: JavaScript only adds enhancements (step 
 * **Field types**: text, email, textarea, select, checkbox, radio buttons, two-column text, phone number, website (URL), date (typed or with a calendar, a single day or a date range), time, quantity, rating (stars or slider), total, total quantity, file upload, digital signature, hidden, section, free HTML and repeatable group.
 * **Repeatable groups** (enabled per form): visitors add the same group of fields as many times as they need, for example one block per participant, product or contact, within a minimum and maximum you choose. Each item can be moved, duplicated, collapsed or removed, and each of these buttons except Remove can be hidden per group; the Add button can span the full width. Totals, conditions, notifications, PDF, CSV export, summary and "Save and continue later" handle every item, with an optional subtotal per item. Adding and removing items also works without JavaScript.
 * **Works without JavaScript**: a single server-side submission handler processes AJAX and classic POST submissions in exactly the same way; after an error the form comes back with the answers filled in and each error next to its field. JavaScript progressively adds step navigation, page-by-page validation, the attachment dropzone and the +/- quantity buttons. Forms with reCAPTCHA or a digital signature field require JavaScript.
-* **Email notifications**: several independent notifications per form, with fixed addresses and addresses taken from form fields in the recipient, Cc and Bcc, Reply-To, placeholders (`{field_id}`, `{ref}`, `{all_fields}`, `{summary}`, `{entry_status}`) and AND/OR sending conditions. Each notification is sent when the entry is saved, when it is confirmed or when it is cancelled. Uploaded files are attached by default only to notifications sent to fixed addresses; the generated PDF can be attached to any notification.
+* **Email notifications**: several independent notifications per form, with fixed addresses and addresses taken from form fields in the recipient, Cc and Bcc, Reply-To, placeholders (`{field_id}`, `{ref}`, `{all_fields}`, `{summary}`, `{entry_status}`) and AND/OR sending conditions. Each notification is sent when the entry is saved, when it is confirmed or when it is cancelled. Uploaded files are attached by default only to notifications sent to fixed addresses; the generated PDF can be attached to any notification. The message is written with a visual editor (headings, bold, lists, links and images from the Media Library) and can contain conditional blocks: text that appears only when the answers match, with an optional text for the other case. Every email is sent with a plain-text version as well.
 * **Calendar events (.ics)**: a notification can attach the event of the entry (date and time from the form, title, place and description you choose). Google Calendar, Outlook and Apple Calendar add it as an invitation, and the notification sent when the entry is cancelled removes it. After sending, an optional "Add to calendar" link lets the visitor download the event.
 * **Entries screen**: paginated list with a search box (it finds words in the answers, the reference and the entry number, and updates the list while you type), filters by form, by category and by status, single and bulk deletion, details window, a direct link to each entry and CSV export. The details window downloads every attachment, signature and PDF of an entry in one ZIP file (requires the PHP zip extension, available on almost every hosting).
 * **Numeric values and "Total" field**: assign a numeric value to each option of a select, checkbox or radio field, or a price to a Quantity field; a dedicated Total field sums the selected values (optionally multiplied by a linked Quantity field) with a live preview while the visitor fills in the form. The saved total is always recalculated on the server.
@@ -82,6 +82,8 @@ To make entries searchable, the plugin keeps a plain text copy of the values of 
 
 After a submission without JavaScript, the outcome (and, after an error, the submitted values, to fill the form in again) is kept for at most 15 minutes and deleted as soon as the page shows it.
 
+Fields that an add-on declares sensitive, such as a password, are never stored: their value is used only while the form is sent and is not kept in the entry, in drafts, in emails, in the PDF or in exports.
+
 If a form has "Save and continue later" enabled, an unfinished submission can be temporarily stored together with the email address supplied by the visitor for sending the resume link. The draft is deleted when the form is submitted from its resume link, and otherwise by a daily cleanup when it expires.
 
 == Installation ==
@@ -129,6 +131,10 @@ Yes. Turn on "Repeatable fields" in the form's Features settings, add a "Repeata
 
 Yes. Choose the calendar for a Date field and set the days visitors can pick, give the options of a select, radio or checkbox field a number of places (per day if you link the Date field) and turn on entry statuses in the form settings. Visitors see the places left and get a clear message if the last place is taken while they fill in the form. In the entries screen you confirm or cancel bookings, and a cancelled booking frees its places. Notifications can attach the event to add to the calendar, and send a second email when a booking is cancelled. With the free add-on Logicoo Form Payments & Shop, a booking waiting for its payment keeps its place and is confirmed when the payment succeeds.
 
+= Can notification emails include formatting, images and text that depends on the answers? =
+
+Yes. The message of each notification is written with the WordPress visual editor: headings, bold, lists, links and images from the Media Library. "Insert field" adds the answers where you want them. Conditional blocks add text only when the answers match (for example a paragraph for one option of a radio button), with an optional text for the other case; you place them in the message with "Insert block". Each email is sent with a plain-text version for email programs that do not show HTML. Scripts and page styles are removed when you save, and many email programs show images only after the reader allows it.
+
 = Where can I get support? =
 
 Please use the support form on our website: https://logicoo.dev/wordpress-solutions/logicoo-form-support/ — it is the fastest way to reach the development team, and you can attach screenshots and your system report. Short questions are also welcome in the WordPress.org support forum, where we answer publicly.
@@ -145,8 +151,28 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 8. A repeatable group in the form builder: add fields to the group and set its options in the field properties.
 9. A booking form: the calendar shows only the days that can be chosen, and each session shows the places left for the chosen date.
 10. Entries of a booking form: the places taken per day and option, with a Recount button, and the status of each entry.
+11. A notification in the form settings: the message written with the visual editor, the "Insert field" and "Insert block" buttons, and a conditional block with its conditions and its text for the other case.
 
 == Changelog ==
+
+= 1.10.0 =
+This version also contains the changes prepared for 1.9.0, which was not published.
+
+* Improved: validation errors appear in the page instead of the browser's pop-up bubbles: under each field and in a list at the top of the form, where each error is a link to its field. Messages update while the visitor corrects the answer, and the list goes away at the next successful step.
+* Improved: the texts of these messages are written in the page, so plugins that translate the page translate them too.
+* Improved: screen readers read the list of errors once, and read the error message when they enter a group of options such as Radio buttons, Checkboxes or a star rating.
+* Fixed: the Select field with search has a single Tab stop, and its button has the field label and the error message.
+* New: the message of a notification is written with the WordPress visual editor, with headings, bold, lists, links and images from the Media Library, and an "Insert field" button that adds placeholders where the cursor is.
+* New: conditional blocks in notification messages: text that appears only when the answers match, with an optional text for the other case, added with "Insert block".
+* Improved: notification emails are sent as a complete HTML document together with a plain-text version, and no longer get extra blank lines after headings, lists and paragraphs. Existing notifications keep working without changes.
+* New: extension point for add-ons: options of Radio, Select and Checkbox fields keep a stable ID when they are renamed or moved.
+* New: fields that an add-on declares sensitive, such as a password, are never stored. Their value is used only while the form is sent and never reaches the entry, drafts of "Save and continue later", the browser's saved answers, notifications, the PDF, the CSV export or the form shown again after an error.
+* New: extension points for add-ons that create users or posts from forms: updating an existing entry when the form is sent again (for example to edit a post), filling in the form with the answers of that entry, copies of the files of an entry, placeholders of an entry in their own emails, and links in the rows they add to the entry details.
+* Improved: results that add-ons write after the entry is saved (for example the account created by a registration form) can now be used in the notifications sent when the form is submitted, in their conditions and in the PDF.
+* Improved: a page that shows a form filled in with the answers of a saved entry is never stored by page cache plugins.
+* Improved: when a form sent without reloading the page has errors, each message also appears under its field, as without JavaScript. The list of errors receives the focus, so screen readers read it in full, and a form with several pages goes back to the first page with an error.
+* Fixed: error messages shown after a submission without JavaScript disappear when the form is sent again.
+* Fixed: a field type that an add-on enables only for some forms now appears in the form builder also when the add-on registers it late.
 
 = 1.8.0 =
 * New: calendar for the Date field. Choose which days visitors can pick (minimum notice, booking horizon, weekdays off, excluded dates, also every year) and whether they pick one day or a check-in and check-out range, with a minimum and maximum number of nights or days. The rules are checked again when the form is sent, also without JavaScript.
@@ -233,6 +259,9 @@ Please use the support form on our website: https://logicoo.dev/wordpress-soluti
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.10.0 =
+Validation errors written in the page, a visual editor with images and conditional blocks for notification messages, a plain-text version of every email, and sensitive fields of add-ons never stored. Existing forms and notifications keep working. No database changes.
 
 = 1.8.0 =
 Bookings with limited places, a calendar for the Date field, entry statuses and calendar events in notifications. Two database tables are added automatically; existing forms do not change.

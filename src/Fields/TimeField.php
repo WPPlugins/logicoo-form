@@ -63,6 +63,16 @@ final class TimeField extends AbstractField {
 	}
 
 	/**
+	 * VE — messaggi del campo per il catalogo nella pagina (docs/ARCHITECTURE.md §60), gli stessi di `validate()`.
+	 *
+	 * @param array<string, mixed> $field Configurazione del campo.
+	 * @return array<string, string>
+	 */
+	public function client_error_texts( array $field ): array {
+		return self::rule_texts( $field, array( new TimeValueRule() ) );
+	}
+
+	/**
 	 * {@inheritDoc}
 	 */
 	public function validate( $value, array $field, array $context = array() ): ValidationResult {

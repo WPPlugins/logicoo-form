@@ -37,9 +37,16 @@ final class RepeaterExpander {
 	public const CHILD    = '_lf_child';
 	public const ROW      = '_lf_row';
 	public const POSITION = '_lf_position';
-	public const MIN      = '_lf_min';
-	public const MAX      = '_lf_max';
-	public const ROWS     = '_lf_rows';
+
+	/**
+	 * VE — titolo della riga e etichetta del solo sotto-campo di un figlio virtuale: i messaggi d'errore usano
+	 * l'etichetta del sotto-campo e l'elenco degli errori li precede col titolo della riga (docs/ARCHITECTURE.md §60.2).
+	 */
+	public const ROW_TITLE   = '_lf_row_title';
+	public const CHILD_LABEL = '_lf_child_label';
+	public const MIN         = '_lf_min';
+	public const MAX         = '_lf_max';
+	public const ROWS        = '_lf_rows';
 
 	/**
 	 * Nome del campo nascosto con le chiavi delle righe di un gruppo, nell'ordine (`lf_rows_{id}` = `"3,0,7"`).
@@ -228,12 +235,15 @@ final class RepeaterExpander {
 					$child_id = (string) $child['id'];
 					$virtual  = self::virtual_child( $child, $row_key );
 
-					$virtual['conditions']     = self::rewrite_conditions( (array) ( $child['conditions'] ?? array() ), (string) $field_id, $row_key, $group_of );
-					$virtual['label']          = self::row_label( $fields_by_id[ $field_id ], $children, $row, $position ) . ' – ' . (string) ( $child['label'] ?? '' );
-					$virtual[ self::PARENT ]   = (string) $field_id;
-					$virtual[ self::CHILD ]    = $child_id;
-					$virtual[ self::ROW ]      = (int) $row_key;
-					$virtual[ self::POSITION ] = $position;
+					$virtual['conditions']        = self::rewrite_conditions( (array) ( $child['conditions'] ?? array() ), (string) $field_id, $row_key, $group_of );
+					$row_title                    = self::row_label( $fields_by_id[ $field_id ], $children, $row, $position );
+					$virtual['label']             = $row_title . ' – ' . (string) ( $child['label'] ?? '' );
+					$virtual[ self::ROW_TITLE ]   = $row_title;
+					$virtual[ self::CHILD_LABEL ] = (string) ( $child['label'] ?? '' );
+					$virtual[ self::PARENT ]      = (string) $field_id;
+					$virtual[ self::CHILD ]       = $child_id;
+					$virtual[ self::ROW ]         = (int) $row_key;
+					$virtual[ self::POSITION ]    = $position;
 
 					$out_fields[ $virtual['id'] ] = $virtual;
 					$out_values[ $virtual['id'] ] = self::virtual_value( $child, $row[ $child_id ] ?? '', $row_key );

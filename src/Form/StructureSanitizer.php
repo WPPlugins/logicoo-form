@@ -15,6 +15,7 @@ use LogicooForm\Fields\ChoiceOptions;
 use LogicooForm\Fields\FieldDescription;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Fields\SectionField;
+use LogicooForm\Fields\SensitiveFields;
 use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Places\PlaceSettings;
 use LogicooForm\Validation\Rules\DateCalendarRules;
@@ -165,6 +166,9 @@ final class StructureSanitizer {
 				}
 			}
 		}
+
+		// UR-C1 — un tipo con un valore sensibile si salva sempre escluso dai dati (la lettura lo impone comunque).
+		$clean = SensitiveFields::mark_field( $clean );
 
 		if ( 'html' === $type && isset( $field['content'] ) && is_string( $field['content'] ) ) {
 			$clean['content'] = wp_kses_post( self::clean_text( $field['content'] ) );
