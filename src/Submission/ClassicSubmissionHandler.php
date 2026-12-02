@@ -62,6 +62,8 @@ final class ClassicSubmissionHandler {
 			return;
 		}
 
+		\LogicooForm\I18n\RequestLocale::adopt_from_request();
+
 		$request = SubmissionRequest::from_globals( false );
 
 		/** @var SubmissionController $controller */

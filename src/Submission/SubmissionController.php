@@ -855,7 +855,8 @@ final class SubmissionController {
 	 * @return array{form_fields: array<string, array<string, mixed>>, fields_by_id: array<string, array<string, mixed>>, submitted: array<string, mixed>, tampered: bool}
 	 */
 	private function submission_state( int $form_id, SubmissionRequest $request, bool $drop_empty = true ): array {
-		$form_fields = ServerValidationPipeline::flatten_fields( $this->forms->get_resolved_structure( $form_id ) );
+		// ML-002 — etichette nella lingua della richiesta per i messaggi; opzioni con il testo tradotto e il valore originale.
+		$form_fields = \LogicooForm\I18n\FormTexts::fields( ServerValidationPipeline::flatten_fields( $this->forms->get_resolved_structure( $form_id ) ), $form_id, \LogicooForm\I18n\RequestLocale::current() );
 
 		$has_files = static function ( array $field ) use ( $request ): bool {
 			$errors = (array) ( $request->files_for_field( $field )['error'] ?? array() );
@@ -869,7 +870,10 @@ final class SubmissionController {
 			return false;
 		};
 
-		return SubmissionState::build( $form_id, $form_fields, ServerValidationPipeline::collect_submitted_values( $form_fields, $request ), $this->settings, $drop_empty, $has_files );
+		// ML-007 — un'etichetta tradotta sul posto da un traduttore della pagina torna al valore originale.
+		$submitted = \LogicooForm\I18n\ChoiceValues::to_original( $form_fields, ServerValidationPipeline::collect_submitted_values( $form_fields, $request ) );
+
+		return SubmissionState::build( $form_id, $form_fields, $submitted, $this->settings, $drop_empty, $has_files );
 	}
 
 	/**

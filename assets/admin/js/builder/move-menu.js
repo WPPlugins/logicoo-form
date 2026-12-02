@@ -94,7 +94,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 
 		addSectionTitle( menu, i18n.moveToPageEnd );
 		LFB.State.data.pages.forEach( function ( page, pageIndex ) {
-			var label = ( i18n.page + ' ' + ( pageIndex + 1 ) ) + ( page.title ? ' — ' + page.title : '' );
+			var label = ( i18n.pageNumber || 'Page {n}' ).replace( '{n}', String( pageIndex + 1 ) ) + ( page.title ? ' — ' + page.title : '' );
 			addMenuItem( menu, label, function () {
 				LFB.State.moveFieldToPageEnd( fieldId, pageIndex );
 			} );

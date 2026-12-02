@@ -254,6 +254,12 @@ final class CsvEntriesExporter {
 			$labels['_status'] = __( 'Status', 'logicoo-form' );
 		}
 
+		// ML-004 — lingua salvata (codice di WordPress; vuota = lingua del sito), solo con un plugin multilingue.
+		if ( \LogicooForm\I18n\Backends::is_multilingual() ) {
+			$values['_locale'] = \LogicooForm\I18n\EntryLocale::stored( (int) $entry->id );
+			$labels['_locale'] = __( 'Language', 'logicoo-form' );
+		}
+
 		$ranges = $config['ranges'] ? DateRanges::for_entry( (int) $entry->id ) : array();
 
 		foreach ( array_merge( EntryDataFormatter::build_detail_rows( $parts['values'], $field_meta_cache[ $form_id ], $parts['accessory'] ), EntryDataFormatter::result_rows( $parts['results'] ) ) as $detail_row ) {

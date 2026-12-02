@@ -308,6 +308,8 @@ final class Plugin {
 		// notifica che allega il PDF (PD-007) deve trovarlo già generato — vedi il docblock di classe.
 		PdfGenerator::register();
 		NotificationMailer::register();
+		\LogicooForm\I18n\EntryLocale::register();
+		\LogicooForm\I18n\StringRegistry::register();
 		\LogicooForm\Calendar\IcsLink::register();
 
 		PrivacyIntegration::register();

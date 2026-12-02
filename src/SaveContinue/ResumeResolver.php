@@ -63,7 +63,8 @@ final class ResumeResolver {
 		}
 
 		$entry_data = json_decode( (string) $row->entry_data, true );
+		$draft      = DraftLocale::split( is_array( $entry_data ) ? $entry_data : array() );
 
-		return ResumeResolution::found( is_array( $entry_data ) ? $entry_data : array(), (int) $row->page_index, $token );
+		return ResumeResolution::found( $draft['values'], (int) $row->page_index, $token, $draft['locale'] );
 	}
 }

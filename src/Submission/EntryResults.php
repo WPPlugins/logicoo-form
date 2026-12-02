@@ -69,7 +69,14 @@ final class EntryResults {
 		 * @param int                  $form_id Id del form.
 		 * @param array<string, mixed> $context Vedi sopra.
 		 */
-		$raw = apply_filters( 'logicoo_form_entry_results', array(), $form_id, $context );
+		// ML-005 (1.11.0) — i risultati si salvano con la risposta: etichette nella lingua del sito, come i valori dei
+		// campi, qualunque sia la lingua del visitatore. Le email li mostrano poi nella loro lingua (`shown_in()`).
+		$raw = \LogicooForm\I18n\Locale::run_in(
+			\LogicooForm\I18n\Locale::site(),
+			static function () use ( $form_id, $context ) {
+				return apply_filters( 'logicoo_form_entry_results', array(), $form_id, $context );
+			}
+		);
 
 		if ( ! is_array( $raw ) ) {
 			self::log( $form_id, 'the filter did not return an array' );
@@ -120,6 +127,38 @@ final class EntryResults {
 
 		if ( is_array( $saved ) && array() !== $saved ) {
 			$entry_data[ EntryDataKeys::RESULTS ] = $saved;
+		}
+
+		return $entry_data;
+	}
+
+	/**
+	 * ML-006 (1.11.0) — risultati salvati (etichette nella lingua del sito) mostrati nella lingua in composizione: dentro
+	 * un `Locale::run_in()` di una notifica in un'altra lingua, l'etichetta di ogni risultato si riprende dal catalogo
+	 * dell'addon (`logicoo_form_result_keys`), calcolato in quella lingua. I valori restano quelli salvati.
+	 *
+	 * @param array<string, mixed> $entry_data Dati della risposta.
+	 * @param int                  $form_id    Id del form.
+	 * @return array<string, mixed>
+	 */
+	public static function shown_in( array $entry_data, int $form_id ): array {
+		$locale  = \LogicooForm\I18n\Locale::composing();
+		$results = $entry_data[ EntryDataKeys::RESULTS ] ?? null;
+
+		if ( '' === $locale || \LogicooForm\I18n\Locale::site() === $locale || ! is_array( $results ) || array() === $results ) {
+			return $entry_data;
+		}
+
+		$keys = apply_filters( 'logicoo_form_result_keys', array(), $form_id );
+
+		foreach ( $results as $addon => $items ) {
+			foreach ( is_array( $items ) ? $items : array() as $key => $item ) {
+				$label = is_array( $keys ) ? ( $keys[ $addon ][ $key ] ?? null ) : null;
+
+				if ( is_array( $item ) && is_string( $label ) && '' !== trim( $label ) ) {
+					$entry_data[ EntryDataKeys::RESULTS ][ $addon ][ $key ]['label'] = sanitize_text_field( $label );
+				}
+			}
 		}
 
 		return $entry_data;

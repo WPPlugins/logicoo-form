@@ -126,7 +126,7 @@ final class CheckboxField extends AbstractField implements AcceptsArrayValue {
 				esc_attr( $option ),
 				in_array( $option, $selected, true ) ? ' checked' : '',
 				( $is_first && $required && ! $multiple ) ? ' required' : '',
-				esc_html( $option )
+				esc_html( $row['display_label'] ?? $option )
 			);
 
 			$is_first = false;

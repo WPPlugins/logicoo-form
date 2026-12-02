@@ -74,6 +74,8 @@ final class FormDeletionCleaner {
 		self::purge_drafts( $form_id );
 		( new ViewsRepository() )->delete_by_form( $form_id );
 		self::purge_cumulative_totals( $form_id );
+		// ML-002 — testi del form tolti dal plugin di traduzione.
+		\LogicooForm\I18n\StringRegistry::unregister( $form_id );
 	}
 
 	/**

@@ -25,6 +25,12 @@ use LogicooForm\Support\EntryDataKeys;
 use LogicooForm\Fields\RepeaterField;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\RepeaterExpander;
+use LogicooForm\I18n\ChoiceValues;
+use LogicooForm\I18n\EntryLocale;
+use LogicooForm\I18n\FormTexts;
+use LogicooForm\I18n\Locale;
+use LogicooForm\I18n\NotificationLanguage;
+use LogicooForm\I18n\RequestLocale;
 use LogicooForm\Logging\Logger;
 use LogicooForm\Plugin;
 use LogicooForm\Submission\EntryResults;
@@ -173,6 +179,11 @@ final class NotificationMailer {
 
 		$evaluator = new ConditionEvaluator();
 
+		// ML-006 (M4) — lingua del visitatore: quella salvata con la risposta, altrimenti quella della richiesta (invio in
+		// corso, o risposta non salvata); fuori dalla richiesta del visitatore è quella del sito.
+		$stored  = $entry_id > 0 ? EntryLocale::stored( $entry_id ) : '';
+		$visitor = '' !== $stored ? $stored : RequestLocale::current();
+
 		foreach ( $notifications as $notification ) {
 			if ( ! self::condition_met( $notification, $condition_fields, $values, $evaluator ) ) {
 				continue;
@@ -201,7 +212,25 @@ final class NotificationMailer {
 				return EntryConditions::evaluate( $condition_fields, $values, (string) ( $block['cond_logic'] ?? 'and' ), (array) ( $block['conditions'] ?? array() ), $evaluator );
 			};
 
-			self::send( $notification, $recipients, $context, $reference, $fields_by_id, $entry_data, $form_id, $entry_id, $later, $block_condition );
+			// ML-006 (M4) — condizioni e destinatari sui valori originali (sopra); testi, etichette, scelte, PDF e testi
+			// dell'interfaccia nella lingua della notifica.
+			$locale = NotificationLanguage::resolve( $notification, $visitor );
+
+			Locale::run_in(
+				$locale,
+				static function () use ( $notification, $recipients, $context, $reference, $structure, $fields_by_id, $entry_data, $form_id, $entry_id, $later, $block_condition, $locale ): void {
+					if ( FormTexts::needed( $locale ) ) {
+						// ML-006 (1.11.0) — etichette dei risultati degli addon nella lingua della notifica.
+						$entry_data      = EntryResults::shown_in( $entry_data, $form_id );
+						$shown_structure = FormTexts::structure( $structure, $form_id, $locale );
+						$fields_by_id    = ServerValidationPipeline::flatten_fields( $shown_structure );
+						$context         = PlaceholderReplacer::build_context( $fields_by_id, ChoiceValues::to_display( $fields_by_id, $entry_data ), PlaceholderReplacer::resolve_page_titles( $shown_structure ), DateRanges::for_entry( $entry_id ) );
+						$notification    = FormTexts::notification( $notification, $form_id, $locale );
+					}
+
+					self::send( $notification, $recipients, $context, $reference, $fields_by_id, $entry_data, $form_id, $entry_id, $later, $block_condition );
+				}
+			);
 		}
 	}
 
@@ -407,12 +436,22 @@ final class NotificationMailer {
 		$temporary_pdf = null;
 
 		if ( ! empty( $notification['attach_pdf'] ) ) {
-			// BK-034 — notifica successiva: PDF della risposta con lo stato di adesso, cancellato dopo l'invio.
-			$pdf_path = $later && $entry_id > 0 ? PdfGenerator::for_entry( $entry_id ) : self::pdf_attachment_path( $form_id, $entry_data, $reference );
+			// ML-006 (M4) — notifica in una lingua diversa da quella del sito: PDF temporaneo in quella lingua (quello
+			// salvato con la risposta è nella lingua del sito).
+			$own_language = FormTexts::needed( Locale::composing() );
+
+			if ( $later && $entry_id > 0 ) {
+				// BK-034 — notifica successiva: PDF della risposta con lo stato di adesso, cancellato dopo l'invio.
+				$pdf_path = PdfGenerator::for_entry( $entry_id );
+			} elseif ( $own_language ) {
+				$pdf_path = PdfGenerator::temporary_for( $form_id, $entry_data, $reference, $entry_id );
+			} else {
+				$pdf_path = self::pdf_attachment_path( $form_id, $entry_data, $reference );
+			}
 
 			if ( null !== $pdf_path ) {
 				$attachments[] = $pdf_path;
-				$temporary_pdf = $later ? $pdf_path : null;
+				$temporary_pdf = $later || $own_language ? $pdf_path : null;
 			}
 		}
 
@@ -438,7 +477,12 @@ final class NotificationMailer {
 		add_action( 'phpmailer_init', $alt_body );
 
 		try {
-			$sent = wp_mail( $recipients['to'], $subject, $body, $headers, $attachments );
+			// ML-011 — email già composta: nessun plugin di traduzione la ritraduce (`I18n\OwnMail`).
+			$sent = \LogicooForm\I18n\OwnMail::send(
+				static function () use ( $recipients, $subject, $body, $headers, $attachments ): bool {
+					return wp_mail( $recipients['to'], $subject, $body, $headers, $attachments );
+				}
+			);
 		} finally {
 			remove_action( 'phpmailer_init', $alt_body );
 

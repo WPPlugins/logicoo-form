@@ -44,6 +44,7 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			attach_pdf: false,
 			attach_files: 'auto',
 			send_on: 'saved',
+			language: 'auto',
 			// BK-040 — evento di calendario `.ics` (spento di default).
 			ics_enabled: false,
 			ics_link: false,
@@ -110,6 +111,7 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 				notification.attach_pdf = true === item.attach_pdf;
 				notification.attach_files = -1 !== [ 'auto', 'yes', 'no' ].indexOf( item.attach_files ) ? item.attach_files : 'auto';
 				notification.send_on = -1 !== [ 'saved', 'confirmed', 'cancelled' ].indexOf( item.send_on ) ? item.send_on : 'saved';
+				notification.language = -1 !== [ 'auto', 'site', 'visitor' ].indexOf( item.language ) ? item.language : 'auto';
 				notification.ics_enabled = true === item.ics_enabled;
 				notification.ics_link = true === item.ics_link;
 				notification.ics_duration = icsDuration( item.ics_duration );
@@ -394,6 +396,28 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 		return html + '</fieldset>';
 	}
 
+	/**
+	 * ML-006 (M4) — lingua dell'email, solo con un plugin multilingue attivo (senza, il valore salvato resta).
+	 *
+	 * @param {Object} notification Notifica.
+	 * @return {string}
+	 */
+	function renderLanguage( notification ) {
+		if ( ! cfg.multilingual ) {
+			return '';
+		}
+
+		return '<label class="logicoo-form-notification-field">' +
+				'<span>' + escapeHtml( cfg.i18n.language ) + '</span>' +
+				'<select data-role="language">' +
+					[ [ 'auto', 'languageAuto' ], [ 'site', 'languageSite' ], [ 'visitor', 'languageVisitor' ] ].map( function ( item ) {
+						return '<option value="' + item[ 0 ] + '"' + ( item[ 0 ] === notification.language ? ' selected' : '' ) + '>' + escapeHtml( cfg.i18n[ item[ 1 ] ] ) + '</option>';
+					} ).join( '' ) +
+				'</select>' +
+				'<small>' + escapeHtml( cfg.i18n.languageHint ) + '</small>' +
+			'</label>';
+	}
+
 	// NB-001 — zone ridisegnate del guscio di una notifica: prima del corpo e dopo il corpo.
 	function renderTop( notification, index ) {
 		return (
@@ -411,6 +435,7 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 				'</select>' +
 				'<small>' + escapeHtml( cfg.i18n.sendOnHint ) + '</small>' +
 			'</label>' +
+			renderLanguage( notification ) +
 			'<label class="logicoo-form-notification-field">' +
 				'<span>' + escapeHtml( cfg.i18n.to ) + '</span>' +
 				'<input type="text" data-role="to" value="' + escapeAttr( notification.to ) + '">' +
@@ -1371,7 +1396,7 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 			return;
 		}
 
-		if ( 'to' === role || 'cc' === role || 'bcc' === role || 'reply_to' === role || 'subject' === role || 'attach_files' === role || 'send_on' === role ) {
+		if ( 'to' === role || 'cc' === role || 'bcc' === role || 'reply_to' === role || 'subject' === role || 'attach_files' === role || 'send_on' === role || 'language' === role ) {
 			State.update( notificationId, role, event.target.value );
 			return;
 		}
@@ -1457,6 +1482,7 @@ window.LogicooFormNotifications = window.LogicooFormNotifications || {};
 	LFN.replyToOptionsHtml = replyToOptionsHtml;
 	LFN.normalize = normalize;
 	LFN.renderIcs = renderIcs;
+	LFN.renderLanguage = renderLanguage;
 	LFN.renderBodyZone = renderBodyZone;
 	LFN.Editors = Editors;
 	LFN.renderBlockMeta = renderBlockMeta;

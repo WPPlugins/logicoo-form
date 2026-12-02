@@ -297,6 +297,15 @@ final class Assets {
 	}
 
 	/**
+	 * Testi dell'interfaccia del JavaScript (anche per il catalogo nella pagina, `PageTexts::ui_texts()`).
+	 *
+	 * @return array<string, string>
+	 */
+	public static function ui_strings(): array {
+		return self::i18n_strings();
+	}
+
+	/**
 	 * @return array<string, string>
 	 */
 	private static function i18n_strings(): array {
@@ -334,8 +343,8 @@ final class Assets {
 			'repeaterAdded'             => __( '{item} added.', 'logicoo-form' ),
 			/* translators: {item} is the title of the item, for example "Item 2"; keep the placeholder as it is. */
 			'repeaterRemoved'           => __( '{item} removed.', 'logicoo-form' ),
-			/* translators: 1: {item} is the title of the item; 2: {position} is its new position. Keep the placeholders as they are. */
-			'repeaterMoved'             => __( '{item} moved to position {position}.', 'logicoo-form' ),
+			/* translators: {position} is the new position of the item that has just been moved; keep the placeholder as it is. */
+			'repeaterMoved'             => __( 'Moved to position {position}.', 'logicoo-form' ),
 			'reviewEdit'                => __( 'Edit', 'logicoo-form' ),
 			'selectSearchPlaceholder'   => __( 'Search…', 'logicoo-form' ),
 			'selectSearchLabel'         => __( 'Search among options', 'logicoo-form' ),
@@ -383,12 +392,14 @@ final class Assets {
 			'placesQuantityMax'         => __( 'Only {n} places are left: choose fewer places.', 'logicoo-form' ),
 			'placesQuantityMaxOne'      => __( 'Only 1 place is left: choose fewer places.', 'logicoo-form' ),
 			'calendarSelected'          => __( 'selected', 'logicoo-form' ),
-			/* translators: {date}: the chosen date. */
-			'calendarChosen'            => __( '{date} chosen.', 'logicoo-form' ),
-			/* translators: {date}: the chosen start date. */
-			'calendarStartChosen'       => __( 'Start date {date}. Now choose the end date.', 'logicoo-form' ),
-			/* translators: {start}: start date, {end}: end date. */
-			'calendarRangeChosen'       => __( '{start} to {end} chosen.', 'logicoo-form' ),
+			// M3c — annunci con una data scelta: parte fissa (nel catalogo della pagina) seguita dalla data.
+			/* translators: followed by the chosen date, read by screen readers. */
+			'calendarChosenLabel'       => __( 'Chosen date:', 'logicoo-form' ),
+			/* translators: followed by the chosen start date, read by screen readers. */
+			'calendarStartLabel'        => __( 'Start date:', 'logicoo-form' ),
+			'calendarChooseEnd'         => __( 'Now choose the end date.', 'logicoo-form' ),
+			/* translators: followed by the chosen start and end dates, read by screen readers. */
+			'calendarRangeLabel'        => __( 'Chosen dates:', 'logicoo-form' ),
 			'calendarHelp'              => __( 'Arrow keys move between days, Page Up and Page Down change month, Enter chooses, Escape closes.', 'logicoo-form' ),
 
 			// ---- Salva e Continua (SV-002/SV-003) -------------------------------------------------

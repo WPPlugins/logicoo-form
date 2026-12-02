@@ -15,6 +15,10 @@ use LogicooForm\Database\EntryRepository;
 use LogicooForm\Email\NotificationRepository;
 use LogicooForm\Form\FormRepository;
 use LogicooForm\Form\FormSettingsRepository;
+use LogicooForm\I18n\ChoiceValues;
+use LogicooForm\I18n\FormTexts;
+use LogicooForm\I18n\Locale;
+use LogicooForm\I18n\TextInventory;
 use LogicooForm\Logging\Logger;
 use LogicooForm\Plugin;
 use LogicooForm\Storage\ProtectedFileStorage;
@@ -111,7 +115,14 @@ final class PdfGenerator {
 				return;
 			}
 
-			$bytes = self::render_pdf( $form_id, EntryResults::with_saved( $entry_id, $entry_data ), $reference, $form_settings, $entry_id );
+			// ML-006 (M4) — il PDF salvato con la risposta (e quello delle notifiche nella lingua del sito) è nella lingua
+			// del sito, come le Risposte; una notifica in un'altra lingua allega una copia temporanea (`temporary_for()`).
+			$bytes = Locale::run_in(
+				Locale::site(),
+				static function () use ( $form_id, $entry_data, $reference, $form_settings, $entry_id ): ?string {
+					return self::render_pdf( $form_id, EntryResults::with_saved( $entry_id, $entry_data ), $reference, $form_settings, $entry_id );
+				}
+			);
 
 			if ( null === $bytes ) {
 				return;
@@ -198,22 +209,57 @@ final class PdfGenerator {
 	 */
 	private static function render_pdf( int $form_id, array $entry_data, string $reference, FormSettingsRepository $form_settings, int $entry_id = 0 ): ?string {
 		/** @var FormRepository $forms */
-		$forms     = Plugin::instance()->container()->get( 'form.repository' );
-		$structure = $forms->get_resolved_structure( $form_id );
+		$forms = Plugin::instance()->container()->get( 'form.repository' );
+		// ML-006 (M4) — dentro `Locale::run_in()` di una notifica: etichette, scelte e testi dell'intestazione tradotti.
+		$locale    = Locale::composing();
+		$structure = FormTexts::structure( $forms->get_resolved_structure( $form_id ), $form_id, $locale );
+
+		if ( FormTexts::needed( $locale ) ) {
+			$entry_data = ChoiceValues::to_display( \LogicooForm\Validation\ServerValidationPipeline::flatten_fields( $structure ), $entry_data );
+		}
 
 		$html = EntryPdfBuilder::build_html(
 			$structure,
 			$entry_data,
 			get_the_title( $form_id ),
 			$reference,
-			(string) $form_settings->get( $form_id, 'pdf_header_text' ),
-			(string) $form_settings->get( $form_id, 'pdf_footer_text' ),
+			FormTexts::setting( $form_id, 'pdf_header_text', (string) $form_settings->get( $form_id, 'pdf_header_text' ), $locale, TextInventory::AREA ),
+			FormTexts::setting( $form_id, 'pdf_footer_text', (string) $form_settings->get( $form_id, 'pdf_footer_text' ), $locale, TextInventory::AREA ),
 			(int) $form_settings->get( $form_id, 'pdf_logo_id' ),
 			$form_id,
 			$entry_id
 		);
 
 		return PdfRenderer::render( $html );
+	}
+
+	/**
+	 * ML-006 (M4) — PDF dell'invio in corso nella lingua di una notifica (chiamato dentro `Locale::run_in()`), in un file
+	 * temporaneo di sistema che il chiamante cancella dopo l'invio. Il PDF salvato con la risposta non cambia.
+	 *
+	 * @param int                  $form_id    Id del form.
+	 * @param array<string, mixed> $entry_data Dati salvati.
+	 * @param string               $reference  Riferimento.
+	 * @param int                  $entry_id   Id della risposta, 0 se non salvata.
+	 * @return string|null Percorso del file temporaneo, `null` se la Generazione PDF è spenta o non riesce.
+	 */
+	public static function temporary_for( int $form_id, array $entry_data, string $reference, int $entry_id = 0 ): ?string {
+		try {
+			/** @var FormSettingsRepository $form_settings */
+			$form_settings = Plugin::instance()->container()->get( 'form.settings_repository' );
+
+			if ( '1' !== (string) $form_settings->get( $form_id, 'pdf_enabled' ) ) {
+				return null;
+			}
+
+			$bytes = self::render_pdf( $form_id, EntryResults::with_saved( $entry_id, $entry_data ), $reference, $form_settings, $entry_id );
+
+			return null === $bytes ? null : self::write_temporary( $bytes );
+		} catch ( \Throwable $e ) {
+			Logger::error( sprintf( 'PDF generation failed for form #%1$d (submission %2$s): %3$s', $form_id, $reference, $e->getMessage() ) );
+
+			return null;
+		}
 	}
 
 	/**

@@ -673,6 +673,11 @@ window.LogicooFormEntries = window.LogicooFormEntries || {};
 		section.appendChild( detailRow( cfg.date, entry.date ) );
 		section.appendChild( detailRow( cfg.ip, entry.ip ) );
 
+		// ML-004 — lingua della risposta, solo quando il server la manda.
+		if ( entry.language ) {
+			section.appendChild( detailRow( cfg.language, entry.language ) );
+		}
+
 		if ( entry.fields && entry.fields.length ) {
 			var currentGroup = null;
 			var currentItem  = null;

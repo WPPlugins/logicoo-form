@@ -54,6 +54,13 @@ final class EntriesListState {
 	public const STATUS_FIELD = 'logicoo_form_entries_status';
 
 	/**
+	 * Campo GET del filtro per lingua (ML-004).
+	 *
+	 * @var string
+	 */
+	public const LOCALE_FIELD = 'logicoo_form_entries_locale';
+
+	/**
 	 * Form scelto, `0` = tutti.
 	 *
 	 * @var int
@@ -87,6 +94,13 @@ final class EntriesListState {
 	 * @var string
 	 */
 	public $status = '';
+
+	/**
+	 * Lingua scelta (ML-004), vuoto = tutte; solo quando Risposte mostra le lingue.
+	 *
+	 * @var string
+	 */
+	public $locale = '';
 
 	/**
 	 * Pagina richiesta (da 1).
@@ -145,6 +159,12 @@ final class EntriesListState {
 
 		if ( in_array( $status, EntryStatus::ALL, true ) && StatusActions::tracking( $state->form_id ) ) {
 			$state->status = $status;
+		}
+
+		$locale = isset( $raw[ self::LOCALE_FIELD ] ) && is_string( $raw[ self::LOCALE_FIELD ] ) ? \LogicooForm\I18n\Locale::normalize( sanitize_text_field( $raw[ self::LOCALE_FIELD ] ) ) : '';
+
+		if ( \LogicooForm\I18n\EntryLocale::shown_in_admin() && \LogicooForm\I18n\Locale::is_active( $locale ) ) {
+			$state->locale = $locale;
 		}
 
 		$entry_id = isset( $raw[ EntryAdminLink::QUERY_ARG ] ) && is_scalar( $raw[ EntryAdminLink::QUERY_ARG ] ) ? (int) $raw[ EntryAdminLink::QUERY_ARG ] : 0;
@@ -239,7 +259,7 @@ final class EntriesListState {
 	 * @return bool
 	 */
 	public function is_filtered(): bool {
-		return $this->is_single_entry() || $this->form_id > 0 || $this->has_category() || null !== $this->value_filter || '' !== $this->status || '' !== $this->search;
+		return $this->is_single_entry() || $this->form_id > 0 || $this->has_category() || null !== $this->value_filter || '' !== $this->status || '' !== $this->locale || '' !== $this->search;
 	}
 
 	/**
@@ -288,6 +308,10 @@ final class EntriesListState {
 
 		if ( '' !== $this->status ) {
 			$args[ self::STATUS_FIELD ] = $this->status;
+		}
+
+		if ( '' !== $this->locale ) {
+			$args[ self::LOCALE_FIELD ] = $this->locale;
 		}
 
 		if ( '' !== $this->search ) {

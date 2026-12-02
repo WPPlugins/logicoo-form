@@ -53,6 +53,8 @@ final class NonceRefreshHandler {
 	 * @return void
 	 */
 	public static function handle(): void {
+		\LogicooForm\I18n\RequestLocale::adopt_from_request();
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- endpoint di rinnovo: per definizione non può richiedere un nonce (quello del client è scaduto); restituisce solo nonce legati alla sessione del chiamante.
 		$form_id = isset( $_POST[ SubmissionRequest::FIELD_FORM_ID ] ) ? absint( wp_unslash( $_POST[ SubmissionRequest::FIELD_FORM_ID ] ) ) : 0;
 		$form    = $form_id > 0 ? get_post( $form_id ) : null;

@@ -40,8 +40,9 @@ final class SubmissionOutcome {
 	 * @return array{message: ?string, redirect: ?string, external: bool}
 	 */
 	public static function defaults( FormSettingsRepository $form_settings, int $form_id ): array {
-		$url     = 'redirect' === $form_settings->get( $form_id, 'after_send' ) ? (string) $form_settings->get( $form_id, 'after_url' ) : '';
-		$message = (string) $form_settings->get( $form_id, 'after_message' );
+		$locale  = \LogicooForm\I18n\RequestLocale::current();
+		$url     = 'redirect' === $form_settings->get( $form_id, 'after_send' ) ? \LogicooForm\I18n\FormTexts::setting( $form_id, 'after_url', (string) $form_settings->get( $form_id, 'after_url' ), $locale ) : '';
+		$message = \LogicooForm\I18n\FormTexts::setting( $form_id, 'after_message', (string) $form_settings->get( $form_id, 'after_message' ), $locale, \LogicooForm\I18n\TextInventory::HTML );
 
 		return array(
 			'message'  => '' === $url && '' !== $message ? $message : null,

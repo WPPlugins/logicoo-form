@@ -196,6 +196,11 @@ final class FormStructure {
 			'fields'   => $fields,
 		);
 
+		// ML — id stabile della pagina (`PageIds`), solo se c'è: le strutture salvate prima restano com'erano.
+		if ( is_string( $page['id'] ?? null ) && 1 === preg_match( PageIds::PATTERN, $page['id'] ) ) {
+			$normalized = array( 'id' => $page['id'] ) + $normalized;
+		}
+
 		// PC-001 — condizioni della pagina, solo se ce ne sono: senza, la struttura salvata resta quella di prima.
 		$conditions = self::normalize_page_conditions( $page['conditions'] ?? null );
 

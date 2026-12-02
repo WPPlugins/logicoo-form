@@ -111,6 +111,8 @@ final class SaveProgressHandler {
 	 * @return void
 	 */
 	public static function handle(): void {
+		\LogicooForm\I18n\RequestLocale::adopt_from_request();
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- raccolta grezza della richiesta; il nonce dedicato (letto sotto) è verificato subito dopo.
 		$raw_post = wp_unslash( $_POST );
 		$post     = is_array( $raw_post ) ? $raw_post : array();
@@ -166,9 +168,10 @@ final class SaveProgressHandler {
 		$structure    = $forms->get_resolved_structure( $form_id );
 		$fields_by_id = ServerValidationPipeline::flatten_fields( $structure );
 
-		$request    = SubmissionRequest::from_globals( true );
-		$submitted  = ServerValidationPipeline::collect_submitted_values( $fields_by_id, $request );
-		$entry_data = self::draft_data( $form_id, $fields_by_id, $submitted, (string) $settings->get( 'logicoo_form_repeater_ceiling' ) );
+		$request   = SubmissionRequest::from_globals( true );
+		$submitted = ServerValidationPipeline::collect_submitted_values( $fields_by_id, $request );
+		// ML-006 (M4b) — la lingua della pagina resta con la bozza: form ripreso in quella lingua (`DraftLocale`).
+		$entry_data = DraftLocale::with( self::draft_data( $form_id, $fields_by_id, $submitted, (string) $settings->get( 'logicoo_form_repeater_ceiling' ) ) );
 
 		$page_index = isset( $post[ self::FIELD_PAGE_INDEX ] ) ? absint( $post[ self::FIELD_PAGE_INDEX ] ) : 0;
 		$token      = ResumeTokenGenerator::generate();

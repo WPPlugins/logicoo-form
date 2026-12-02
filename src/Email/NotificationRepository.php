@@ -40,6 +40,12 @@ final class NotificationRepository {
 	public const SEND_ON = array( 'saved', 'confirmed', 'cancelled' );
 
 	/**
+	 * ML-006 (M4) — lingua della notifica: `auto` (predefinita: quella del visitatore se il destinatario è un campo del
+	 * form, altrimenti quella del sito), `site`, `visitor` (`I18n\NotificationLanguage`).
+	 */
+	public const LANGUAGES = array( 'auto', 'site', 'visitor' );
+
+	/**
 	 * Lunghezza massima di oggetto/destinatario/Reply-To, stessa scala
 	 * ragionevole di `sanitize_text_field()` (un tetto previene payload
 	 * abnormi salvati in post meta).
@@ -136,6 +142,8 @@ final class NotificationRepository {
 			// BK-034 — quando inviare: al salvataggio (default, anche per le notifiche salvate prima), alla conferma o
 			// all'annullamento della risposta (solo per i form con gli stati).
 			'send_on'      => in_array( $item['send_on'] ?? '', self::SEND_ON, true ) ? $item['send_on'] : 'saved',
+			// ML-006 (M4) — lingua dell'email; assente nelle notifiche salvate prima: `auto`.
+			'language'     => in_array( $item['language'] ?? '', self::LANGUAGES, true ) ? $item['language'] : 'auto',
 			// NB-005 — blocchi condizionali del corpo (`{if:nome}`); assenti nelle notifiche salvate prima.
 			'blocks'       => self::normalize_blocks( $item['blocks'] ?? array() ),
 		) + self::normalize_ics( $item );

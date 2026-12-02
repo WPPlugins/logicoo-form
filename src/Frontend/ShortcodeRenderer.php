@@ -138,7 +138,23 @@ final class ShortcodeRenderer {
 		 */
 		do_action( 'logicoo_form_form_rendered', $form_id, $pages );
 
-		return ( new FormRenderer() )->render( $form_id, $pages, $resume );
+		$render = static function () use ( $form_id, $pages, $resume ): string {
+			return ( new FormRenderer() )->render( $form_id, $pages, $resume );
+		};
+
+		/*
+		 * ML-006 (M4b) — un form ripreso da un link di "Salva e continua" si mostra nella lingua della pagina da cui la
+		 * bozza è stata salvata, anche se il link apre una pagina in un'altra lingua (ritorno sulla home, widget): testi,
+		 * catalogo del JavaScript e campo `logicoo_form_locale`, quindi anche invio, email e risposta. Lingua non più
+		 * attiva o uguale a quella della pagina: rendering normale.
+		 */
+		$locale = $resume->is_valid() ? $resume->locale() : '';
+
+		if ( '' !== $locale && \LogicooForm\I18n\RequestLocale::current() !== $locale && \LogicooForm\I18n\Locale::is_active( $locale ) ) {
+			return (string) \LogicooForm\I18n\Locale::run_in( $locale, $render );
+		}
+
+		return $render();
 	}
 
 	/**

@@ -396,20 +396,46 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 	// ---- Nomi nella lingua del sito -------------------------------------------------------------------------------
 
+	/**
+	 * M3c — lingua dei nomi di giorni e mesi: quella del documento, che un traduttore nel browser cambia (GTranslate
+	 * scrive `<html lang="fr">`). I nomi finiscono anche in `aria-label` dei giorni e negli annunci, che il traduttore
+	 * non traduce in tempo o non traduce affatto. Senza traduttore è la lingua della pagina, cioè quella del sito.
+	 * M4b: un form ripreso da una bozza in un'altra lingua porta `lang` sul contenitore, che vale prima del documento.
+	 *
+	 * @return {string}
+	 */
+	function pageLocale() {
+		var own  = document.querySelector( '[data-logicoo-form][lang]' );
+		var lang = String( ( own || document.documentElement ).getAttribute( 'lang' ) || '' ).trim();
+
+		try {
+			if ( lang && Intl.DateTimeFormat.supportedLocalesOf( [ lang ] ).length ) {
+				return lang;
+			}
+		} catch ( e ) {
+			// Codice di lingua non valido: si usa quello del sito.
+		}
+
+		return site.locale || '';
+	}
+
 	function formatter( options ) {
 		try {
-			return new Intl.DateTimeFormat( site.locale || undefined, Object.assign( { timeZone: 'UTC' }, options ) );
+			return new Intl.DateTimeFormat( pageLocale() || undefined, Object.assign( { timeZone: 'UTC' }, options ) );
 		} catch ( e ) {
 			return new Intl.DateTimeFormat( 'en', Object.assign( { timeZone: 'UTC' }, options ) );
 		}
 	}
 
 	var names = null;
+	var namesLocale = null;
 
 	function localNames() {
-		if ( names ) {
+		if ( names && namesLocale === pageLocale() ) {
 			return names;
 		}
+
+		namesLocale = pageLocale();
 
 		var short = formatter( { weekday: 'short' } );
 		var long = formatter( { weekday: 'long' } );
@@ -471,9 +497,10 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		}
 
 		var label = ( this.button.textContent || '' ).trim();
+		var fieldLabel = this.fieldLabel();
 
 		// Nome visibile per primo (WCAG 2.5.3), poi il campo: più campi Data nella stessa pagina restano distinti.
-		this.button.setAttribute( 'aria-label', label + ( field.label ? ', ' + field.label : '' ) );
+		this.button.setAttribute( 'aria-label', label + ( fieldLabel ? ', ' + fieldLabel : '' ) );
 		this.button.setAttribute( 'aria-haspopup', 'dialog' );
 		this.button.setAttribute( 'aria-expanded', 'false' );
 		this.button.hidden = false;
@@ -487,6 +514,28 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		this.onOutside = this.onOutside.bind( this );
 	}
 
+	/**
+	 * M3c — nome del campo come lo vede il visitatore: il testo dell'etichetta nel documento (tradotto anche da un
+	 * traduttore nel browser), senza l'asterisco dell'obbligatorio; quello della configurazione se manca.
+	 *
+	 * @return {string}
+	 */
+	Picker.prototype.fieldLabel = function () {
+		var labelEl = this.input && this.input.labels && this.input.labels[ 0 ];
+		var text = '';
+
+		if ( labelEl ) {
+			var copy = labelEl.cloneNode( true );
+
+			Array.prototype.forEach.call( copy.querySelectorAll( '.logicoo-form-required-mark, [aria-hidden="true"]' ), function ( el ) {
+				el.parentNode.removeChild( el );
+			} );
+			text = copy.textContent.replace( /\s+/g, ' ' ).trim();
+		}
+
+		return text || String( this.field.label || '' );
+	};
+
 	Picker.prototype.now = function () {
 		return siteNow( site.timezone );
 	};
@@ -499,6 +548,10 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var live = this.live;
 
 		live.textContent = '';
+		// M3c — annunci composti da testi della pagina e date nella lingua del documento: già tradotti.
+		if ( LFF.keepTranslated ) {
+			LFF.keepTranslated( live, true );
+		}
 
 		// Testo cambiato dopo lo svuotamento: lo stesso messaggio due volte di seguito si annuncia comunque.
 		setTimeout( function () {
@@ -538,7 +591,9 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		dialog.hidden = true;
 		dialog.setAttribute( 'role', 'dialog' );
 		dialog.setAttribute( 'aria-modal', 'true' );
-		dialog.setAttribute( 'aria-label', ( title || '' ) + ( this.field.label ? ': ' + this.field.label : '' ) );
+		var fieldLabel = this.fieldLabel();
+
+		dialog.setAttribute( 'aria-label', ( title || '' ) + ( fieldLabel ? ': ' + fieldLabel : '' ) );
 		dialog.setAttribute( 'aria-describedby', this.id + '-help' );
 
 		dialog.innerHTML =
@@ -789,14 +844,14 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		if ( ! this.config.range ) {
 			this.input.value = display( iso, this.format );
 			this.commit();
-			this.announce( ( i18n.calendarChosen || '{date}' ).replace( '{date}', local( iso ) ) );
+			this.announce( chosenText( i18n.calendarChosenLabel, local( iso ) ) );
 			return;
 		}
 
 		if ( ! this.rangeStart || iso < this.rangeStart || ( unitNights && iso === this.rangeStart ) ) {
 			this.rangeStart = iso;
 			this.render( true );
-			this.announce( ( i18n.calendarStartChosen || '{date}' ).replace( '{date}', local( iso ) ) );
+			this.announce( chosenText( i18n.calendarStartLabel, local( iso ) ) + ' ' + ( i18n.calendarChooseEnd || '' ) );
 			return;
 		}
 
@@ -807,11 +862,23 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		var error = check( this.input.value, this.config, this.format, this.now() );
 
-		this.announce( error || ( i18n.calendarRangeChosen || '{start} – {end}' ).replace( '{start}', local( start ) ).replace( '{end}', local( iso ) ) );
+		this.announce( error || chosenText( i18n.calendarRangeLabel, local( start ) + ' – ' + local( iso ) ) );
 	};
 
 	function local( iso ) {
 		return localNames().full.format( utc( iso ) );
+	}
+
+	/**
+	 * M3c — parte fissa (dal catalogo della pagina, già tradotta) seguita dal valore: nessuna parte variabile dentro la
+	 * frase da tradurre.
+	 *
+	 * @param {string} label Parte fissa ("Chosen date:").
+	 * @param {string} value Data o intervallo.
+	 * @return {string}
+	 */
+	function chosenText( label, value ) {
+		return ( label ? String( label ).trim() + ' ' : '' ) + value + '.';
 	}
 
 	Picker.prototype.commit = function () {
@@ -907,6 +974,8 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		validity: validity,
 		// Logica pura, esposta per i test (`tests/js/date-calendar.test.js`).
 		logic: {
+			chosenText: chosenText,
+			pageLocale: pageLocale,
 			toIso: toIso,
 			display: display,
 			addDays: addDays,

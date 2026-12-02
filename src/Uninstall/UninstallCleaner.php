@@ -98,6 +98,7 @@ final class UninstallCleaner {
 		PlacesTables::drop();
 		self::drop_jobs_tables();
 		self::delete_all_forms();
+		\LogicooForm\I18n\StringRegistry::unregister_global();
 		self::delete_form_categories();
 		self::delete_options();
 		self::delete_rate_limit_transients();
@@ -107,6 +108,7 @@ final class UninstallCleaner {
 		wp_clear_scheduled_hook( JobRunner::HOOK );
 		wp_clear_scheduled_hook( SearchIndexer::HOOK );
 		wp_clear_scheduled_hook( \LogicooForm\Places\Recount::HOOK );
+		wp_clear_scheduled_hook( \LogicooForm\I18n\StringRegistry::CRON_HOOK );
 		ProtectedFileStorage::remove_directory();
 	}
 
@@ -226,6 +228,9 @@ final class UninstallCleaner {
 		);
 
 		foreach ( $form_ids as $form_id ) {
+			// ML-SEC-1 — testi del form tolti dal plugin di traduzione (pacchetto WPML, stringhe di Polylang): il gancio
+			// `before_delete_post` che lo fa di solito è staccato qui sopra.
+			\LogicooForm\I18n\StringRegistry::unregister( (int) $form_id );
 			wp_delete_post( $form_id, true );
 		}
 	}
@@ -292,7 +297,7 @@ final class UninstallCleaner {
 	 */
 	private static function option_keys(): array {
 		return array_merge(
-			array( SchemaVersion::option_name(), SchemaVersion::checked_option_name(), ErrorLog::OPTION_NAME, Migration_1_5_0::OPTION_NAME, JobRunner::CHANNELS_OPTION, JobRunner::PENDING_OPTION, SecretStore::OPTION_NAME, SearchIndexer::SIGNATURE_OPTION ),
+			array( SchemaVersion::option_name(), SchemaVersion::checked_option_name(), ErrorLog::OPTION_NAME, Migration_1_5_0::OPTION_NAME, JobRunner::CHANNELS_OPTION, JobRunner::PENDING_OPTION, SecretStore::OPTION_NAME, SearchIndexer::SIGNATURE_OPTION, \LogicooForm\I18n\StringRegistry::BACKEND_OPTION, \LogicooForm\I18n\StringRegistry::GLOBAL_OPTION, \LogicooForm\I18n\StringRegistry::GLOBAL_HASH_OPTION ),
 			array_keys( SettingsSchema::all() )
 		);
 	}
@@ -332,6 +337,8 @@ final class UninstallCleaner {
 			$wpdb->esc_like( 'logicoo_form_lock_unavailable' ) . '%',
 			// UT-SEC-1: una riga all'ora nel registro per un form con un campo di un addon non attivo (`SubmissionController`).
 			$wpdb->esc_like( SubmissionController::UNREGISTERED_LOG_TRANSIENT_PREFIX ) . '%',
+			// ML-SEC-1: testi dei form cambiati da segnalare, per utente, un'ora (`I18n\StringRegistry`).
+			$wpdb->esc_like( \LogicooForm\I18n\StringRegistry::CHANGED_TRANSIENT ) . '%',
 		);
 
 		foreach ( $transient_likes as $like ) {

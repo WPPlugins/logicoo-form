@@ -464,7 +464,7 @@ final class PrivacyIntegration {
 			}
 
 			$draft_data = json_decode( (string) $draft->entry_data, true );
-			$draft_data = is_array( $draft_data ) ? $draft_data : array();
+			$draft_data = \LogicooForm\SaveContinue\DraftLocale::split( is_array( $draft_data ) ? $draft_data : array() )['values'];
 
 			$form_title = get_the_title( $form_id );
 			/* translators: %d: form ID. */

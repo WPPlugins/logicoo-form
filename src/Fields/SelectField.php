@@ -136,7 +136,7 @@ final class SelectField extends AbstractField implements AcceptsArrayValue {
 				'<option value="%1$s"%2$s>%3$s</option>',
 				esc_attr( $option ),
 				in_array( $option, $selected, true ) ? ' selected' : '',
-				esc_html( $option )
+				esc_html( $row['display_label'] ?? $option )
 			);
 		}
 

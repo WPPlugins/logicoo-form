@@ -70,6 +70,7 @@ final class PlacesSummary {
 		}
 
 		echo '<section class="logicoo-form-places-summary" aria-labelledby="logicoo-form-places-summary-title">';
+		/* translators: bookable places (seats), not locations. */
 		echo '<h2 id="logicoo-form-places-summary-title">' . esc_html__( 'Places', 'logicoo-form' ) . '</h2>';
 		echo '<p class="description">' . esc_html__( 'Places taken from today on. Changing the places of an option never cancels entries already saved.', 'logicoo-form' ) . '</p>';
 

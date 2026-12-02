@@ -30,6 +30,24 @@ final class ResumeMailer {
 	 * @return bool `true` se `wp_mail()` ha restituito `true`.
 	 */
 	public function send( string $to, string $resume_url, int $form_id ): bool {
+		// ML-006 — composta e inviata nella lingua della pagina da cui si salva (anche per il plugin di traduzione).
+		return (bool) \LogicooForm\I18n\Locale::run_in(
+			\LogicooForm\I18n\RequestLocale::current(),
+			function () use ( $to, $resume_url, $form_id ): bool {
+				return $this->compose_and_send( $to, $resume_url, $form_id );
+			}
+		);
+	}
+
+	/**
+	 * Composizione e invio.
+	 *
+	 * @param string $to         Indirizzo.
+	 * @param string $resume_url Link di ripresa.
+	 * @param int    $form_id    Id del form.
+	 * @return bool
+	 */
+	private function compose_and_send( string $to, string $resume_url, int $form_id ): bool {
 		$subject = __( 'Continue filling in your form', 'logicoo-form' );
 
 		$body = sprintf(
@@ -40,7 +58,12 @@ final class ResumeMailer {
 
 		$headers = array( MailFromHeader::header() );
 
-		$sent = wp_mail( $to, $subject, $body, $headers );
+		// ML-011 — il link contiene il token di ripresa: nessun plugin di traduzione lo legge o lo salva (`I18n\OwnMail`).
+		$sent = \LogicooForm\I18n\OwnMail::send(
+			static function () use ( $to, $subject, $body, $headers ): bool {
+				return wp_mail( $to, $subject, $body, $headers );
+			}
+		);
 
 		if ( ! $sent ) {
 			Logger::error( sprintf( 'wp_mail() returned false for the resume email of form #%d.', $form_id ) );

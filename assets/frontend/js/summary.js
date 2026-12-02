@@ -494,6 +494,11 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var slot      = 'shortcode' === position ? findSlot( controller.root ) : null;
 
 		if ( slot ) {
+			// ML-012 (M4b) — form ripreso in un'altra lingua (`lang` sul contenitore): il riepilogo, fuori dal form, la segue.
+			if ( controller.root.hasAttribute( 'lang' ) ) {
+				slot.setAttribute( 'lang', controller.root.getAttribute( 'lang' ) );
+			}
+
 			slot.appendChild( summaryEl );
 		} else if ( sidebar ) {
 			controller.form.insertBefore( summaryEl, controller.form.firstChild );

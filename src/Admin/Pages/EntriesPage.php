@@ -471,7 +471,7 @@ final class EntriesPage {
 				'value' => $state->value_filter['value'],
 			)
 			: null;
-		$query        = new EntryListQuery( $state->form_ids(), $value_filter, $state->terms(), $state->status );
+		$query        = new EntryListQuery( $state->form_ids(), $value_filter, $state->terms(), $state->status, $state->locale );
 
 		// AU-M5 — elenco paginato (il totale è un COUNT, mai tutte le righe in memoria).
 		$per_page = self::per_page();
@@ -747,6 +747,7 @@ final class EntriesPage {
 		echo '</select> ';
 		self::render_value_filter( $state->form_id, $state->value_filter );
 		EntriesStatus::render_filter( $state );
+		self::render_locale_filter( $state );
 		printf( '<button type="submit" class="button">%s</button>', esc_html__( 'Filter', 'logicoo-form' ) );
 
 		if ( $state->is_filtered() ) {
@@ -836,6 +837,11 @@ final class EntriesPage {
 		echo '<th>' . esc_html__( 'Form', 'logicoo-form' ) . '</th>';
 		echo '<th>' . esc_html__( 'Date', 'logicoo-form' ) . '</th>';
 		echo '<th>' . esc_html__( 'IP', 'logicoo-form' ) . '</th>';
+
+		// ML-004 — lingua della risposta, solo con un plugin multilingue e più lingue.
+		if ( \LogicooForm\I18n\EntryLocale::shown_in_admin() ) {
+			echo '<th>' . esc_html__( 'Language', 'logicoo-form' ) . '</th>';
+		}
 
 		// BK-032 — stato, solo con il filtro per form attivo su un form che tiene gli stati (come le colonne degli addon).
 		$status_column = $filter_form_id > 0 && EntriesStatus::tracking( $filter_form_id );
@@ -960,6 +966,8 @@ final class EntriesPage {
 				'form'      => $form_title,
 				'date'      => self::format_date( (string) $entry->created_at ),
 				'ip'        => '' !== (string) $entry->user_ip ? (string) $entry->user_ip : '—',
+				// ML-004 — lingua, solo quando Risposte la mostra.
+				'language'  => \LogicooForm\I18n\EntryLocale::shown_in_admin() ? \LogicooForm\I18n\EntryLocale::label_of( $entry_id ) : '',
 				'fields'    => $rows,
 				'deleteUrl' => $delete_url,
 				'pdfUrl'    => $pdf_url,
@@ -996,6 +1004,10 @@ final class EntriesPage {
 		printf( '<td>%s</td>', esc_html( self::format_date( (string) $entry->created_at ) ) );
 		printf( '<td>%s</td>', esc_html( '' !== (string) $entry->user_ip ? (string) $entry->user_ip : '—' ) );
 
+		if ( \LogicooForm\I18n\EntryLocale::shown_in_admin() ) {
+			printf( '<td>%s</td>', esc_html( \LogicooForm\I18n\EntryLocale::label_of( $entry_id ) ) );
+		}
+
 		if ( $status_column ) {
 			printf( '<td data-role="entry-status">%s</td>', esc_html( EntryStatus::label( EntryStatus::get( $entry_id ) ) ) );
 		}
@@ -1016,6 +1028,31 @@ final class EntriesPage {
 		);
 		echo '</td>';
 		echo '</tr>';
+	}
+
+	/**
+	 * Tendina del filtro per lingua (ML-004), solo quando Risposte mostra le lingue.
+	 *
+	 * @param EntriesListState $state Stato della lista.
+	 * @return void
+	 */
+	private static function render_locale_filter( EntriesListState $state ): void {
+		if ( ! \LogicooForm\I18n\EntryLocale::shown_in_admin() ) {
+			return;
+		}
+
+		printf(
+			'<label for="%1$s" class="screen-reader-text">%2$s</label><select id="%1$s" name="%1$s"><option value="">%3$s</option>',
+			esc_attr( EntriesListState::LOCALE_FIELD ),
+			esc_html__( 'Filter by language', 'logicoo-form' ),
+			esc_html__( 'All languages', 'logicoo-form' )
+		);
+
+		foreach ( \LogicooForm\I18n\Backends::active()->languages() as $locale => $name ) {
+			printf( '<option value="%1$s"%2$s>%3$s</option>', esc_attr( $locale ), selected( $state->locale, $locale, false ), esc_html( $name ) );
+		}
+
+		echo '</select> ';
 	}
 
 	/**

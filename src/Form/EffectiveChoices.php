@@ -102,6 +102,9 @@ final class EffectiveChoices {
 
 		$options = array_values( (array) ( $field['options'] ?? array() ) );
 
+		// ML-009 (1.11.0) — lingua in cui si mostrano le opzioni (quella della pagina o della notifica in composizione).
+		$context['locale'] = \LogicooForm\I18n\RequestLocale::current();
+
 		/**
 		 * Opzioni effettive di un campo Selezione, Radio o Caselle: alla stampa (`phase` = `render`) e all'invio
 		 * (`phase` = `submit`), anche per i figli dei gruppi ripetibili. All'invio il risultato deve accettare il valore
@@ -112,7 +115,7 @@ final class EffectiveChoices {
 		 * @param array<int, mixed>    $options Opzioni (stringhe o array con `label`).
 		 * @param array<string, mixed> $field   Campo (all'invio, per un figlio, con l'id di riga).
 		 * @param int                  $form_id Id del form.
-		 * @param array<string, mixed> $context `phase`, `field_id` (id senza riga), `group`, `row` (chiave della riga, solo all'invio), `submitted`.
+		 * @param array<string, mixed> $context `phase`, `field_id` (id senza riga), `group`, `row` (chiave della riga, solo all'invio), `submitted`, `locale` (dal 1.11.0: lingua delle opzioni mostrate).
 		 */
 		// Nome letterale (uguale a `self::FILTER`): Plugin Check controlla il prefisso solo su una stringa.
 		$result = apply_filters( 'logicoo_form_field_choices', $options, $field, $form_id, $context );

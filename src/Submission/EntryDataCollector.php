@@ -81,7 +81,15 @@ final class EntryDataCollector {
 			$data[ $field_id ] = $field_type->sanitize_value( $submitted[ $field_id ] ?? '', $field, $context );
 
 			if ( $field_type instanceof AccessoryDataInterface ) {
-				$item = self::normalize_accessory( $field_type->accessory_data( $data[ $field_id ], $field, $context ) );
+				// ML-005 (1.11.0) — l'informazione accessoria si salva con la risposta: nella lingua del sito.
+				$item = self::normalize_accessory(
+					\LogicooForm\I18n\Locale::run_in(
+						\LogicooForm\I18n\Locale::site(),
+						static function () use ( $field_type, $data, $field_id, $field, $context ) {
+							return $field_type->accessory_data( $data[ $field_id ], $field, $context );
+						}
+					)
+				);
 
 				if ( null !== $item ) {
 					$accessory[ (string) $field_id ] = $item;

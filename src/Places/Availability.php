@@ -61,6 +61,7 @@ final class Availability {
 	 * @return void
 	 */
 	public static function handle(): void {
+		\LogicooForm\I18n\RequestLocale::adopt_from_request();
 		nocache_headers();
 		header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
 

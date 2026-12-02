@@ -594,15 +594,15 @@ final class PlaceholderReplacer {
 		$lines = array( $row['title'] );
 
 		foreach ( $row['fields'] as $field ) {
-			$lines[] = $field['label'] . ': ' . $field['value'];
+			$lines[] = self::label_value( (string) $field['label'], (string) $field['value'] );
 
 			if ( isset( $field['accessory'] ) ) {
-				$lines[] = self::accessory_label( $field ) . ': ' . $field['accessory']['value'];
+				$lines[] = self::label_value( self::accessory_label( $field ), (string) $field['accessory']['value'] );
 			}
 		}
 
 		if ( '' !== $row['subtotal'] ) {
-			$lines[] = __( 'Subtotal', 'logicoo-form' ) . ': ' . $row['subtotal'];
+			$lines[] = self::label_value( __( 'Subtotal', 'logicoo-form' ), (string) $row['subtotal'] );
 		}
 
 		return implode( "\n", $lines );
@@ -658,7 +658,7 @@ final class PlaceholderReplacer {
 				continue;
 			}
 
-			$lines[] = esc_html( $entry['label'] ) . ': ' . esc_html( $entry['value'] );
+			$lines[] = esc_html( self::label_value( (string) $entry['label'], (string) $entry['value'] ) );
 
 			if ( isset( $entry['accessory'] ) ) {
 				$lines[] = self::accessory_line( $entry );
@@ -696,7 +696,7 @@ final class PlaceholderReplacer {
 				continue;
 			}
 
-			$groups[ $page ][] = esc_html( $entry['label'] ) . ': ' . esc_html( $entry['value'] );
+			$groups[ $page ][] = esc_html( self::label_value( (string) $entry['label'], (string) $entry['value'] ) );
 
 			if ( isset( $entry['accessory'] ) ) {
 				$groups[ $page ][] = self::accessory_line( $entry );
@@ -721,7 +721,20 @@ final class PlaceholderReplacer {
 	 * @return string
 	 */
 	private static function accessory_line( array $entry ): string {
-		return esc_html( self::accessory_label( $entry ) ) . ': ' . esc_html( $entry['accessory']['value'] );
+		return esc_html( self::label_value( self::accessory_label( $entry ), (string) $entry['accessory']['value'] ) );
+	}
+
+	/**
+	 * ML-008 (M5) — riga "Etichetta: valore" di `{all_fields}` e `{summary}` composta con una frase traducibile, così
+	 * ogni lingua usa la propria tipografia (in francese "Libellé : valeur"); senza escape.
+	 *
+	 * @param string $label Etichetta.
+	 * @param string $value Valore.
+	 * @return string
+	 */
+	private static function label_value( string $label, string $value ): string {
+		/* translators: 1: label of a field, 2: its value, one line of the list of answers in an email. */
+		return sprintf( __( '%1$s: %2$s', 'logicoo-form' ), $label, $value );
 	}
 
 	/**

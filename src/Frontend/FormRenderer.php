@@ -153,6 +153,11 @@ final class FormRenderer {
 		// QC-009 — ordine di campi e opzioni deciso da un addon (solo permutazioni).
 		$pages = AddonMarkup::arrange( $form_id, $pages );
 
+		// ML-002 — testi nella lingua della pagina (opzioni: testo tradotto, valore originale); invariati senza motore.
+		$locale = \LogicooForm\I18n\RequestLocale::current();
+		$pages  = \LogicooForm\I18n\FormTexts::pages( $pages, $form_id, $locale );
+		$values = \LogicooForm\I18n\FormTexts::settings( $values, $form_id, $locale );
+
 		$pages_html = '';
 
 		foreach ( $pages as $index => $page ) {
@@ -185,7 +190,10 @@ final class FormRenderer {
 			 * @param array<string, scalar> $attributes `data-nome => valore` (vuoto).
 			 * @param int                   $form_id    Id del form.
 			 */
-			. AddonMarkup::attributes( apply_filters( 'logicoo_form_form_attributes', array(), $form_id ) );
+			. AddonMarkup::attributes( apply_filters( 'logicoo_form_form_attributes', array(), $form_id ) )
+			// ML-012 (M4b) — form reso in una lingua diversa da quella della pagina (ripresa di una bozza): `lang` sul
+			// contenitore, per gli screen reader, il calendario e il riepilogo fuori dal form (`summary.js`).
+			. self::lang_attribute();
 
 		$html = sprintf(
 			'<div class="logicoo-form%1$s"%13$s data-logicoo-form data-form-id="%2$d" data-pages="%3$d" data-progress-type="%4$s" data-progress-enabled="%5$d" data-summary-enabled="%6$d" data-summary-position="%7$s" data-review-enabled="%8$d" data-summary-hide-quantity="%9$d" data-summary-hide-total="%10$d" data-page-transition="%11$s" data-save-continue-enabled="%12$d">',
@@ -238,6 +246,12 @@ final class FormRenderer {
 
 		$html .= $this->render_hidden_fields( $form_id );
 		$html .= $this->render_return_fields( $resume );
+		// ML-003 — lingua della pagina, riportata da ogni richiesta del form (vuoto senza plugin multilingue).
+		$html .= \LogicooForm\I18n\RequestLocale::hidden_field();
+		// ML-007 — testi del JavaScript nel documento (una volta per pagina), letti al momento dell'uso.
+		$html .= PageTexts::ui_texts( Assets::ui_strings() );
+		// M3c — avanzamento già nel documento (va in aria-valuetext), per gli screen reader con un traduttore nel browser.
+		$html .= PageTexts::form_texts( count( $pages ), $progress_type, Assets::ui_strings() );
 		$html .= $this->render_save_continue_nonce_field( $form_id, $values );
 		/**
 		 * HTML di un addon in testa al form, dentro `<form>` (QC-009): per esempio un timer o un campo nascosto.
@@ -973,6 +987,18 @@ final class FormRenderer {
 				)
 			)
 		);
+	}
+
+	/**
+	 * Attributo `lang` del contenitore, solo dentro un `Locale::run_in()` (form reso in un'altra lingua): altrimenti la
+	 * lingua è quella della pagina e il markup resta invariato.
+	 *
+	 * @return string
+	 */
+	private static function lang_attribute(): string {
+		$locale = \LogicooForm\I18n\Locale::composing();
+
+		return '' === $locale ? '' : sprintf( ' lang="%s"', esc_attr( str_replace( '_', '-', $locale ) ) );
 	}
 
 	/**

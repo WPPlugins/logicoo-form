@@ -169,7 +169,7 @@ final class FormRepository {
 		// `wp_json_encode()` per rappresentare accenti (`é`) o "a capo" (`\n`)
 		// nelle stringhe JSON verrebbe eroso, corrompendo il valore salvato.
 		// QM-C1 — id delle opzioni solo qui, unico punto che scrive la struttura (mai nelle letture, QM-C6).
-		update_post_meta( $form_id, FormMetaSchema::STRUCTURE_KEY, wp_slash( OptionIds::assign( StructureSanitizer::sanitize( $structure ) )->to_json() ) );
+		update_post_meta( $form_id, FormMetaSchema::STRUCTURE_KEY, wp_slash( PageIds::assign( OptionIds::assign( StructureSanitizer::sanitize( $structure ) ) )->to_json() ) );
 	}
 
 	/**

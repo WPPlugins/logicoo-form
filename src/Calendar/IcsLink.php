@@ -162,7 +162,14 @@ final class IcsLink {
 		);
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-		$file = self::file( self::verify( $args ) );
+		$entry_id = self::verify( $args );
+		// ML-003 — il file si scarica da un'email, senza pagina: testi nella lingua della risposta.
+		$file = \LogicooForm\I18n\Locale::run_in(
+			$entry_id > 0 ? \LogicooForm\I18n\EntryLocale::of( $entry_id ) : '',
+			static function () use ( $entry_id ) {
+				return self::file( $entry_id );
+			}
+		);
 
 		if ( null === $file ) {
 			self::not_found();

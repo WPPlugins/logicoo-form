@@ -45,5 +45,6 @@ final class Deactivator {
 		SaveContinueScheduler::deactivate();
 		wp_clear_scheduled_hook( JobRunner::HOOK );
 		wp_clear_scheduled_hook( SearchIndexer::HOOK );
+		wp_clear_scheduled_hook( \LogicooForm\I18n\StringRegistry::CRON_HOOK );
 	}
 }

@@ -190,13 +190,14 @@ final class RepeaterField extends AbstractField {
 			$rows_html .= $this->render_row( $field, $base_id, (string) $row['key'], (string) $row['title'], (string) $row['html'], $labels, $count > $min );
 		}
 
-		$at_max = $count >= $max;
+		$at_max   = $count >= $max;
+		$template = $this->render_row( $field, $base_id, 'x', $title, (string) ( $context['template'] ?? '' ), $labels, true );
 
 		$inner = sprintf(
 			'<div class="logicoo-form-repeater" data-lf-repeater="%1$s" data-min="%2$d" data-max="%3$d" data-item-title="%4$s">'
 			. '<input type="hidden" name="%5$s" value="%6$s" data-lf-rows>'
 			. '<div class="logicoo-form-repeater-rows" data-lf-repeater-rows>%7$s</div>'
-			. '<template data-lf-row-template>%8$s</template>'
+			. '<template data-lf-row-template>%8$s</template>%14$s'
 			. '<p class="logicoo-form-repeater-status" data-lf-repeater-status%9$s>%10$s</p>'
 			. '<p class="logicoo-form-visually-hidden" aria-live="polite" data-lf-repeater-live></p>'
 			. '<div class="logicoo-form-repeater-footer"><button type="submit" class="logicoo-form-button logicoo-form-repeater-add%13$s" name="lf_repeat_add" value="%1$s" formnovalidate data-lf-repeater-add%11$s>%12$s</button></div>'
@@ -208,12 +209,15 @@ final class RepeaterField extends AbstractField {
 			esc_attr( RepeaterExpander::ROWS_INPUT_PREFIX . sanitize_key( $group_id ) ),
 			esc_attr( implode( ',', array_map( 'strval', array_column( $rows, 'key' ) ) ) ),
 			$rows_html,
-			$this->render_row( $field, $base_id, 'x', $title, (string) ( $context['template'] ?? '' ), $labels, true ),
+			$template,
 			$at_max ? '' : ' hidden',
 			esc_html( self::max_message( $max ) ),
 			$at_max ? ' disabled' : '',
 			esc_html( $labels['add'] ),
-			self::flag( $field, 'add_full_width' ) ? ' logicoo-form-repeater-add--full' : ''
+			self::flag( $field, 'add_full_width' ) ? ' logicoo-form-repeater-add--full' : '',
+			// ML-007 — testi della riga modello, titoli delle righe e annunci (M3c) nel documento, per i traduttori dell'HTML.
+			\LogicooForm\Frontend\PageTexts::row_texts( $group_id, $template ) . \LogicooForm\Frontend\PageTexts::row_titles( $group_id, $title, $max )
+				. \LogicooForm\Frontend\PageTexts::row_notices( $group_id, $title, $max, \LogicooForm\Frontend\Assets::ui_strings() )
 		);
 
 		return $this->render_wrapper( $field, $inner, true );

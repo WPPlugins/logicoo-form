@@ -597,6 +597,7 @@ final class Assets {
 			'form'                => __( 'Form', 'logicoo-form' ),
 			'date'                => __( 'Date', 'logicoo-form' ),
 			'ip'                  => __( 'IP address', 'logicoo-form' ),
+			'language'            => __( 'Language', 'logicoo-form' ),
 			'noFields'            => __( 'No entries saved for this form yet.', 'logicoo-form' ),
 			'delete'              => __( 'Delete entry', 'logicoo-form' ),
 			'closeModal'          => __( 'Close', 'logicoo-form' ),
@@ -636,14 +637,16 @@ final class Assets {
 		$post = get_post();
 
 		return array(
-			'fields'  => $post instanceof \WP_Post ? array_merge( self::flatten_fields_for_notifications( $post->ID ), EntryResults::catalogue( $post->ID ) ) : array(),
-			'replyTo' => $post instanceof \WP_Post ? self::reply_to_options( $post->ID ) : array(
+			'fields'       => $post instanceof \WP_Post ? array_merge( self::flatten_fields_for_notifications( $post->ID ), EntryResults::catalogue( $post->ID ) ) : array(),
+			'replyTo'      => $post instanceof \WP_Post ? self::reply_to_options( $post->ID ) : array(
 				'fields' => array(),
 				'groups' => array(),
 			),
-			'i18n'    => self::notifications_i18n_strings(),
+			'i18n'         => self::notifications_i18n_strings(),
+			// ML-006 (M4) — la scelta della lingua dell'email si vede solo con un plugin multilingue attivo.
+			'multilingual' => \LogicooForm\I18n\Backends::is_multilingual(),
 			// NB-001…NB-003 — editor visuale (se l'utente non lo ha spento nel profilo), Libreria, segnaposto del corpo.
-			'editor'  => array(
+			'editor'       => array(
 				'rich'         => user_can_richedit(),
 				'canUpload'    => current_user_can( 'upload_files' ),
 				'placeholders' => $post instanceof \WP_Post ? self::body_placeholders( $post->ID ) : array(),
@@ -892,6 +895,12 @@ final class Assets {
 			'sendOnSaved'               => __( 'When the entry is saved', 'logicoo-form' ),
 			'sendOnConfirmed'           => __( 'When the entry is confirmed', 'logicoo-form' ),
 			'sendOnCancelled'           => __( 'When the entry is cancelled', 'logicoo-form' ),
+			// ML-006 (M4) — lingua dell'email.
+			'language'                  => __( 'Language', 'logicoo-form' ),
+			'languageAuto'              => __( 'Automatic', 'logicoo-form' ),
+			'languageSite'              => __( 'Site language', 'logicoo-form' ),
+			'languageVisitor'           => __( "Visitor's language", 'logicoo-form' ),
+			'languageHint'              => __( 'Automatic: the language of the page where the form was filled in when "Recipient" contains a form field (the visitor), otherwise the site language. Cc and Bcc receive the same email.', 'logicoo-form' ),
 			'sendOnHint'                => __( 'An entry is confirmed when it is saved, unless an add-on keeps it pending (for example until payment) or you change its status in Entries. "Cancelled" needs "Track the status of entries" in the form settings. {entry_status} shows the status at the time of sending.', 'logicoo-form' ),
 			// PD-007: allegato PDF opt-in per singola notifica.
 			'attachPdf'                 => __( 'Attach the generated PDF to this notification', 'logicoo-form' ),
@@ -1170,7 +1179,8 @@ final class Assets {
 			'collapsePalette'              => __( 'Minimize the "Add field" panel', 'logicoo-form' ),
 			'expandPalette'                => __( 'Expand the "Add field" panel', 'logicoo-form' ),
 			'addPage'                      => __( '+ New page', 'logicoo-form' ),
-			'page'                         => __( 'Page', 'logicoo-form' ),
+			/* translators: {n} is a placeholder kept as is: the number of the page. Name of a page without a title. */
+			'pageNumber'                   => __( 'Page {n}', 'logicoo-form' ),
 			'pageTitlePlaceholder'         => __( 'Page title', 'logicoo-form' ),
 			/* translators: %d: page number. Accessible name of the button that shows or hides the fields of a page. */
 			'pageFieldsToggle'             => __( 'Fields of page %d', 'logicoo-form' ),
@@ -1366,6 +1376,7 @@ final class Assets {
 			'placesShowBelow'              => __( 'Only when few are left', 'logicoo-form' ),
 			'placesShowNever'              => __( 'Never', 'logicoo-form' ),
 			'placesShowBelowValue'         => __( 'Show when fewer places than this are left', 'logicoo-form' ),
+			/* translators: bookable places (seats), not locations. */
 			'placesColumn'                 => __( 'Places', 'logicoo-form' ),
 			/* translators: %s: option label. */
 			'placesOptionLabel'            => __( 'for %s', 'logicoo-form' ),

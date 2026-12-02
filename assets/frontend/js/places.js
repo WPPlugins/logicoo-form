@@ -123,6 +123,13 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var url = data.ajaxUrl + ( -1 === data.ajaxUrl.indexOf( '?' ) ? '?' : '&' ) + 'action=' + encodeURIComponent( data.availabilityAction ) +
 			'&form_id=' + encodeURIComponent( formId ) + '&field=' + encodeURIComponent( this.cfg.id ) + '&date=' + encodeURIComponent( date );
 
+		// ML-003 — lingua della pagina, se il form la riporta.
+		var localeField = this.root.querySelector( 'input[name="logicoo_form_locale"]' );
+
+		if ( localeField ) {
+			url += '&logicoo_form_locale=' + encodeURIComponent( localeField.value );
+		}
+
 		window.fetch( url, { credentials: 'same-origin', cache: 'no-store' } ).then( function ( response ) {
 			return response.ok ? response.json() : null;
 		} ).then( function ( json ) {

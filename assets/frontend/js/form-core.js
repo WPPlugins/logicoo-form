@@ -24,6 +24,127 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 
 	var i18n = ( data && data.i18n ) || {};
 
+	/**
+	 * ML-007 — i testi dell'interfaccia si leggono al momento dell'uso dal catalogo nella pagina
+	 * (`[data-lf-ui-texts]`, `Frontend\PageTexts`), così vale anche la traduzione fatta da un traduttore della pagina dopo
+	 * il caricamento; senza catalogo o con un testo vuoto resta quello ricevuto dal server. Gli altri script leggono lo
+	 * stesso oggetto `i18n`, quindi vale anche per loro.
+	 *
+	 * @param {Object} texts Testi per chiave.
+	 * @return {void}
+	 */
+	function readUiTextsFromPage( texts ) {
+		if ( ! texts || texts.__lfFromPage || 'function' !== typeof Object.defineProperty ) {
+			return;
+		}
+
+		Object.keys( texts ).forEach( function ( key ) {
+			var fallback = texts[ key ];
+
+			Object.defineProperty( texts, key, {
+				configurable: true,
+				enumerable: true,
+				get: function () {
+					var el   = document.querySelector( '[data-lf-ui-texts] [data-lf-ui="' + key + '"]' );
+					var text = el ? el.textContent.trim() : '';
+
+					return '' !== text ? text : fallback;
+				},
+				set: function ( value ) {
+					fallback = value;
+				},
+			} );
+		} );
+
+		Object.defineProperty( texts, '__lfFromPage', { value: true } );
+	}
+
+	readUiTextsFromPage( i18n );
+
+	/**
+	 * M3c — frase già composta nel documento per un numero (e un totale): `Frontend\PageTexts::row_notices()` e
+	 * `form_texts()`. Serve dove il testo va letto subito da uno screen reader o finisce in un attributo, che un traduttore
+	 * nel browser non traduce in tempo o non traduce affatto; vuota se la pagina non l'ha (si usa la frase del server).
+	 *
+	 * @param {?Element} scope Contenitore in cui cercare (gruppo o form).
+	 * @param {string}   key   Chiave del testo.
+	 * @param {number}   n     Numero.
+	 * @param {number=}  of    Totale.
+	 * @return {string}
+	 */
+	LFF.pageVariant = function ( scope, key, n, of ) {
+		if ( ! scope || 'function' !== typeof scope.querySelector ) {
+			return '';
+		}
+
+		var selector = '.logicoo-form-page-texts [data-lf-variant="' + key + '"][data-lf-n="' + String( n ) + '"]' +
+			( 'undefined' === typeof of ? ':not([data-lf-of])' : '[data-lf-of="' + String( of ) + '"]' );
+		var el = scope.querySelector( selector );
+
+		return el ? el.textContent.trim() : '';
+	};
+
+	/**
+	 * M3c — testo per uno screen reader già nella lingua della pagina: un traduttore nel browser non deve riscriverlo
+	 * (lo riscriverebbe uguale e lo screen reader lo leggerebbe due volte). Un testo che non viene dalla pagina (frase del
+	 * server con un valore libero) resta traducibile. Senza traduttore l'attributo non cambia nulla.
+	 *
+	 * @param {?Element} el        Regione live o testo letto al fuoco.
+	 * @param {boolean}  fromPage  Il testo viene dalla pagina (già tradotto).
+	 * @return {void}
+	 */
+	/**
+	 * M3c — esegue `callback` quando un traduttore nel browser ha tradotto `el` (al massimo 1,5 s), subito se la pagina non
+	 * è tradotta. Riconosce il traduttore di Google (GTranslate gratuito, traduzione di Chrome) dalla classe che scrive su
+	 * `<html>`. Serve per un testo arrivato dal server che uno screen reader leggerebbe subito (riquadro con il fuoco).
+	 *
+	 * @param {Element}  el       Testo appena inserito.
+	 * @param {Function} callback Da eseguire una volta.
+	 * @return {void}
+	 */
+	LFF.whenTranslated = function ( el, callback ) {
+		var cls = String( document.documentElement.className || '' );
+
+		if ( ! /(^|\s)translated-(ltr|rtl)(\s|$)/.test( cls ) || 'function' !== typeof window.MutationObserver ) {
+			callback();
+			return;
+		}
+
+		var done     = false;
+		var observer = null;
+		var timer    = null;
+
+		function finish() {
+			if ( done ) {
+				return;
+			}
+
+			done = true;
+			observer.disconnect();
+			window.clearTimeout( timer );
+			callback();
+		}
+
+		// La traduzione arriva a gruppi: dopo il primo cambiamento si lascia finire il gruppo.
+		observer = new window.MutationObserver( function () {
+			window.setTimeout( finish, 150 );
+		} );
+		observer.observe( el, { childList: true, subtree: true, characterData: true } );
+		timer = window.setTimeout( finish, 1500 );
+	};
+
+	LFF.keepTranslated = function ( el, fromPage ) {
+		if ( ! el || ! el.setAttribute ) {
+			return;
+		}
+
+		if ( fromPage ) {
+			el.setAttribute( 'translate', 'no' );
+		} else {
+			el.removeAttribute( 'translate' );
+		}
+	};
+
 	// Attesa massima della risposta a un invio (M-08): poi il visitatore può riprovare, con la stessa chiave.
 	var SUBMIT_TIMEOUT_MS = 30000;
 
@@ -882,9 +1003,13 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 	 * @return {string} Frase da mostrare e da leggere.
 	 */
 	Controller.prototype.progressLabel = function ( current, total, percent ) {
-		return 'percent' === this.progressType
-			? ( i18n.progressPercent || '{percent}%' ).replace( '{percent}', String( percent ) )
-			: ( i18n.progressText || 'Page {current} of {total}' )
+		if ( 'percent' === this.progressType ) {
+			return ( i18n.progressPercent || '{percent}%' ).replace( '{percent}', String( percent ) );
+		}
+
+		// M3c — frase già nel documento (va anche in aria-valuetext, che un traduttore nel browser non traduce).
+		return ( LFF.pageVariant && LFF.pageVariant( this.root, 'progressText', current, total ) ) ||
+			( i18n.progressText || 'Page {current} of {total}' )
 				.replace( '{current}', String( current ) )
 				.replace( '{total}', String( total ) );
 	};
@@ -1270,6 +1395,13 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		body.set( 'action', data.refreshNonceAction );
 		body.set( 'logicoo_form_form_id', idField.value );
 
+		// ML-003 — lingua della pagina (campo presente solo con un plugin multilingue).
+		var localeField = form.querySelector( 'input[name="logicoo_form_locale"]' );
+
+		if ( localeField ) {
+			body.set( 'logicoo_form_locale', localeField.value );
+		}
+
 		return fetch( data.ajaxUrl, { method: 'POST', body: body, credentials: 'same-origin' } )
 			.then( function ( response ) {
 				return response.json();
@@ -1393,7 +1525,6 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		}
 
 		var container = document.createElement( 'div' );
-
 		if ( result.message ) {
 			// Contenuto amministratore, già filtrato server-side con
 			// `wp_kses_post()` al salvataggio — mai testo del
@@ -1426,7 +1557,18 @@ window.LogicooFormFrontend.pageGuards = window.LogicooFormFrontend.pageGuards ||
 		this.showAjaxNotice( container, 'success' );
 
 		// Il pulsante che aveva il fuoco ora è disattivato: il fuoco passa all'esito, che resta fuori dal form.
-		this.focusAjaxNotice( true );
+		// M3c — il messaggio dell'amministratore arriva dal server nella lingua del sito: con la pagina tradotta nel
+		// browser il fuoco (e quindi la lettura) aspetta la traduzione. Il messaggio non sta mai nella pagina prima
+		// dell'invio: può contenere ciò che spetta solo a chi ha inviato (link, codici).
+		var self = this;
+
+		if ( result.message && LFF.whenTranslated ) {
+			LFF.whenTranslated( container, function () {
+				self.focusAjaxNotice( true );
+			} );
+		} else {
+			this.focusAjaxNotice( true );
+		}
 
 		this.completeProgress();
 	};

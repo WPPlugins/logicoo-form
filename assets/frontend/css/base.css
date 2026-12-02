@@ -437,6 +437,14 @@
 	display: none !important;
 }
 
+/*
+ * ML-007 — testi per i traduttori dell'HTML (`Frontend\PageTexts`): riga modello dei gruppi, titoli delle righe,
+ * testi del JavaScript. Sempre nascosti; il JavaScript li legge al momento dell'uso.
+ */
+.logicoo-form-page-texts {
+	display: none !important;
+}
+
 .logicoo-form-field-error {
 	color: var(--lf-error);
 	font-size: 0.9em;

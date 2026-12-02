@@ -131,7 +131,7 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * @param {string}      message Testo da leggere.
 	 * @return {void}
 	 */
-	function focusWithMessage( control, holder, message ) {
+	function focusWithMessage( control, holder, message, fromPage ) {
 		var id   = ( holder.id || 'lf-row' ) + '-status';
 		var note = holder.ownerDocument.getElementById( id );
 
@@ -143,6 +143,11 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		note.id          = id;
 		note.className   = 'logicoo-form-visually-hidden';
 		note.textContent = message;
+
+		if ( LFF.keepTranslated ) {
+			LFF.keepTranslated( note, !! fromPage );
+		}
+
 		holder.appendChild( note );
 
 		var before = withoutToken( control.getAttribute( 'aria-describedby' ), id );
@@ -164,6 +169,85 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		}, { once: true } );
 
 		control.focus();
+	}
+
+	/**
+	 * Testi di una riga nell'ordine della visita di `Frontend\PageTexts::texts_of()`: nodi di testo non vuoti e
+	 * attributi `placeholder`, `aria-label`, `title`, `alt`, in ordine di documento.
+	 *
+	 * @param {Node} root Riga.
+	 * @return {Array<{el: Node, attribute: string}>}
+	 */
+	function textSlots( root ) {
+		var slots      = [];
+		var attributes = [ 'placeholder', 'aria-label', 'title', 'alt' ];
+
+		( function walk( node ) {
+			Array.prototype.forEach.call( node.childNodes, function ( child ) {
+				if ( 3 === child.nodeType ) {
+					if ( '' !== child.nodeValue.trim() ) {
+						slots.push( { el: child, attribute: '' } );
+					}
+
+					return;
+				}
+
+				if ( 1 !== child.nodeType || -1 !== [ 'SCRIPT', 'STYLE', 'TEMPLATE' ].indexOf( child.tagName.toUpperCase() ) ) {
+					return;
+				}
+
+				attributes.forEach( function ( name ) {
+					var value = child.getAttribute( name );
+
+					if ( null !== value && '' !== value.trim() ) {
+						slots.push( { el: child, attribute: name } );
+					}
+				} );
+
+				walk( child );
+			} );
+		} )( root );
+
+		return slots;
+	}
+
+	/**
+	 * Copia i testi del catalogo nella riga, solo se il numero coincide con quello dei testi della riga.
+	 *
+	 * @param {Node}             row     Riga clonata.
+	 * @param {HTMLElement|null} catalog Catalogo `[data-lf-row-texts]`.
+	 * @return {boolean} I testi sono stati copiati.
+	 */
+	function applyRowTexts( row, catalog ) {
+		if ( ! catalog ) {
+			return false;
+		}
+
+		var texts = Array.prototype.map.call( catalog.children, function ( el ) {
+			return el.textContent.trim();
+		} );
+		var slots = textSlots( row );
+
+		if ( slots.length !== texts.length || slots.length !== parseInt( catalog.getAttribute( 'data-lf-count' ), 10 ) ) {
+			return false;
+		}
+
+		slots.forEach( function ( slot, index ) {
+			var text = texts[ index ];
+
+			if ( '' === text ) {
+				return;
+			}
+
+			if ( slot.attribute ) {
+				slot.el.setAttribute( slot.attribute, text );
+			} else {
+				var raw = slot.el.nodeValue;
+				slot.el.nodeValue = raw.match( /^\s*/ )[ 0 ] + text + raw.match( /\s*$/ )[ 0 ];
+			}
+		} );
+
+		return true;
 	}
 
 	/**
@@ -345,7 +429,22 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			}, this );
 		}, this );
 
+		this.translateRow( row );
+
 		return row;
+	};
+
+	/**
+	 * ML-007 — la copia del `<template>` ha i testi della lingua del sito: un traduttore della pagina non vede il
+	 * contenuto di un `<template>`. Il server scrive gli stessi testi, nello stesso ordine, in un catalogo nascosto nel
+	 * documento (`[data-lf-row-texts]`, `Frontend\PageTexts`), che il traduttore traduce: qui si copiano nella riga,
+	 * solo se il numero dei testi coincide (altrimenti la riga resta com'è).
+	 *
+	 * @param {HTMLElement} row Riga appena clonata.
+	 * @return {void}
+	 */
+	Group.prototype.translateRow = function ( row ) {
+		applyRowTexts( row, this.el.querySelector( '[data-lf-row-texts="' + this.id + '"]' ) );
 	};
 
 	/**
@@ -385,8 +484,11 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		this.updateTitles();
 
+		var added       = this.notice( 'repeaterAdded', rowsOf( this.el ).indexOf( row ) + 1, function ( group ) {
+			return ( i18n.repeaterAdded || '{item} added.' ).replace( '{item}', group.rowTitle( row ) );
+		} );
 		var message     = withLimitNotice(
-			( i18n.repeaterAdded || '{item} added.' ).replace( '{item}', this.rowTitle( row ) ),
+			added.text,
 			rowsOf( this.el ).length,
 			this.max,
 			this.status
@@ -394,9 +496,9 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var focusTarget = firstControl( row );
 
 		if ( focusTarget ) {
-			focusWithMessage( focusTarget, row, message );
+			focusWithMessage( focusTarget, row, message, added.fromPage );
 		} else {
-			this.announce( message );
+			this.announce( message, added.fromPage );
 		}
 
 		emit( this.controller.root, source ? 'logicoo-form:row-duplicated' : 'logicoo-form:row-added', { group: this.id, key: key, row: row } );
@@ -502,6 +604,9 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 
 		var index = rows.indexOf( row );
 		var title = this.rowTitle( row );
+		var removed = this.notice( 'repeaterRemoved', index + 1, function () {
+			return ( i18n.repeaterRemoved || '{item} removed.' ).replace( '{item}', title );
+		} );
 		var key   = keyOf( row );
 		var next  = rows[ index + 1 ] || rows[ index - 1 ] || null;
 
@@ -510,17 +615,17 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		this.updateTitles();
 		this.controller.onRowsChanged( null );
 
-		var message     = ( i18n.repeaterRemoved || '{item} removed.' ).replace( '{item}', title );
+		var message     = removed.text;
 		var focusTarget = next ? firstControl( next ) : null;
 
 		if ( focusTarget ) {
-			focusWithMessage( focusTarget, next, message );
+			focusWithMessage( focusTarget, next, message, removed.fromPage );
 		} else {
 			if ( this.addButton && ! this.addButton.hidden ) {
 				this.addButton.focus();
 			}
 
-			this.announce( message );
+			this.announce( message, removed.fromPage );
 		}
 		emit( this.controller.root, 'logicoo-form:row-removed', { group: this.id, key: key, row: row } );
 	};
@@ -560,11 +665,12 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 			button.focus();
 		}
 
-		this.announce(
-			( i18n.repeaterMoved || '{item} moved to position {position}.' )
-				.replace( '{item}', this.rowTitle( row ) )
-				.replace( '{position}', String( rowsOf( this.el ).indexOf( row ) + 1 ) )
-		);
+		var position = rowsOf( this.el ).indexOf( row ) + 1;
+		var moved    = this.notice( 'repeaterMoved', position, function () {
+			return ( i18n.repeaterMoved || 'Moved to position {position}.' ).replace( '{position}', String( position ) );
+		} );
+
+		this.announce( moved.text, moved.fromPage );
 		emit( this.controller.root, 'logicoo-form:row-moved', { group: this.id, key: keyOf( row ), row: row } );
 	};
 
@@ -646,6 +752,12 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		var form     = this.controller.form;
 		var fields   = this.controller.fieldsById;
 		var title    = this.title.split( '{n}' ).join( String( position > 0 ? position : '' ) );
+		// ML-007 — titolo con il solo numero: quello della posizione nel catalogo della pagina (tradotto con la pagina).
+		var titles   = this.el.querySelector( '[data-lf-row-titles="' + this.id + '"]' );
+
+		if ( titles && position > 0 && titles.children[ position - 1 ] && '' !== titles.children[ position - 1 ].textContent.trim() ) {
+			return titles.children[ position - 1 ].textContent.trim();
+		}
 
 		this.children.forEach( function ( child ) {
 			var token = '{' + child.id + '}';
@@ -682,7 +794,28 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 	 * @param {string} message Testo.
 	 * @return {void}
 	 */
-	Group.prototype.announce = function ( message ) {
+	/**
+	 * M3c — annuncio già composto nel catalogo del gruppo (`Frontend\PageTexts::row_notices()`), tradotto con la pagina
+	 * anche da un traduttore nel browser; altrimenti la frase del server.
+	 *
+	 * @param {string}   key      Chiave del testo.
+	 * @param {number}   position Posizione della riga (da 1).
+	 * @param {Function} fallback Frase del server, riceve il gruppo.
+	 * @return {{text: string, fromPage: boolean}}
+	 */
+	Group.prototype.notice = function ( key, position, fallback ) {
+		var catalogue = this.el.querySelector( '[data-lf-row-notices="' + this.id + '"]' );
+		var text      = catalogue && LFF.pageVariant ? LFF.pageVariant( catalogue, key, position ) : '';
+
+		return '' !== text ? { text: text, fromPage: true } : { text: fallback( this ), fromPage: false };
+	};
+
+	/**
+	 * @param {string}  message  Testo da annunciare.
+	 * @param {boolean} fromPage Testo preso dalla pagina (già tradotto).
+	 * @return {void}
+	 */
+	Group.prototype.announce = function ( message, fromPage ) {
 		var live = this.live;
 
 		if ( ! live ) {
@@ -690,6 +823,11 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		}
 
 		live.textContent = '';
+
+		if ( LFF.keepTranslated ) {
+			LFF.keepTranslated( live, !! fromPage );
+		}
+
 		window.setTimeout( function () {
 			live.textContent = message;
 		}, 50 );
@@ -774,6 +912,8 @@ window.LogicooFormFrontend = window.LogicooFormFrontend || {};
 		// Interni, esposti solo per i test (non fanno parte del contratto con gli addon).
 		firstControl: firstControl,
 		focusWithMessage: focusWithMessage,
-		withLimitNotice: withLimitNotice
+		withLimitNotice: withLimitNotice,
+		applyRowTexts: applyRowTexts,
+		Group: Group
 	};
 } )( window.LogicooFormFrontend, window.LogicooFormFrontendData );

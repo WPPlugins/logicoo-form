@@ -98,7 +98,7 @@ final class RadioField extends AbstractField {
 				esc_attr( $option ),
 				$option === $selected ? ' checked' : '',
 				! empty( $field['required'] ) ? ' required' : '',
-				esc_html( $option )
+				esc_html( $row['display_label'] ?? $option )
 			);
 
 			$is_first = false;

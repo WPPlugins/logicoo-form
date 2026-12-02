@@ -92,7 +92,7 @@ window.LogicooFormBuilder = window.LogicooFormBuilder || {};
 		}
 
 		LFB.State.data.pages.forEach( function ( page, pageIndex ) {
-			var pageLabel   = page.title || ( i18n.page + ' ' + ( pageIndex + 1 ) );
+			var pageLabel   = page.title || ( i18n.pageNumber || 'Page {n}' ).replace( '{n}', String( pageIndex + 1 ) );
 			var startButton = makeOption( i18n.placementPageStart.replace( '%s', pageLabel ), pageIndex, LFB.State.PLACE_AT_START, 'start' );
 			var endButton   = makeOption( i18n.placementPageEnd.replace( '%s', pageLabel ), pageIndex, null, 'end' );
 

@@ -1,0 +1,16 @@
+<wpml-config>
+	<custom-types>
+		<custom-type translate="0">logicoo_form_form</custom-type>
+	</custom-types>
+	<taxonomies>
+		<taxonomy translate="0">logicoo_form_category</taxonomy>
+	</taxonomies>
+	<admin-texts>
+		<key name="logicoo_form_mail_from_name" />
+		<key name="logicoo_form_summary_title_en" />
+		<key name="logicoo_form_summary_title_it" />
+		<key name="logicoo_form_summary_title_es" />
+		<key name="logicoo_form_summary_title_fr" />
+		<key name="logicoo_form_summary_title_de" />
+	</admin-texts>
+</wpml-config>

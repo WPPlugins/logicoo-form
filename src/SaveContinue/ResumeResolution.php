@@ -53,18 +53,27 @@ final class ResumeResolution {
 	private string $token;
 
 	/**
+	 * Lingua salvata con la bozza (ML-006, M4b; vuota senza plugin multilingue o per le bozze precedenti).
+	 *
+	 * @var string
+	 */
+	private string $locale;
+
+	/**
 	 * @param bool                 $token_present Se un token era presente nell'URL.
 	 * @param bool                 $valid         Se il token risolve a una bozza valida e non scaduta.
 	 * @param array<string, mixed> $entry_data    Valori salvati (vuoto se non valido).
 	 * @param int                  $page_index    Pagina raggiunta al momento del salvataggio (`0` se non valido).
 	 * @param string               $token         Token di ripresa in chiaro (vuoto se non valido).
+	 * @param string               $locale        Lingua salvata con la bozza (vuota se assente).
 	 */
-	private function __construct( bool $token_present, bool $valid, array $entry_data, int $page_index, string $token = '' ) {
+	private function __construct( bool $token_present, bool $valid, array $entry_data, int $page_index, string $token = '', string $locale = '' ) {
 		$this->token_present = $token_present;
 		$this->valid         = $valid;
 		$this->entry_data    = $entry_data;
 		$this->page_index    = $page_index;
 		$this->token         = $token;
+		$this->locale        = $locale;
 	}
 
 	/**
@@ -92,10 +101,11 @@ final class ResumeResolution {
 	 * @param array<string, mixed> $entry_data Valori salvati.
 	 * @param int                  $page_index Pagina raggiunta al momento del salvataggio.
 	 * @param string               $token      Token di ripresa in chiaro.
+	 * @param string               $locale     Lingua salvata con la bozza (ML-006, vuota se assente).
 	 * @return self
 	 */
-	public static function found( array $entry_data, int $page_index, string $token = '' ): self {
-		return new self( true, true, $entry_data, $page_index, $token );
+	public static function found( array $entry_data, int $page_index, string $token = '', string $locale = '' ): self {
+		return new self( true, true, $entry_data, $page_index, $token, $locale );
 	}
 
 	/**
@@ -141,5 +151,12 @@ final class ResumeResolution {
 	 */
 	public function page_index(): int {
 		return $this->page_index;
+	}
+
+	/**
+	 * @return string Lingua della pagina da cui la bozza è stata salvata (vuota se assente).
+	 */
+	public function locale(): string {
+		return $this->locale;
 	}
 }

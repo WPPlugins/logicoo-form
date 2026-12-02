@@ -326,8 +326,12 @@ final class NotificationBody {
 	 * @return string
 	 */
 	public static function document( string $html, string $subject ): string {
+		// ML-006 (M4) — lingua della notifica (`Locale::run_in()`), altrimenti quella del sito.
+		$composing = \LogicooForm\I18n\Locale::composing();
+		$lang      = '' !== $composing ? str_replace( '_', '-', $composing ) : (string) get_bloginfo( 'language' );
+
 		return '<!DOCTYPE html>' . "\n"
-			. '<html lang="' . esc_attr( (string) get_bloginfo( 'language' ) ) . '" dir="' . ( is_rtl() ? 'rtl' : 'ltr' ) . '">' . "\n"
+			. '<html lang="' . esc_attr( $lang ) . '" dir="' . ( is_rtl() ? 'rtl' : 'ltr' ) . '">' . "\n"
 			. '<head>' . "\n"
 			. '<meta charset="UTF-8">' . "\n"
 			. '<meta name="viewport" content="width=device-width, initial-scale=1">' . "\n"

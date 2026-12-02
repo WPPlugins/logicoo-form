@@ -140,6 +140,11 @@ final class ChoiceOptions {
 					'value' => NumericValueSanitizer::sanitize_optional( $option['value'] ?? null ),
 				);
 
+				// ML — testo mostrato nella lingua del visitatore (`I18n\FormTexts`); `label` resta il valore inviato.
+				if ( isset( $option['display_label'] ) && is_string( $option['display_label'] ) && '' !== $option['display_label'] ) {
+					$row['display_label'] = $option['display_label'];
+				}
+
 				$tiered = self::normalize_tiered_pricing( $option );
 
 				if ( null !== $tiered ) {

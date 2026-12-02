@@ -281,7 +281,8 @@ final class StructureSanitizer {
 	 *                così gli id con la forma dei campi virtuali delle righe (`C__r3`, RP-011).
 	 */
 	private static function claim( string $id, array &$used ): string {
-		while ( '' === $id || isset( $used[ $id ] ) || EntryDataKeys::is_reserved( $id ) || RepeaterField::is_virtual_id( $id ) ) {
+		// ML-006 (M4b) — anche la chiave della lingua nei dati di una bozza (`SaveContinue\DraftLocale`).
+		while ( '' === $id || isset( $used[ $id ] ) || EntryDataKeys::is_reserved( $id ) || \LogicooForm\SaveContinue\DraftLocale::KEY === $id || RepeaterField::is_virtual_id( $id ) ) {
 			$id = 'f' . wp_rand( 1, 99999 );
 		}
 

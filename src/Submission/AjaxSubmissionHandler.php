@@ -51,6 +51,8 @@ final class AjaxSubmissionHandler {
 	 * @return void
 	 */
 	public static function handle(): void {
+		\LogicooForm\I18n\RequestLocale::adopt_from_request();
+
 		$request = SubmissionRequest::from_globals( true );
 
 		/** @var SubmissionController $controller */
